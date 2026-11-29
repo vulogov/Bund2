@@ -25,7 +25,9 @@ Turn it round, with the sign _after_ its operands, and you have _reverse
 Polish_ or _postfix_ notation. It turned out to suit machines very well. A
 machine reading postfix needs to remember nothing about what is coming. It
 puts values on a pile, and when it meets a sign it applies it to the top of
-the pile.
+the pile. It is often said that this is all postfix is good for: a form
+convenient for the machine and a trial for the person. The next section
+says why I think that is wrong.
 
 You have been writing postfix since Chapter 1.
 
@@ -40,6 +42,49 @@ nothing for a bracket to say.
   Polish notation, RPN. It needs no brackets and no rules about which sign
   binds tighter, because a word always works on what is already there.
 ]
+
+#section("Not only for machines")
+
+Postfix is also a good way for a person to write down an _algorithm_, which
+is to say a method: what is done, and in what order. Here is the day's
+reckoning from Chapter 8, and the same thing in the notation of most other
+languages.
+
+```
+[ 40 12 25 ] { dues } map total
+
+total(map(dues, [40, 12, 25]))
+```
+
+The second line is read from the inside out. The work begins at the right
+with the list, moves left to `map`, and ends at the far left with `total`,
+the word you met first. The first line is read once, left to right, and the
+order of the words is the order of the work. A recipe is written that way,
+and so are sailing directions.
+
+Three more things follow from writing the word last, and they are why the
+family is called _concatenative_ and not only postfix.
+
+*Nothing needs a name unless you want one.* Each word takes what the last
+one left. The other notation must either nest its calls or invent names for
+values that live for a single line. Here the method is all that is on the
+page.
+
+*Any part of a program is a program.* Cut a row of words anywhere and both
+halves still mean something. That is how you made new words all through this
+book: you found a run of words that did one job, and gave the run a name.
+Nothing had to be rearranged to lift it out, and no arguments had to be
+declared.
+
+*Putting two programs side by side joins them.* The second works on what the
+first left. So a method grows the way it is thought of: first this, then
+that, then the other.
+
+There is a price, and you have paid it since Chapter 3. No names means you
+must know what is on the stack. The answer of the whole family is the same:
+keep each word short enough that you can see its stack at a glance. A method
+written as short words, each named for what it does, reads very nearly as
+the description you would give of it aloud.
 
 #section("My first stone: a calculator")
 
