@@ -117,6 +117,10 @@
 //! - [`ecdf`]: `stat.ecdf` and `stat.ecdf.at`;
 //! - [`hist`]: `stat.hist`, with R's `pretty`;
 //! - [`density`]: `stat.bw` and `stat.density`.
+//!
+//! RFC-0021 adds time series and survival. Its M1 adds §S2 to §S4:
+//!
+//! - [`ts`]: `ts.acf`, `ts.pacf`, `ts.diff` and `stat.test.box`.
 
 pub mod align;
 pub mod boot;
@@ -149,6 +153,7 @@ pub mod round;
 pub mod sample;
 pub mod sequence;
 pub mod special;
+pub mod ts;
 pub mod vector;
 
 /// Register the family's words.
@@ -182,6 +187,7 @@ pub fn register(r: &mut bund2_api::Registry) {
     ecdf::register(r);
     hist::register(r);
     density::register(r);
+    ts::register(r);
 }
 
 #[cfg(test)]

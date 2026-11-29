@@ -33,7 +33,7 @@ fn every_word_and_form_is_registered() {
     // `infer::further`'s holds, and §S9's permutation test, which `permute`'s
     // holds, and RFC-0020 §S10's ECDF and histogram and §S9's bandwidths and
     // density, which `ecdf`'s, `hist`'s and `density`'s own tests hold,
-    // nothing else.
+    // and RFC-0021 §S4's portmanteau test, which `ts`'s holds, nothing else.
     let ours: Vec<String> = i
         .registry
         .word_names()
@@ -51,6 +51,7 @@ fn every_word_and_form_is_registered() {
                 && !crate::biomath::ecdf::WORDS.contains(&n.as_str())
                 && !crate::biomath::hist::WORDS.contains(&n.as_str())
                 && !crate::biomath::density::WORDS.contains(&n.as_str())
+                && !n.starts_with("stat.test.box")
         })
         .collect();
     assert_eq!(ours.len(), WORDS.len(), "{ours:?}");
