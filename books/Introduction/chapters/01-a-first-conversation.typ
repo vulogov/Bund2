@@ -22,6 +22,15 @@ $ cargo build --release -p bund2-cli
 The result is one file, `target/release/bund2`. Put it somewhere on your `PATH`,
 or type the path in full. Then ask it who it is.
 
+#callout(label: "If you have no Rust")[
+  Look first at `github.com/vulogov/Bund2/releases`, the project's page of
+  releases. If it offers a `bund2` already built for your machine, download
+  that one file and skip the build. Fetch the
+  source all the same, with the first command above: the book's terminal and
+  its programs are in it. When this book was typeset no release had been
+  published yet, so the three commands are the sure way.
+]
+
 #session("ch01-version", caption: "Is it there?")
 
 The first line is the one that matters: the version, and the features it was

@@ -241,3 +241,15 @@ cross-hatched, sixteenth-century — listed with their prompts in
 carry the metaphor and the screens carry the facts. Until the files exist the
 book prints a framed placeholder in each one's place; `have_art` in `design.typ`
 switches them on.
+
+## Plates are typeset flat
+
+The plates and the emblem are kept as transparent PNGs in `assets/`, made
+from the JPEGs by `tools/plates.sh`. The book is typeset from copies laid
+flat on the paper colour, in `assets/flat/`, which the same script makes.
+A transparency mask is valid PDF, but some viewers drop it and show a black
+square where the plate should be. `flat_art` in `design.typ` chooses.
+
+A `words` table longer than a page must be called with `breakable: true`.
+An unbreakable block taller than the page prints its last rows on top of
+each other.

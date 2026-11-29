@@ -98,6 +98,8 @@ This is a glossary of about seventy words out of the twelve hundred that
   ("string.lower", "( s -- s )", [Small letters.]),
   ("string.title", "( s -- s )", [A capital on each word.]),
   ("string.tokenize", "( s -- list )", [The words of a string.]),
+  ("string.regex.split", "( pattern s -- list )", [The string, cut wherever
+  the pattern matches.]),
   ("len", "( x -- x n )", [The length of a string, list or dictionary. Leaves the
   value.]),
 ))
@@ -151,10 +153,8 @@ This is a glossary of about seventy words out of the twelve hundred that
   ("input*", "( prompt lambda -- )", [Read lines until there are no more; run the
   lambda on each.]),
   ("bund.exit", "( code -- )", [Stop the program.]),
-  ("io.banner", "( text -- text )", [Ch. 13. The text in large letters.]),
-  ("bund.prompt", "( -- text )", [Ch. 13. The coloured `[BUND >`.]),
-  ("string.regex.split", "( pattern text -- list )", [Ch. 13. The text, cut
-  wherever the pattern matches.]),
+  ("io.banner", "( text -- text )", [The text in large letters.]),
+  ("bund.prompt", "( -- text )", [The coloured `[BUND >`.]),
 ))
 
 #section("The words you wrote")
@@ -191,4 +191,4 @@ files of the chapters named.
   to the total on the workbench.]),
   ("unreckoned", "( record -- )", [Ch. 12. Say that a ship has no units.]),
   ("entry", "( record -- )", [Ch. 12. Reckon a ship if her record allows.]),
-))
+), breakable: true)

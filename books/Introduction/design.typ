@@ -20,7 +20,13 @@
 
 // The project mark and the author's portrait live with the project's other
 // assets. Paths are relative to this file.
-#let bund_logo       = "../../docs/assets/logo/bund2-logo-transparent.png"
+// The plates and the emblem are kept as transparent PNGs. Some PDF viewers
+// drop a transparency mask and show a black square in its place, so the book
+// is typeset from copies laid flat on the paper colour, in assets/flat/.
+// tools/plates.sh makes both. Set flat_art to false to use the masters.
+#let flat_art = true
+#let bund_logo       = if flat_art { "assets/flat/logo-white.png" } else { "../../docs/assets/logo/bund2-logo-transparent.png" }
+#let bund_logo_cover = if flat_art { "assets/flat/logo-cream.png" } else { "../../docs/assets/logo/bund2-logo-transparent.png" }
 #let author_portrait = "../../docs/assets/author-portrait.png"
 
 // ── Palette — warm paper, cool ink, one harbour-water accent ─────────
@@ -284,11 +290,12 @@
 }
 
 // ── Word table — the words a section introduced, with stack effects ──
-#let words(rows) = {
+#let words(rows, breakable: false) = {
   v(2mm)
-  block(width: 100%, breakable: false, stroke: (top: 0.5pt + ink_rule, bottom: 0.5pt + ink_rule),
+  block(width: 100%, breakable: breakable, stroke: (top: 0.5pt + ink_rule, bottom: 0.5pt + ink_rule),
     inset: (y: 5pt), {
     for (name, effect, desc) in rows {
+      show grid: it => block(breakable: false, it)
       grid(columns: (33mm, 1fr), gutter: 3mm,
         text(font: mono_family, weight: "bold", size: 8.5pt, fill: ink_accent, name),
         {
@@ -358,7 +365,7 @@
   v(3mm)
   block(breakable: false, width: 100%, align(center, {
     if have_art {
-      image("assets/" + file, width: width)
+      image("assets/" + (if flat_art { "flat/" } else { "" }) + file, width: width)
     } else {
       block(width: width, height: 52mm, stroke: (paint: ink_rule, thickness: 0.7pt, dash: "dashed"),
         radius: 2pt, fill: ink_paper,
@@ -452,7 +459,7 @@
         #text(font: body_family, size: 12.5pt, style: "italic", fill: ink_smoke, book_subtitle)
       ]
     ])
-    #place(bottom + center, dy: -48mm, image(bund_logo, width: 24mm))
+    #place(bottom + center, dy: -48mm, image(bund_logo_cover, width: 24mm))
     #place(bottom + center, dy: -30mm, align(center)[
       #text(font: body_family, size: 10pt, fill: ink_smoke, book_author)
       #v(2mm)
