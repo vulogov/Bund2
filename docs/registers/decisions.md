@@ -18646,3 +18646,199 @@ comparison changes.
 `a_near_tie_takes_the_larger_posterior_as_max_col_first_does`; Q68's
 `max.col` half is answered; RFC-0020 §What R does and §S8 carry a dated
 note; RFC-0000's count is 281.
+
+## D282 — RFC-0021's owner questions W1–W14: time series and survival
+
+**Raised 2026-11-28** by `docs/rfc/RFC-0021-time-series-and-survival.md`
+(§Open questions), drafted on the owner's "/rfc-draft 0021" for research
+07's Phase G (D260 C8, option A). Findings that bear on the rulings:
+
+- **No reference name is near `ts.` or `surv.`.** The reference's 573
+  registered names hold `times`, `time.now`, `time.timestamp`,
+  `console.box` and D215's `forecast.*` family, and nothing beginning
+  `ts.`, `surv`, `acf`, `arima` or `cox` (W1).
+- **`forecast.mstl` fixes its period at 2** and answers no coefficient
+  or standard error
+  (`reference/Bund/src/stdlib/functions/forecast/mstl.rs:35-66`).
+- **R's `arima` optimises by `optim`'s BFGS with `parscale`**, the
+  intercept's 10 times its least-squares standard error
+  (`src/library/stats/R/arima.R:192-221` and `src/library/stats/R/arima.R:242-243`, R 4.6.2), and
+  RFC-0019's `vmmin` port takes no `parscale`
+  (`crates/bund2-stdlib/src/biomath/optim/minimise.rs`, `Settings`) (W8).
+- **`survival` 3.8-12 is "LGPL (>= 2)"**, and the LGPL version 2's
+  section 3 lets a copy be put under the ordinary GPL version 2 or later
+  instead (R's `share/licenses/LGPL-2:198-208`) (W14).
+- **R makes nearly equal times equal** before every survival estimate,
+  by √ε absolutely or relatively (`survival/R/aeqSurv.R:16-27`); on R
+  4.6.2 the times 1 and 1 + 10⁻¹⁰ become one (W5).
+- **R answers NA, NaN and Inf in a Kaplan–Meier curve** where S = 0 or
+  n = d: on `aml`'s Nonmaintained group at time 45, `std.err` Inf in the
+  object and NaN in the summary, NA bounds (run on R 4.6.2) (W6).
+
+- Blocks: RFC-0021's acceptance
+- Depends on: D260 (C3, C4, C5, C8), D250 (B10, B12), D252 (C2), D253
+  (P7), D261 (K1), D266 (N6), D277 (V2, V6, V14, as precedents), D279,
+  D72
+- Status: **RESOLVED** by the repository owner, 2026-11-28, ruling all
+  fourteen as recommended: "D282 W1–W14: recomendations". *(Was: OPEN.
+  RFC-0021 is written against each recommended option and marks each
+  dependent passage **[W*n*]**.)*
+
+| | Question | Options | Ruled |
+|---|---|---|---|
+| **W1** | Names | **A** `ts.acf`, `ts.pacf`, `ts.diff`, `ts.arima`, `ts.arima.predict`; `surv.km`, `surv.cox`; `stat.test.box`, `stat.test.logrank`. **B** everything under `stat.`. **C** as A with `tsa.` for `ts.` | **A** |
+| **W2** | Survival data | **A** two LISTs, `time` and `status` (0/1 or BOOLEAN), groups and strata as LISTs of labels. **B** a frame and column names. **C** a MAP of `time` and `status` | **A** |
+| **W3** | Cox covariates | **A** RFC-0018's design MAP, `y` the time, the intercept dropped, its weights and offset used. **B** a covariate MATRIX with a `names` option | **A** |
+| **W4** | Cox ties | **A** Efron (default) and Breslow. **B** also `"exact"` | **A** |
+| **W5** | Near-tied times | **A** `aeqSurv`'s mapping by default, `timefix` false to turn it off. **B** exact comparison only | **A** |
+| **W6** | Where R answers NA, NaN or Inf in a curve | **A** NONE in that cell. **B** drop the row. **C** refuse | **A** |
+| **W7** | ARIMA's scope | **A** `order`, `seasonal`, `period`, `include.mean`, `method`, `transform.pars`, `kappa`, `maxit`, `reltol`. **B** also `xreg`. **C** also `fixed` and `init` | **A** |
+| **W8** | ARIMA's optimiser | **A** RFC-0019's `vmmin` and `optimhess`, with R's `parscale` added. **B** Bund2's own, tighter | **A** |
+| **W9** | Polynomial roots | **A** the companion matrix's eigenvalues by `linalg.rs`'s `spectrum`. **B** a port of R's `polyroot` (TOMS 419) | **A** |
+| **W10** | Where R warns of a failure | **A** refuse: E110 at an iteration cap, E101 for an infinite Cox coefficient. **B** answer with a flag | **A** |
+| **W11** | Missing values in a series | **A** refuse, as the family's readers. **B** NONE as missing, pairwise in `acf`, skipped in `arima` | **A** |
+| **W12** | Survival's scope | **A** right-censored data; Kaplan–Meier unweighted; log-rank with ρ and strata; Cox with Efron or Breslow, strata, weights and offsets. **B** also counting-process data. **C** also residuals, concordance and `cox.zph` | **A** |
+| **W13** | Which words take R fixtures | **A** R 4.6.2 with `survival` 3.8-12 for `ts.arima`, `ts.arima.predict`, `surv.km`, `stat.test.logrank`, `surv.cox`; definitions for `ts.acf`, `ts.pacf`, `ts.diff`, `stat.test.box`, R a second check. **B** R for every word. **C** definitions only | **A** |
+| **W14** | The licence of the `survival` ports | **A** LGPL-2 §3: the files carry `GPL-2.0-or-later`, naming the source and the section applied; the crate's licence unchanged. **B** `LGPL-2.0-or-later` headers, the crate's licence gaining `AND LGPL-2.0-or-later`, `deny.toml` amended. **C** clean-room from the published papers | **A** |
+
+What the ruling fixes:
+
+- **RFC-0021 is written against these options already.** No text
+  changes with the ruling except its status lines.
+- **Its eleven [author] choices** (D283) were not part of this ruling
+  and remain OPEN.
+
+The reasoning for each is in the RFC, under the section the marker names.
+
+## D283 — RFC-0021's [author] choices
+
+**Raised 2026-11-28** by `docs/rfc/RFC-0021-time-series-and-survival.md`
+(§Open questions), whose eleven **[author]** choices D282 does not rule.
+
+- Blocks: RFC-0021's acceptance
+- Depends on: D282
+- Status: **RESOLVED** by the repository owner, 2026-11-28, ruling all
+  sixteen as recommended: "D283: recommendations". Fifteen stand as
+  written; choice 8 was recommended changed, and is ruled so: `p` 1, as
+  R answers it. *(Was: OPEN.)*
+
+| | Choice | As written |
+|---|---|---|
+| 1 | Survival status codes (§S1) | INTEGER 0/1 or BOOLEAN; R's 1/2 coding is E101 |
+| 2 | `ts.acf`'s bands (§S2) | `band` and `band.ma` answered, though R draws them in `plot.acf` only |
+| 3 | Zero variance and a PACF denominator of 0 (§S2) | E101, where R answers NaN or ±∞ |
+| 4 | `stat.test.box`'s df and p (§S4) | `lag − fitdf` < 1 is E101; p the upper tail, not `1 − pchisq` |
+| 5 | `ts.arima`'s answer (§S5) | no `aic` key under `"css"`; more parameters than n.used, a non-positive σ² or a non-finite log-likelihood is E101 |
+| 6 | `ts.arima.predict` on a non-invertible fit (§S6) | answered, with `invertible` false |
+| 7 | `surv.km`'s answer (§S7) | `levels` and `curves` always; censoring times included; `se.log` and `se`; `conf.lower` `"usual"` only |
+| 8 | The log-rank test with fewer than two groups having expected deaths (§S8) | `statistic` 0, `df` 0, no `p`; the method strings. *Ruled changed:* `p` 1, as R answers ("Chisq= 0 on 0 degrees of freedom, p= 1", R 4.6.2) |
+| 9 | `surv.cox`'s answer (§S9) | the null model answered; the Wald statistic not rounded; no concordance, residuals, robust variance or `cox.zph`; no events is E101 |
+| 10 | The work caps (§S10) | as listed |
+| 11 | Tolerances (§Acceptance criteria) | 10⁻⁶ relative for ARIMA, 10⁻⁸ for Cox, 10⁻⁹ relative plus 10⁻¹² absolute elsewhere |
+| 12 | A Cox design that dropped rows (§S9) | `dropped` above 0 is E101 naming `design`: `status` cannot be aligned with it, where R drops `Surv(time, status)` with the covariates |
+| 13 | A Cox design without an intercept (§S9) | E101 naming `design`, where R always gives the terms one and drops it |
+| 14 | A singular Cox information (§S9) | E106 naming the first dependent column, where R sets that coefficient NA and answers |
+| 15 | ARIMA's non-positive variance (§S5) | a diagonal entry that is not positive is E106 (`NotPositiveDefinite`), where R answers it with a NaN standard error |
+| 16 | Method and type strings (§S1) | lower-case keys (`"css-ml"`, `"box-pierce"`), where R writes `"CSS-ML"` and `"Box-Pierce"`; the answered `method` strings are R's |
+
+*Amended 2026-11-28*, after RFC-0021's first review
+(`docs/rfc/reviews/RFC-0021-review-2026-11-28.md`, B1, SF5, SF9), on
+the owner's "amend the RFC and add the uncovered departures to D283":
+choices 12 to 16 are the departures from R that no W-ruling of D282
+covered. They are OPEN with the first eleven. Two of the review's
+findings are not departures and are not listed: CSS-ML's first stage at
+its cap is discarded as R discards it (B2), and a negative time is
+accepted as R accepts it (SF9).
+
+*Ruled 2026-11-28.* The recommendation kept choices 1–7 and 9–16 as
+written and changed choice 8: a key absent in one case alone makes every
+program test for it, and `statistic` 0 with `df` 0 already says that no
+test was made. RFC-0021's §S8, criterion 8 and §Open questions state the
+ruled form.
+
+## D284 — RFC-0021's [author] choices after its second review
+
+**Raised 2026-11-29** by `docs/rfc/RFC-0021-time-series-and-survival.md`
+(§Open questions), amended on the owner's "amend the RFC" after its
+second review (`docs/rfc/reviews/RFC-0021-review-2026-11-28-2.md`, SF2).
+These are departures from R that neither D282's W-rulings nor D283's
+choices cover. D283 is RESOLVED and is not reopened.
+
+- Blocks: RFC-0021's acceptance
+- Depends on: D282, D283
+- Status: **RESOLVED** by the repository owner, 2026-11-29, ruling all
+  four as recommended: "D284: recommendations". Choices 1, 3 and 4
+  stand as written; choice 2 was recommended changed, and is ruled so:
+  `surv.cox` answers at `iter.max` 1 as R does. *(Was: OPEN.)*
+
+| | Choice | As written |
+|---|---|---|
+| 1 | The log-rank test with no event (§S8) | `statistic` 0, `df` 0 and `p` 1, as D283 choice 8 answers one group with expected deaths, where R answers `df` −1 and p NaN (`survival/R/survdiff.R:95`; "Chisq= 0 on -1 degrees of freedom, p= NA" on R 4.6.2) |
+| 2 | `surv.cox` out of iterations at `iter.max` 1 (§S9) | E110, as at every other `iter.max`, where R's warning is gated by `maxiter > 1` (`survival/R/coxph.fit.R:107`) and R answers silently (`lung`, β 0.01642817, −0.4871106, `iter` 2). *Ruled changed:* answered after one Newton step, `iter` 2, as R answers, with neither the out-of-iterations refusal nor the "may be infinite" test |
+| 3 | `stat.test.box` with `lag` above n − 1 (§S4) | E101 naming `lag`, where R answers NA for the statistic and p (`Box.test(c(1, 3, 2, 5, 4), lag = 6)`) |
+| 4 | A Cox log-likelihood at `init` that is not finite (§S9) | E114, where `coxfit6` inverts the information there and R answers (`survival/src/coxfit6.c:212-224`); the overflows R stops on in `coxph` (`survival/R/coxph.R:486-495`, `:554-562`) are refused as R stops and are not part of this choice |
+
+Not listed, since each follows R: the singular rule on the variance's
+diagonal rather than on `flag` (the review's SF3; D283 choice 14's
+refusal is unchanged, only its test is corrected), the offset's centring
+and finite-risk check (SF4), the ARIMA with no free parameter and the
+constant series (SF5), the `"arcsin"` bounds at S = 1 (SF1, NONE under
+W6), and `iter.max` 0.
+
+*Ruled 2026-11-29.* The recommendation kept choices 1, 3 and 4 as
+written and changed choice 2. R's gate is deliberate: "Never, never
+complain about convergence on the first step. That way, if someone HAS
+to they can force one iter at a time" (`survival/src/coxfit6.c:207-208`).
+A program that sets `iter.max` 1 has asked for one step, which is not a
+failure, so W10 does not refuse it; and `iter.max` 0 is answered already.
+Choices 1, 3 and 4 keep B12, which R's df −1 with p NaN, NA statistic,
+and non-finite log-likelihood would each break. RFC-0021's §S9,
+criterion 9 and §Open questions state the ruled form.
+
+## D285 — RFC-0021: a singular Cox fit at `iter.max` 0 or 1
+
+**Raised 2026-11-29** by `docs/rfc/RFC-0021-time-series-and-survival.md`
+(§Open questions), amended on the owner's "yes" after its third review
+(`docs/rfc/reviews/RFC-0021-review-2026-11-29.md`, SF1). D284 choice 2
+made `surv.cox` answer at `iter.max` 1, and the RFC already answers at
+`iter.max` 0. At both, R's singular rule does not fire, and D283 choice
+14's description ("R sets that coefficient NA and answers") holds only
+at `iter.max` 2 or more. D283 and D284 are RESOLVED and are not
+reopened.
+
+- Blocks: RFC-0021's acceptance
+- Depends on: D283, D284
+- Status: **RESOLVED** by the repository owner, 2026-11-29, as
+  recommended: "D285: as recommended". Choice 1 stands as written.
+  *(Was: OPEN.)*
+
+| | Choice | As written |
+|---|---|---|
+| 1 | A singular Cox design at `iter.max` 0 or 1 (§S9) | E106 naming the first column whose variance diagonal is 0, whatever `coxfit6`'s `flag`, as at every other `iter.max`. R marks nothing there: at `iter.max` 1 `flag` is 1000 or a rank and its test needs `flag` < k (`survival/R/coxph.fit.R:103-104`), and at `iter.max` 0 the NA is skipped (`:125`), so R answers the coefficient with a variance of 0, standard error 0, and z and p NaN (`lung` with a copy of `age`, R 4.6.2) |
+
+Not listed, since it follows R: the three outcomes of `coxfit6`'s one
+pass at `iter.max` 1 (converged with `iter` 1, accepted with `iter` 2,
+rejected with β at `init` and the variance at the rejected point,
+`survival/src/coxfit6.c:253-306`), the review's SF2.
+
+*Ruled 2026-11-29.* The recommendation kept choice 1 as written: an
+answer with a standard error of 0 has a `z` and `p` of NaN, which B12
+forbids, and E106 is what every other `iter.max` gives the same design.
+RFC-0021's §S9, criterion 9 and §Open questions state the ruled form.
+
+*Amending note, 2026-11-29, after RFC-0021's fourth review
+(`docs/rfc/reviews/RFC-0021-review-2026-11-29-2.md`, SF1 and SF2).* The
+table's description of R is wrong in one case. At `iter.max` 1, when
+`coxfit6`'s first step converges, `flag` is the rank of the new point's
+information (`survival/src/coxfit6.c:242`, `:253-268`), below k for a
+singular design, so R's test fires (`survival/R/coxph.fit.R:103`) and,
+`maxiter` 1 being above 0, sets the coefficient NA (`:125`). On R 4.6.2,
+`lung` with `age`, `sex` and a copy of `age`, started at the default
+fit's β with `iter.max = 1`, answers `iter` 1 and the copy NA. "R marks
+nothing" holds at `iter.max` 0 and after a first step accepted or
+rejected (`flag` 1000). The ruling is unchanged: E106 applies "whatever
+`coxfit6`'s `flag`", and in the converged case it is D283 choice 14's
+departure rather than this one's. The null model has no coefficient,
+and R's dummy fit of it at `maxiter` 0 (`coxph.fit.R:34-43`), whose
+variance is 0, is not tested. RFC-0021's §What R does, §S9, criterion 9
+and §Open questions are corrected to match.

@@ -325,3 +325,26 @@ Format: `<document> §<section> -> superseded by <RFC> §<section> (<reason>)`
   - §3.7's "MANOVA" (`:190`) is narrowed to one-way MANOVA over groups
     (V12); MANOVA over RFC-0018's designs is left to a later RFC.
 
+
+- `07-statistical-research.md:129,195-200,222` -> refined and narrowed
+  by RFC-0021, recorded here on 2026-11-29 at its acceptance (D282,
+  D283, D284, D285). Phase G (`:222`) is built as drawn: autocorrelation
+  and partial autocorrelation with their bands, differencing and
+  seasonal differencing, the Ljung–Box test, ARIMA fitted as a model
+  with coefficients and standard errors, Kaplan–Meier with Greenwood
+  intervals, the log-rank test, and Cox regression with Breslow or
+  Efron ties. Six places depart from §3.3's survival row and §3.8:
+  - §3.3's Kaplan–Meier (`:129`) gains the Nelson–Aalen cumulative
+    hazard and five interval types, R's `conf.type`s;
+  - §3.3's log-rank test (`:129`) gains Fleming and Harrington's G^ρ
+    weights and strata;
+  - §3.3's Cox regression (`:129`) gains strata, weights and offsets,
+    and lacks residuals, concordance and the proportional-hazards test
+    (W12);
+  - §3.8's ARIMA (`:198-199`) has no regressor but the mean, and no
+    `fixed` or `init` (W7);
+  - §3.8 (`:197-200`) asks for neither the Box–Pierce test nor
+    forecasts; both are added (`stat.test.box`'s `"box-pierce"`,
+    `ts.arima.predict`), and the bands are answered as data;
+  - §4 says Phase G needs Phase C only (`:222`); RFC-0021 also needs
+    RFC-0019's minimisers and RFC-0020's `groups`.
