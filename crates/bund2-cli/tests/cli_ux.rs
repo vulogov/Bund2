@@ -870,7 +870,12 @@ fn profile_needs_a_base_and_then_writes_two_files_and_nothing_else() {
     // it (CI's Linux runner did, at 680 ns against 708 ns, with outliers).
     // The rule is pinned host-independently by the stdlib's
     // `a_cheap_native_is_sampled_and_its_counts_stay_exact`; here the report
-    // must say whichever happened, consistently.
+    // must say whichever happened, consistently. A sampled native has two
+    // endings (`Timing::Sampled` and `Timing::Returned`): sampled to the
+    // end, or timed on every call again once its timed calls stop meeting
+    // the rule, which a `+` near the threshold does at a call the clock
+    // decides (CI's Linux runner did, at 484 ns against 488 ns, from call
+    // 144).
     if md4.contains("| sampled") {
         assert!(
             md4.contains("**Some calls were estimated, not measured (D189).**"),
@@ -880,8 +885,29 @@ fn profile_needs_a_base_and_then_writes_two_files_and_nothing_else() {
             md4.contains("| `+` |  | native | (2, 1) | 5 000 | 0 | 0.0 | ~"),
             "{md4}"
         );
-        assert!(md4.contains("| `+` | 5 000 | 372 | 4 628 | "), "{md4}");
-        assert!(md4.contains("| sampled to the end |"), "{md4}");
+        // The timing table's row: calls, timed, estimated, mean, ending.
+        let row = md4
+            .lines()
+            .find(|l| l.starts_with("| `+` | 5 000 | "))
+            .unwrap_or_else(|| panic!("no timing row for `+`: {md4}"));
+        let cells: Vec<&str> = row.split('|').map(str::trim).collect();
+        let count = |s: &str| s.replace(' ', "").parse::<u64>().unwrap();
+        let (timed, estimated) = (count(cells[3]), count(cells[4]));
+        if cells[6] == "sampled to the end" {
+            assert_eq!((timed, estimated), (372, 4_628), "{row}");
+        } else {
+            let from = cells[6]
+                .strip_prefix("sampled, then timed on every call from call ")
+                .and_then(|s| s.strip_suffix(": its timed calls stopped meeting the rule"))
+                .unwrap_or_else(|| panic!("an unknown ending: {row}"));
+            let from = count(from);
+            // Sampled from call 65 to `from`, one call in 16 timed, then
+            // every call timed: the estimated calls are those sampling
+            // skipped, and every call is either timed or estimated.
+            assert!(from > 64 && from <= 5_000, "{row}");
+            assert_eq!(timed + estimated, 5_000, "{row}");
+            assert!(estimated > 0 && estimated < from - 64, "{row}");
+        }
         assert!(dot4.contains("\\n~"), "{dot4}");
         assert!(dot4.contains("~: a native timed one call in 16"), "{dot4}");
     } else {
