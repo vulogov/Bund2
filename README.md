@@ -5,26 +5,27 @@ dynamically typed, metaprogramming, with a tiered execution model.
 
 Bund syntax and logic are preserved 100%.
 
-## Latest release: 0.57.0
+## Latest release: 0.58.0
 
-The release of resampling, optimisation, power and further tests
-(RFC-0019): noncentral distributions, root finding and quadrature, power
-and sample size, rank, count, normality and variance tests, one-way
-ANOVA with Tukey's HSD, the bootstrap, the jackknife, permutation tests,
-Nelder–Mead and BFGS minimisers, and maximum likelihood with profile
-intervals. Every word is Bund2's own and new; no existing word changes
-what it answers, except `dist.t`, whose tails are corrected at a large
-df.
+The release of multivariate analysis, clustering and density (RFC-0020):
+the singular value decomposition, principal components, classical
+scaling, distances, hierarchical clustering and k-means, Hotelling's T²
+and MANOVA, linear discriminant analysis, the empirical distribution
+function, histograms, bandwidths and kernel density estimates, each
+checked against R 4.6.2. Every word is Bund2's own and new; no existing
+word changes what it answers. The first four books of Bund are in
+`books/`.
 
 conform 143/159, CEILING 143/159; IMPLEMENTED 597/602, COVERAGE 577/602.
 
-The notes are in `docs/release_notes/0.57.0.md`; the examples are in
-`bund_examples/`, `inference` among them.
+The notes are in `docs/release_notes/0.58.0.md`; the examples are in
+`bund_examples/`, `multivariate` among them.
 
 ## Layout
 
     crates/         the Bund2 workspace
     bund_examples/  example programs, each with a README
+    books/          the books of Bund, Typst sources and PDFs
     docs/research/  the analysis that preceded the RFCs (immutable)
     docs/rfc/       the RFC series
     docs/registers/ decision and defect registers
