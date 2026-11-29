@@ -57,7 +57,8 @@ top, `b`, is what is subtracted _from_, and in `a b /` it is what is divided.
   (id: "c02p5", title: "Everything on the quay", grade: 1,
    ask: [`140 56 95` is on the stack. Add all three with one word. Then, on a
    fresh stack, reckon the three ships' dues from their cargoes, 40, 12 and
-   25, in a single line that ends with that same word.],
+   25, in a single line that ends with that same word. Spell the arithmetic
+   out, without `dues`.],
    hint: [Put down three quay dues and three mooring fees. Six numbers.],
    answer: [`*+` adds whatever is there, however much of it there is. That is
    its use and its danger: anything else left on the stack is added too.]),

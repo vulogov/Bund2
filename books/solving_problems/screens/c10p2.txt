@@ -4,3 +4,6 @@
 [BUND > clear
 [BUND > 20 fact
 => 2432902008176640000
+[BUND > clear
+[BUND > 0 fact
+=> 0

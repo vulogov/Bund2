@@ -48,7 +48,9 @@ the two. The word says its own name twice.
    answer: [2432902008176640000. When n is more than 1, a copy of it is
    lowered by one and handed to `fact`, and the answer is multiplied by the n
    that waited underneath. Twenty calls are waiting, each with its n, before
-   the first multiplication is done.]),
+   the first multiplication is done. The word begins at 1, as the problem
+   does, so `0 fact` leaves 0. A mathematician wants 1 there. Mend it if you
+   are one.]),
 
   (id: "c10p3", title: "The first eleven", grade: 2,
    ask: [Learn `fib` from `fib.bund`. Before running anything, work out

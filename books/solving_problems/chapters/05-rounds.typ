@@ -73,11 +73,12 @@ above it and leaves it where it was.
    ask: [Take a number. If it is even, halve it; if odd, treble it and add
    one. Go on until you reach 1. Define `steps ( n -- count )`, the number of
    rounds that takes. From 6 it takes 8. How many from 27?],
-   hint: [One word for a single step, one for "again?", and the count kept
-   under the number.],
+   hint: [One word for a single step, one for "is there more?", and the count
+   kept under the number.],
    answer: [111. Nobody has proved that every starting number comes down to 1
    at last; it is called the Collatz problem. The word is four small ones:
    `step` does the arithmetic, `tally` adds one to the count underneath,
-   `again?` asks whether to go on, and `steps` sets the count and the first
-   flag and drops the 1 at the end.]),
+   `more?` asks whether to go on, and `steps` sets the count and drops the 1
+   at the end. `steps` asks `more?` once before the first round as well, so
+   that `1 steps` is 0 and not a trip round 4 and 2.]),
 )

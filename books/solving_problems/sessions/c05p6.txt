@@ -4,8 +4,10 @@
 #!show
 :step { dup even? { 3 * 1 + } { 2 swap / } ifthenelse } register
 :tally { swap 1 + swap } register
-:again? { dup 1 != } register
-:steps { 0 swap true { step tally again? } while drop } register
+:more? { dup 1 != } register
+:steps { 0 swap more? { step tally more? } while drop } register
 6 steps
 clear
 27 steps
+clear
+1 steps

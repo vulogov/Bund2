@@ -2,3 +2,5 @@
 5 fact
 clear
 20 fact
+clear
+0 fact

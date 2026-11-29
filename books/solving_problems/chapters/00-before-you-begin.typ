@@ -43,7 +43,8 @@ Every screen in this book was recorded from a terminal started exactly so.
 
 #section("How the book is laid out")
 
-It is in three parts, and the order matters.
+It is in three parts, with a short reference after them, and the order
+matters.
 
 *The problems* come first, in twelve chapters. The chapters follow the first
 book: stack, arithmetic, words, decisions, loops, text, lists, records, the

@@ -25,6 +25,16 @@ terminal there is no `study`, so the file's address is spelled out:
 "/harbour.bund" cwd "file://" + + use
 ```
 
+Before you run a program, let `check` read it, as the first book advised:
+
+```
+$ bund2 check --file mine.bund
+```
+
+It reads a program that stands alone from end to end. In one that fetches the
+harbour's words it stops counting at `use`, and says so, because it cannot
+know what the fetched file will leave. What it found before that still holds.
+
 #words((
   ("args.parse", "( -- dict )", [The command line, as a dictionary of
   lists.]),
