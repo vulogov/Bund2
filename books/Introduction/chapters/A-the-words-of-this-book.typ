@@ -151,6 +151,10 @@ This is a glossary of about seventy words out of the twelve hundred that
   ("input*", "( prompt lambda -- )", [Read lines until there are no more; run the
   lambda on each.]),
   ("bund.exit", "( code -- )", [Stop the program.]),
+  ("io.banner", "( text -- text )", [Ch. 13. The text in large letters.]),
+  ("bund.prompt", "( -- text )", [Ch. 13. The coloured `[BUND >`.]),
+  ("string.regex.split", "( pattern text -- list )", [Ch. 13. The text, cut
+  wherever the pattern matches.]),
 ))
 
 #section("The words you wrote")
@@ -169,6 +173,8 @@ files of the chapters named.
   ("heading", "( -- )", [Ch. 7. The ledger's heading. In Ch. 12 it takes the day.]),
   ("wording", "( -- template )", [Ch. 7. How a ledger line reads.]),
   ("total", "( list -- sum )", [Ch. 8. Add a list up.]),
+  ("units=", "( value record -- record )", [Ch. 9. Set a record's units.
+  `cargo=` and `name=` do the same for the other two fields.]),
   ("ship", "( name cargo units -- record )", [Ch. 9. One ship's record.]),
   ("arrivals", "( -- r r r )", [Ch. 9. The day's three ships.]),
   ("gather", "( ... -- list )", [Ch. 9. The whole stack as a list, in order.]),
@@ -178,6 +184,11 @@ files of the chapters named.
   ("fields", "( -- due cargo units name )", [Ch. 10. What the wording asks for.]),
   ("line", "( record -- )", [Ch. 10. One line of the ledger.]),
   ("manifest", "( -- list )", [Ch. 11. The arrivals, gathered on their own stack.]),
+  ("to-wide", "( record -- )", [Ch. 11. Carry a record to the stack `wide`.
+  `to-narrow` carries one to `narrow`.]),
   ("berth", "( record -- )", [Ch. 11. To the wide quay or the narrow.]),
+  ("reckoned", "( record -- )", [Ch. 12. Write a ship's line and add her due
+  to the total on the workbench.]),
+  ("unreckoned", "( record -- )", [Ch. 12. Say that a ship has no units.]),
   ("entry", "( record -- )", [Ch. 12. Reckon a ship if her record allows.]),
 ))

@@ -1,5 +1,5 @@
 #import "../design.typ": *
-#appendix(letter: "B", title: "Who Speaks First, on One Page")
+#appendix(letter: "B", title: "Who Speaks First, in Brief")
 
 When you want the rule without the story, this is it.
 

@@ -3,7 +3,7 @@
 
 Every answer here was run. Where a problem has more than one good answer, this
 is one of them; if yours leaves the same thing on the stack, yours is right.
-A `clear` between answers has been left out of the screens.
+A `clear` between two answers only empties the stack for the next one.
 
 #section("Chapter 1")
 
@@ -132,6 +132,11 @@ can do no harm.
 
 *1.* Three ships at five pennies more each: 306. *2.* The _Heron_ owes 44, so
 the day comes to 335.
+
+The first script, `answers/top.bund`, is a single `+`. The second is
+`answers/end.bund`:
+
+#listing("answers/end.bund", caption: "answers/end.bund")
 
 #session("ans12b", caption: "Chapter 12, problem 3")
 

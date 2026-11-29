@@ -190,7 +190,7 @@ truth value and a procedure from the stack. It keeps its names in
 dictionaries, and it has more than one stack.
 
 If you have read Chapter 5 this will sound familiar. I name
-PostScript among the family and does not name it as a source, so call it a
+PostScript among the family and do not name it as a source, so call it a
 cousin. But a PostScript programmer reading `flag { ... } if` is at home.
 
 #section("Joy and Factor: programs made of programs")
