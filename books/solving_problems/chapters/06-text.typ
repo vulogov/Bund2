@@ -17,7 +17,7 @@ string under its length, so there is usually a `swap` or a `drop` nearby.
   ("len", "( x -- x n )", [The length. Leaves the value.]),
   ("format", "( values template -- text )", [Fill the template's names, the
   first from the top.]),
-  ("string.upper  string.title", "", [Capitals; a capital on each word.]),
+  ("string.upper", "", [Capitals.]),
   ("string.tokenize", "( text -- list )", [The words of a string.]),
   ("convert.to_string", "( x -- text )", [Text from any value.]),
 ))

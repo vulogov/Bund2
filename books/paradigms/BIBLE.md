@@ -125,3 +125,11 @@ five whole. `#piece` cuts the lines from the file in `code/`, so a piece
 cannot drift from the program that was run. No source line is wider than 73
 characters, which is what a printed screen holds; `functions.bund` is 108
 lines since its `total` was split over two.
+
+## Plates are typeset flat
+
+The plates and the emblem are kept as transparent PNGs in `assets/`, made
+from the JPEGs by `tools/plates.sh`. The book is typeset from copies laid
+flat on the paper colour, in `assets/flat/`, which the same script makes.
+A transparency mask is valid PDF, but some viewers drop it and show a black
+square where the plate should be. `flat_art` in `design.typ` chooses.

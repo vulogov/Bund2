@@ -16,7 +16,13 @@
 
 // The project mark and the author's portrait live with the project's other
 // assets. Paths are relative to this file.
-#let bund_logo       = "../../docs/assets/logo/bund2-logo-transparent.png"
+// The plates and the emblem are kept as transparent PNGs. Some PDF viewers
+// drop a transparency mask and show a black square in its place, so the book
+// is typeset from copies laid flat on the paper colour, in assets/flat/.
+// tools/plates.sh makes both. Set flat_art to false to use the masters.
+#let flat_art = true
+#let bund_logo       = if flat_art { "assets/flat/logo-white.png" } else { "../../docs/assets/logo/bund2-logo-transparent.png" }
+#let bund_logo_cover = if flat_art { "assets/flat/logo-cream.png" } else { "../../docs/assets/logo/bund2-logo-transparent.png" }
 #let author_portrait = "../../docs/assets/author-portrait.png"
 
 // ── Palette — warm paper, cool ink, one harbour-water accent ─────────
@@ -314,7 +320,7 @@
 #let plate(file, caption, width: 62%) = {
   v(3mm)
   block(breakable: false, width: 100%, align(center, {
-    image("assets/" + file, width: width)
+    image("assets/" + (if flat_art { "flat/" } else { "" }) + file, width: width)
     v(1.6mm)
     text(font: body_family, style: "italic", size: 9pt, fill: ink_gray, caption)
   }))
@@ -483,7 +489,7 @@
         #text(font: body_family, size: 12.5pt, style: "italic", fill: ink_smoke, book_subtitle)
       ]
     ])
-    #place(bottom + center, dy: -48mm, image(bund_logo, width: 24mm))
+    #place(bottom + center, dy: -48mm, image(bund_logo_cover, width: 24mm))
     #place(bottom + center, dy: -30mm, align(center)[
       #text(font: body_family, size: 10pt, fill: ink_smoke, book_author)
       #v(2mm)

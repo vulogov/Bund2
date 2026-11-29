@@ -97,3 +97,11 @@ in `ILLUSTRATIONS.txt`. Where the first book's plates show the harbour's
 places, these show its work: every plate has hands doing something. The
 owner's originals are `assets/*.jpg`; `tools/plates.sh` makes the transparent
 `assets/*.png` the book prints.
+
+## Plates are typeset flat
+
+The plates and the emblem are kept as transparent PNGs in `assets/`, made
+from the JPEGs by `tools/plates.sh`. The book is typeset from copies laid
+flat on the paper colour, in `assets/flat/`, which the same script makes.
+A transparency mask is valid PDF, but some viewers drop it and show a black
+square where the plate should be. `flat_art` in `design.typ` chooses.

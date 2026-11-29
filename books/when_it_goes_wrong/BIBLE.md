@@ -83,3 +83,11 @@ Ctrl-C detaching are from RFC-0008 and were not recorded.
 - No source line wider than 73 characters.
 - No screen typed by hand.
 - The owner draws the plates; `ILLUSTRATIONS.txt` has the prompts.
+
+## Plates are typeset flat
+
+The plates and the emblem are kept as transparent PNGs in `assets/`, made
+from the JPEGs by `tools/plates.sh`. The book is typeset from copies laid
+flat on the paper colour, in `assets/flat/`, which the same script makes.
+A transparency mask is valid PDF, but some viewers drop it and show a black
+square where the plate should be. `flat_art` in `design.typ` chooses.
