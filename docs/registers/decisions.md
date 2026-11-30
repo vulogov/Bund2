@@ -18842,3 +18842,89 @@ departure rather than this one's. The null model has no coefficient,
 and R's dummy fit of it at `maxiter` 0 (`coxph.fit.R:34-43`), whose
 variance is 0, is not tested. RFC-0021's §What R does, §S9, criterion 9
 and §Open questions are corrected to match.
+
+## D286 — RFC-0021 M2: `ts.arima`'s port of `arima.c`, fused as the owner's R compiles it
+
+**Raised 2026-11-29** by RFC-0021 M2, as §S12's first assumption requires
+("If a fixture disagrees, that is the cause to look for first, and the
+case is taken to a decision, not loosened silently"), and answering Q70
+for R's `stats.so`.
+
+Criterion 5 compares `ts.arima` with R 4.6.2's `arima` at 10⁻⁶ relative.
+M2's port is unfused, as §S12 assumes. Against `fixtures/arima_r.txt`
+(written by `arima.R` on R 4.6.2), every case but one is within 2·10⁻⁹ in
+`coef` and `se`. Case (c), `USAccDeaths` at [ 0 1 1 ] × [ 0 1 1 ]₁₂, is
+not: `coef` 2.8·10⁻⁶, `se` 2.0·10⁻⁶, `sigma2` 2.6·10⁻⁷ and `residuals`
+2.5·10⁻⁴ relative.
+
+**The cause is fused multiply-adds.** The two CSS stages agree to 10⁻¹³,
+and the ML objective agrees to one or two units in the last place at
+every point R evaluates (R traced on R 4.6.2: `ARIMA_Like`'s `ssq`
+5861465.0026450073 against the port's 5861465.002645012, `sumlog`
+4.5692516635961118 against …145). The paths part at the first
+line-search point, whose `sma1` differs by 4.4·10⁻¹³: one ulp of the
+objective divided by the gradient's 2·10⁻³ step. From there BFGS takes
+different steps and stops elsewhere within `reltol`. A disassembly of the
+owner's `stats.so` (`otool -tV`, arm64) shows every contractible a·b + c
+in these functions compiled as one `fmadd`/`fmsub`, with no vector FMA:
+`ARIMA_Like` 13, `ARIMA_CSS` 3, `getQ0` 7 (with `inclu2` inlined),
+`ARIMA_transPars` 2, `partrans` and `invpartrans` 3 and 2, `TSconv` 1,
+`KalmanFore` 5 (M3), `optimhess` 1 (`dpar[i] - 2 * eps`, exact either
+way). Each count matches the expressions of that form in the source.
+`libR`'s `vmmin` has 11. M1's `acf` has 1 and `pacf1` (with `uni_pacf`)
+has 3.
+
+**Fusing the port reproduces R.** With `f64::mul_add` at the 27
+expressions of the `arima.c` ports (`partrans`, `ARIMA_transPars`,
+`invpartrans`, `TSconv`, `inclu2`, `getQ0`, `ARIMA_Like`, `ARIMA_CSS`)
+and `minimise.rs` unchanged, cases (c), (c) with `kappa` 10⁴, (h) and
+(i) equal R's bit for bit in `coef`, `se`, `sigma2`, `loglik` and
+`residuals`. The cases with an intercept stay within 2·10⁻⁹, which is
+§S12 item 14's closed-form start and `parscale`, not rounding. Fusing
+`vmmin` as well changes none of these cases further, so it is not needed
+here; it is RFC-0019's shared code, whose answers §Preservation keeps.
+
+- Blocks: RFC-0021 M2 (criterion 5's case (c)); M3's `KalmanFore`
+  follows whichever option is ruled
+- Depends on: Q70, D280 (the precedent), RFC-0021 §S12 items 1 and 7
+- Options:
+  - **A. Fuse the `arima.c` ports as the fixture's R does.** The 27
+    expressions use `f64::mul_add`, each marked D286 in the source, and
+    M3's `KalmanFore` its 5. Criterion 5 passes at its 10⁻⁶ on every
+    case, and (c) is exact. `mul_add` is correctly rounded on every host
+    (in software where the CPU has no FMA), so the answer does not depend
+    on the host, as under D280. `minimise.rs` stays unfused and
+    `optim.bfgs`, `optim.hessian` and `fit.mle` are unchanged.
+    - **A1.** Also fuse M1's four (`acf0`'s sum, `uni_pacf`'s three), so
+      that one rule covers RFC-0021's ports of `stats.so`. `ts.acf`,
+      `ts.pacf` and `stat.test.box` then move by an ulp or so; their
+      criteria compare at 10⁻⁹ and are unaffected.
+    - **A2.** Leave M1 as committed.
+  - **B. Stay unfused**, as §S12 assumed, and loosen criterion 5 for
+    case (c): `coef` and `se` to 5·10⁻⁶, `sigma2` to 10⁻⁶ and
+    `residuals` to 10⁻³ relative. Bund2 answers as an R built without
+    FMA would, and the criterion no longer tells a rounding difference
+    from a small error in the port.
+  - **C. Regenerate the fixture from an R built with
+    `-ffp-contract=off`.** The port stays unfused and the comparison
+    stays at 10⁻⁶, at the cost of building R from source once; the
+    committed answers are then not the owner's R's.
+- Recommended: **A with A1**. It keeps criterion 5 at 10⁻⁶ against the
+  R the fixtures come from, exact where nothing else differs. It is
+  D280's ruling applied to the next file of R's C, and one rule for
+  RFC-0021's ports of `stats.so` is easier to state and audit than two.
+  `survival`'s C (M4 to M6) is not covered: Q70's disassembly of
+  `survival.so` is still to be read, at M4.
+- Status: **RESOLVED** by the repository owner, 2026-11-29, as
+  recommended: "and go as recommended". **A with A1.** *(Was: OPEN.)*
+
+*Ruled 2026-11-29.* Applied in M2: the 28 contractions of `arima.c`, on 27 lines, are
+`f64::mul_add` in `ts/arima.rs`, and M1's four (`acf0`'s sum, `uni_pacf`'s
+three updates) in `ts.rs`, each marked `// D286`; `minimise.rs` is not
+fused. Case (c) is then R's to the last place, as are (c.kappa), (h) and
+(i); every case is inside criterion 5's 10⁻⁶, and M1's tests pass
+unchanged. "R's answers" here means R as clang compiles it on arm64, the
+fixtures' R: an R built for x86-64 without FMA answers case (c) about
+3·10⁻⁶ away, a rounding difference and not a Bund2 defect. M3's
+`KalmanFore` (5 contractions) follows this ruling; `survival.so` is read
+at M4 before the ruling is taken to it.

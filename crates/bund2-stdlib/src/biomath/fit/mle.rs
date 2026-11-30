@@ -133,7 +133,7 @@ pub(super) fn fit_mle(vm: &mut dyn Vm) -> Result<(), Error> {
     let mut obj = |x: &[f64]| counted.eval(vm, x);
     let m = minimise(&mut obj, &x0, &s, keys.nm)?;
     let loglik = -m.value;
-    let h = hessian(W, &mut obj, &m.par, &s.ndeps)?;
+    let h = hessian(W, &mut obj, &m.par, &s.ndeps, &vec![1.0; m.par.len()])?;
     let vcov = inverse(&h)?;
     let mut se = Vec::with_capacity(k);
     for (j, row) in vcov.iter().enumerate() {

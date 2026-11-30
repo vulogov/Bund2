@@ -40,9 +40,15 @@
 //!   `df`, `p`, the upper tail by `chisq_p` where R computes `1 - pchisq`
 //!   [author], and R's `method` string.
 //!
+//! M2 adds §S5's **`ts.arima`** (`x opts -- MAP`), R's `arima` for a series
+//! with no regressor but the mean, in `arima.rs`.
+//!
 //! No word takes a missing value (W11): a series is a LIST or a METRICS of
 //! finite numbers, read by the family's `whole`. Each is fixed, plain and
 //! `.`. n·(`lag.max` + 1) above 10⁹ is E111 before the work (§S10).
+//!
+//! Fused as R's compiled C is (D286 A1): `acf0`'s sum of lagged products
+//! and `uni_pacf`'s three updates are `f64::mul_add`, marked `// D286`.
 
 use std::collections::BTreeMap;
 
@@ -137,7 +143,7 @@ fn acf0(word: &str, x: &[f64], nl: usize, correlation: bool) -> Result<Vec<f64>,
     for lag in 0..=nl {
         let mut sum = 0.0;
         for i in 0..n - lag {
-            sum += x[i + lag] * x[i];
+            sum = x[i + lag].mul_add(x[i], sum); // D286
         }
         // nu = n − lag with nothing missing, so nu + lag = n (`:124`).
         acf.push(sum / n as f64);
@@ -182,8 +188,8 @@ fn uni_pacf(word: &str, cor: &[f64], nlag: usize) -> Result<Vec<f64>, Error> {
         let mut a = cor[ll + 1];
         let mut b = 1.0;
         for i in 0..ll {
-            a -= w[i] * cor[ll - i];
-            b -= w[i] * cor[i + 1];
+            a = (-w[i]).mul_add(cor[ll - i], a); // D286
+            b = (-w[i]).mul_add(cor[i + 1], b); // D286
         }
         if b == 0.0 {
             return Err(domain(
@@ -202,7 +208,7 @@ fn uni_pacf(word: &str, cor: &[f64], nlag: usize) -> Result<Vec<f64>, Error> {
             v[ll - i - 1] = w[i];
         }
         for i in 0..ll {
-            w[i] -= c * v[i];
+            w[i] = (-c).mul_add(v[i], w[i]); // D286
         }
     }
     Ok(p)
@@ -413,10 +419,13 @@ pub fn register(r: &mut Registry) {
     word!("ts.pacf", ts_pacf);
     word!("ts.diff", ts_diff);
     word!("stat.test.box", stat_test_box);
+    word!("ts.arima", arima::ts_arima);
 }
 
-/// The words M1 adds; each also has its `.` form.
-pub const WORDS: [&str; 4] = ["ts.acf", "ts.pacf", "ts.diff", "stat.test.box"];
+/// The words M1 and M2 add; each also has its `.` form.
+pub const WORDS: [&str; 5] = ["ts.acf", "ts.pacf", "ts.diff", "stat.test.box", "ts.arima"];
+
+mod arima;
 
 #[cfg(test)]
 mod tests;

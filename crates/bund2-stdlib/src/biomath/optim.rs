@@ -71,7 +71,7 @@ fn unknown(word: &str, k: &str) -> Error {
 }
 
 /// A positive finite number under `key`.
-fn positive(word: &str, key: &str, x: &BundValue) -> Result<f64, Error> {
+pub(crate) fn positive(word: &str, key: &str, x: &BundValue) -> Result<f64, Error> {
     let y = real(word, key, x)?;
     if y > 0.0 {
         Ok(y)
@@ -81,7 +81,7 @@ fn positive(word: &str, key: &str, x: &BundValue) -> Result<f64, Error> {
 }
 
 /// A positive INTEGER under `key`.
-fn count(word: &str, key: &str, x: &BundValue) -> Result<u64, Error> {
+pub(crate) fn count(word: &str, key: &str, x: &BundValue) -> Result<u64, Error> {
     match x.unboxed() {
         BundValue::Int(i, _) if *i >= 1 => Ok(i.unsigned_abs()),
         _ => Err(domain(word, key, x.summary(WIDTH))),

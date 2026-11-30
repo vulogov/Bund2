@@ -15,6 +15,7 @@ out <- function(label, x) {
 }
 
 cat("# R", paste(R.version$major, R.version$minor, sep = "."), "\n")
+cat("# lh and LakeHuron are R's datasets package, part of R, GPL-2-or-later\n")
 
 series <- list(
     lh = as.numeric(lh),

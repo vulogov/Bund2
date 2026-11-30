@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Contains code ported line for line from R 4.4.2's src/appl/optim.c (nmmin, vmmin) and src/library/stats/src/optim.c (optimhess),
-// which is GPL-2.0-or-later (D279).
+// which is GPL-2.0-or-later (D279), and optimhess's parscale steps from R 4.6.2's src/library/stats/src/optim.c:455-473;
+// R 4.6.2's two optim.c files differ from 4.4.2's in no behaviour (RFC-0021 §S11).
 
 //! RFC-0019 §S10: the minimisers and the Hessian, `optim.nm`, `optim.bfgs`
 //! and `optim.hessian`, and what `fit.mle` (§S11) minimises with.
@@ -30,7 +31,13 @@
 //!   (`optim.R:36`).
 //! - [`hessian`] is `optimhess` (`optim.c:414-473`): the central
 //!   difference of that gradient along each coordinate at the same step,
-//!   then symmetrised as ½(H + Hᵀ).
+//!   then symmetrised as ½(H + Hᵀ). Under R's `parscale` (RFC-0021 §S5) it
+//!   steps the outer coordinate by `ndeps`/parscale and the inner gradient
+//!   by `ndeps` in the scaled space, and divides by the parscales
+//!   (`optim.c:455-473`); every parscale 1 is the unscaled arithmetic.
+//! - [`bfgs_outcome`] is [`bfgs`] answering its cap as a value, for
+//!   `ts.arima`'s CSS stage, which R discards at its cap (RFC-0021 §S5);
+//!   [`bfgs`] refuses it, as before.
 //!
 //! **f** is a LAMBDA `x -- y`, x a LIST of k FLOATs, run through
 //! [`call1_on`]: anything but one finite number is E112, so `nmmin`'s
@@ -351,7 +358,9 @@ pub(crate) fn gradient(
     Ok(df)
 }
 
-/// `optimhess`: the gradient's central differences, symmetrised.
+/// `optimhess`: the gradient's central differences, symmetrised. `par` is
+/// in the unscaled space and `f` sees it unscaled; `parscale` is R's
+/// (`optim.c:455-473`), every entry 1 for the callers that take none.
 #[expect(
     clippy::needless_range_loop,
     reason = "optimhess's index form, kept line for line"
@@ -361,19 +370,28 @@ pub(crate) fn hessian(
     f: &mut Objective<'_>,
     par: &[f64],
     ndeps: &[f64],
+    parscale: &[f64],
 ) -> Result<Vec<Vec<f64>>, Error> {
     let n = par.len();
-    let mut dpar = par.to_vec();
+    // fmingr sees the scaled point, and evaluates f at it times parscale.
+    let mut scaled = |x: &[f64]| {
+        let y: Vec<f64> = x.iter().zip(parscale).map(|(v, s)| v * s).collect();
+        f(&y)
+    };
+    let mut dpar: Vec<f64> = par.iter().zip(parscale).map(|(v, s)| v / s).collect();
     let mut ans = vec![vec![0.0f64; n]; n];
-    for (i, &eps) in ndeps.iter().enumerate().take(n) {
+    for (i, &nd) in ndeps.iter().enumerate().take(n) {
+        let eps = nd / parscale[i];
         dpar[i] += eps;
-        let df1 = gradient(word, f, &dpar, ndeps)?;
+        let df1 = gradient(word, &mut scaled, &dpar, ndeps)?;
         dpar[i] -= 2.0 * eps;
-        let df2 = gradient(word, f, &dpar, ndeps)?;
+        let df2 = gradient(word, &mut scaled, &dpar, ndeps)?;
         for j in 0..n {
-            ans[i][j] = finite(word, (df1[j] - df2[j]) / (2.0 * eps), || {
-                format!("the Hessian's difference quotient at [{},{}]", i + 1, j + 1)
-            })?;
+            ans[i][j] = finite(
+                word,
+                (df1[j] - df2[j]) / (2.0 * eps * parscale[i] * parscale[j]),
+                || format!("the Hessian's difference quotient at [{},{}]", i + 1, j + 1),
+            )?;
         }
         dpar[i] += eps;
     }
@@ -387,11 +405,8 @@ pub(crate) fn hessian(
     Ok(ans)
 }
 
-/// `vmmin`, line for line, with every parameter free (`mask` all 1).
-#[expect(
-    clippy::manual_memcpy,
-    reason = "vmmin's index form, kept line for line"
-)]
+/// `vmmin`, line for line, with every parameter free (`mask` all 1); at
+/// its cap, E110 (N6), where `vmmin` answers `fail = 1`.
 pub(crate) fn bfgs(
     word: &str,
     f: &mut Objective<'_>,
@@ -400,6 +415,37 @@ pub(crate) fn bfgs(
     ndeps: &[f64],
     maxit: u64,
 ) -> Result<Minimum, Error> {
+    match bfgs_outcome(word, f, x0, reltol, ndeps, maxit)? {
+        Outcome::Converged(m) => Ok(m),
+        Outcome::Capped(_) => Err(Refusal::NoConvergence {
+            method: "BFGS".into(),
+            cap: maxit,
+        }
+        .error(word)),
+    }
+}
+
+/// Where [`bfgs_outcome`] stopped: converged, or at `maxit` with its last
+/// point, `vmmin`'s `fail` 0 and 1.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Outcome {
+    Converged(Minimum),
+    Capped(Minimum),
+}
+
+/// `vmmin`, line for line, answering its cap as a value (RFC-0021 §S5).
+#[expect(
+    clippy::manual_memcpy,
+    reason = "vmmin's index form, kept line for line"
+)]
+pub(crate) fn bfgs_outcome(
+    word: &str,
+    f: &mut Objective<'_>,
+    x0: &[f64],
+    reltol: f64,
+    ndeps: &[f64],
+    maxit: u64,
+) -> Result<Outcome, Error> {
     let n = x0.len();
     let mut b = x0.to_vec();
     let mut fv = f(&b)?;
@@ -524,18 +570,16 @@ pub(crate) fn bfgs(
             break;
         }
     }
-    if iter >= maxit {
-        return Err(Refusal::NoConvergence {
-            method: "BFGS".into(),
-            cap: maxit,
-        }
-        .error(word));
-    }
-    Ok(Minimum {
+    let m = Minimum {
         par: b,
         value: fmin,
         iterations: iter,
         evaluations: funcount,
+    };
+    Ok(if iter >= maxit {
+        Outcome::Capped(m)
+    } else {
+        Outcome::Converged(m)
     })
 }
 
@@ -707,7 +751,7 @@ pub(super) fn optim_hessian(vm: &mut dyn Vm) -> Result<(), Error> {
     let mut counted = Counted::new(W, f, 1.0);
     let mut obj = |p: &[f64]| counted.eval(vm, p);
     let g = gradient(W, &mut obj, &x, &s.ndeps)?;
-    let h = hessian(W, &mut obj, &x, &s.ndeps)?;
+    let h = hessian(W, &mut obj, &x, &s.ndeps, &vec![1.0; x.len()])?;
     let mut out = BTreeMap::new();
     out.insert("gradient".to_string(), list(g));
     out.insert("hessian".to_string(), matrix(h));
