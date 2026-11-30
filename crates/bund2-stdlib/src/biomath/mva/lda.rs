@@ -187,7 +187,7 @@ pub(super) fn mva_lda(vm: &mut dyn Vm) -> Result<(), Error> {
     let v = operands(vm, W, 3)?;
     let x = matrix(W, "X", &v[0])?;
     let (n, p) = (x.nrows(), x.ncols());
-    let (mut group, mut labels) = groups(W, &v[1], n)?;
+    let (mut group, mut labels) = groups(W, "groups", "the rows of X", &v[1], n)?;
     let mut given_prior = None;
     let mut given_levels = None;
     let mut tol = TOL;

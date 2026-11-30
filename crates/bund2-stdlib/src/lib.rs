@@ -874,7 +874,10 @@ mod honesty_tests {
         // the same way (§S7); its form's is too. `mva.lda`'s first operand
         // is X, read the same way (§S8), and `mva.lda.predict`'s is a fit,
         // refused unless it passes §S8's check; their forms' are too.
-        const UNVARIED: [&str; 97] = [
+        // RFC-0021 §S11: `surv.km`'s first operand is time, a series read as
+        // `whole` reads one, E115 unless a LIST or METRICS (§S1); its form's
+        // is too.
+        const UNVARIED: [&str; 99] = [
             "bio.align",
             "bio.align.",
             "bio.align.score",
@@ -970,6 +973,8 @@ mod honesty_tests {
             "stat.test.wilcoxon.opts.",
             "stat.test.wilcoxon.paired.opts",
             "stat.test.wilcoxon.paired.opts.",
+            "surv.km",
+            "surv.km.",
             "tag",
             "tag.",
         ];

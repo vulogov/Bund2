@@ -97,12 +97,16 @@ pub(crate) fn int(n: usize) -> BundValue {
 }
 
 /// RFC-0020 §S1's grouped data: a LIST of labels, one per row of a data
-/// MATRIX, all INTEGERs or all STRINGs (E101 naming `groups` otherwise; a
-/// length other than `rows` is E102). Answers each row's group, 0-based, in
-/// the groups' order, and that order's labels: STRINGs by bytes, as
-/// `frame.factor` sorts a column's levels, INTEGERs ascending.
+/// MATRIX, all INTEGERs or all STRINGs (E101 naming `operand` otherwise; a
+/// length other than `rows` is E102, comparing "the labels of `operand`"
+/// with `against`). Answers each row's group, 0-based, in the groups'
+/// order, and that order's labels: STRINGs by bytes, as `frame.factor`
+/// sorts a column's levels, INTEGERs ascending. RFC-0020's callers pass
+/// `"groups"` and `"the rows of X"`; RFC-0021 §S1 passes its own.
 pub(crate) fn groups(
     word: &str,
+    operand: &str,
+    against: &str,
     v: &BundValue,
     rows: usize,
 ) -> Result<(Vec<usize>, Vec<BundValue>), Error> {
@@ -113,7 +117,7 @@ pub(crate) fn groups(
     }
     let items = match v.as_list() {
         Some(xs) if v.dt() == LIST => xs,
-        _ => return Err(domain(word, "groups", v.summary(WIDTH))),
+        _ => return Err(domain(word, operand, v.summary(WIDTH))),
     };
     let mut labels = Vec::with_capacity(items.len());
     for x in items.iter() {
@@ -121,16 +125,16 @@ pub(crate) fn groups(
             (INTEGER, BundValue::Int(i, _)) => Label::Int(*i),
             (STRING, _) => match x.as_str() {
                 Some(s) => Label::Str(s),
-                None => return Err(domain(word, "groups", x.summary(WIDTH))),
+                None => return Err(domain(word, operand, x.summary(WIDTH))),
             },
-            _ => return Err(domain(word, "groups", x.summary(WIDTH))),
+            _ => return Err(domain(word, operand, x.summary(WIDTH))),
         };
         if let Some(first) = labels.first()
             && std::mem::discriminant(first) != std::mem::discriminant(&l)
         {
             return Err(domain(
                 word,
-                "groups",
+                operand,
                 format!("{}, among labels of another type", x.summary(WIDTH)),
             ));
         }
@@ -138,7 +142,7 @@ pub(crate) fn groups(
     }
     if labels.len() != rows {
         return Err(super::refuse::Refusal::Disagree {
-            what: "the labels of groups and the rows of X".into(),
+            what: format!("the labels of {operand} and {against}"),
             n: labels.len(),
             m: rows,
         }

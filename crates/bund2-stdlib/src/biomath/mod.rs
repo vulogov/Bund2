@@ -120,7 +120,9 @@
 //!
 //! RFC-0021 adds time series and survival. Its M1 adds §S2 to §S4:
 //!
-//! - [`ts`]: `ts.acf`, `ts.pacf`, `ts.diff` and `stat.test.box`.
+//! - [`ts`]: `ts.acf`, `ts.pacf`, `ts.diff` and `stat.test.box`; M2 and M3
+//!   add `ts.arima` and `ts.arima.predict`;
+//! - [`surv`]: M4's `surv.km`.
 
 pub mod align;
 pub mod boot;
@@ -153,6 +155,7 @@ pub mod round;
 pub mod sample;
 pub mod sequence;
 pub mod special;
+pub mod surv;
 pub mod ts;
 pub mod vector;
 
@@ -188,6 +191,7 @@ pub fn register(r: &mut bund2_api::Registry) {
     hist::register(r);
     density::register(r);
     ts::register(r);
+    surv::register(r);
 }
 
 #[cfg(test)]

@@ -340,7 +340,7 @@ fn stat_test_manova(vm: &mut dyn Vm) -> Result<(), Error> {
     let v = operands(vm, W, 3)?;
     let x = rows_of(&matrix(W, "X", &v[0])?);
     let (n, p) = (x.len(), x[0].len());
-    let (group, labels) = groups(W, &v[1], n)?;
+    let (group, labels) = groups(W, "groups", "the rows of X", &v[1], n)?;
     let mut test = Test::Pillai;
     for (k, o) in opts_map(W, &v[2])? {
         match k.as_str() {
