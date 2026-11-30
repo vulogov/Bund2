@@ -1,4 +1,4 @@
-//! RFC-0021 criteria 5 and 10, for §S5.
+//! RFC-0021 criteria 5, 6 and 10, for §S5 and §S6.
 //!
 //! `arima_r.txt` is R 4.6.2's answers and inputs, written once by
 //! `arima.R`. No test runs R.
@@ -173,6 +173,24 @@ fn cases() -> Vec<Case> {
             series: "one10",
             opts: vec![("order", ints([0, 1, 0]))],
             names: &[],
+            css: false,
+        },
+        // Criterion 6's two fits that are not invertible.
+        Case {
+            label: "j",
+            series: "z80",
+            opts: vec![("order", ints([0, 0, 1])), ("method", s("css"))],
+            names: &["ma1", "intercept"],
+            css: true,
+        },
+        Case {
+            label: "k",
+            series: "z4",
+            opts: vec![
+                ("order", ints([0, 0, 1])),
+                ("transform.pars", BundValue::boolean(false)),
+            ],
+            names: &["ma1", "intercept"],
             css: false,
         },
     ]
@@ -613,4 +631,327 @@ fn the_mean_is_rs() {
     assert_eq!(real_mean(&[1.0, 2.0, 4.0]), 7.0 / 3.0);
     // The sum overflows: Σxᵢ/n.
     assert_eq!(real_mean(&[f64::MAX, f64::MAX]), f64::MAX);
+}
+
+// Criterion 6: `ts.arima.predict`.
+
+fn case(label: &str) -> Case {
+    cases()
+        .into_iter()
+        .find(|c| c.label == label)
+        .unwrap_or_else(|| panic!("no case {label}"))
+}
+
+/// `ts.arima.predict` on `fit` with `opts`: the answer, or the refusal.
+fn ahead(fit: BundValue, o: BundValue) -> Result<BTreeMap<String, BundValue>, String> {
+    let mut i = run_on(&[fit, o], None, "ts.arima.predict")?;
+    let v = i.pull().ok_or("an empty stack")?;
+    Ok(v.as_map().ok_or(format!("{v:?}"))?.clone())
+}
+
+fn n_ahead(n: i64) -> BundValue {
+    opts(&[("n.ahead", int(n))])
+}
+
+#[test]
+fn each_forecast_is_rs() {
+    for (label, n) in [("a", 5), ("c", 12), ("j", 3), ("k", 3)] {
+        let c = case(label);
+        let fit =
+            call(fixture(R, c.series), opts(&c.opts)).unwrap_or_else(|e| panic!("{label}: {e}"));
+        let m = ahead(BundValue::map(fit), n_ahead(n)).unwrap_or_else(|e| panic!("{label}: {e}"));
+        let f = |k: &str| fixture(R, &format!("{label}.ahead.{k}"));
+        near(&format!("{label} pred"), &key(&m, "pred"), &f("pred"));
+        near(&format!("{label} se"), &key(&m, "se"), &f("se"));
+        let inv = boolean(&m["invertible"]);
+        assert_eq!(inv, Some(f("invertible") == [1.0]), "{label} invertible");
+    }
+}
+
+#[test]
+fn criterion_6s_quoted_forecasts() {
+    let c = case("c");
+    let fit = call(fixture(R, c.series), opts(&c.opts)).unwrap_or_else(|e| panic!("{e}"));
+    let m = ahead(BundValue::map(fit), n_ahead(12)).unwrap_or_else(|e| panic!("{e}"));
+    let pred = key(&m, "pred");
+    let se = key(&m, "se");
+    for (g, w) in pred.iter().zip([8336.061, 7531.829, 8314.644]) {
+        assert!((g - w).abs() < 5e-4, "{g} against {w}");
+    }
+    for (g, w) in se.iter().zip([315.448, 363.005, 405.016]) {
+        assert!((g - w).abs() < 5e-4, "{g} against {w}");
+    }
+}
+
+/// A fit MAP over R's own model for `label`, its coef and sigma2.
+fn rs_fit(label: &str, order: [i64; 3], seasonal: [i64; 3], mean: f64) -> BundValue {
+    let f = |k: &str| fixture(R, &format!("{label}.{k}"));
+    let p = f("model.a").len();
+    let by_rows = |k: &str| {
+        let xs = f(k);
+        BundValue::list(xs.chunks(p).map(|r| list(r.to_vec())).collect())
+    };
+    let mut md = BTreeMap::new();
+    md.insert("Z".to_string(), list(f("model.Z")));
+    md.insert("a".to_string(), list(f("model.a")));
+    md.insert("P".to_string(), by_rows("model.P"));
+    md.insert("T".to_string(), by_rows("model.T"));
+    md.insert("V".to_string(), by_rows("model.V"));
+    md.insert("h".to_string(), BundValue::float(f("model.h")[0]));
+    md.insert("mean".to_string(), BundValue::float(mean));
+    let mut m = BTreeMap::new();
+    m.insert("coef".to_string(), list(f("coef")));
+    m.insert("order".to_string(), ints(order));
+    m.insert("seasonal".to_string(), ints(seasonal));
+    m.insert("sigma2".to_string(), BundValue::float(f("sigma2")[0]));
+    m.insert("model".to_string(), BundValue::map(md));
+    BundValue::map(m)
+}
+
+#[test]
+fn kalman_fore_from_rs_own_state_is_rs() {
+    // R's model and coefficients, so only `KalmanFore` and the last two
+    // lines of `predict.Arima` are compared: to 10⁻¹³, where 10⁻⁶ is
+    // criterion 6's for the whole path.
+    let cases = [
+        ("c", [0, 1, 1], [0, 1, 1], 0.0, 12),
+        ("j", [0, 0, 1], [0, 0, 0], fixture(R, "j.coef")[1], 3),
+        ("k", [0, 0, 1], [0, 0, 0], fixture(R, "k.coef")[1], 3),
+    ];
+    for (label, order, seasonal, mean, n) in cases {
+        let m = ahead(rs_fit(label, order, seasonal, mean), n_ahead(n))
+            .unwrap_or_else(|e| panic!("{label}: {e}"));
+        for k in ["pred", "se"] {
+            let got = key(&m, k);
+            let want = fixture(R, &format!("{label}.ahead.{k}"));
+            assert_eq!(got.len(), want.len());
+            for (g, w) in got.iter().zip(&want) {
+                assert!(
+                    (g - w).abs() <= 1e-13 * w.abs(),
+                    "{label} {k}: {g} against {w}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn n_ahead_defaults_to_1() {
+    let fit = rs_fit("c", [0, 1, 1], [0, 1, 1], 0.0);
+    let m = ahead(fit, opts(&[])).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(key(&m, "pred").len(), 1);
+    assert_eq!(key(&m, "se").len(), 1);
+}
+
+#[test]
+fn invertibility_is_rs_test() {
+    use predict::invertible;
+    assert_eq!(invertible(&[]).ok(), Some(true));
+    assert_eq!(invertible(&[0.0]).ok(), Some(true));
+    assert_eq!(invertible(&[0.5]).ok(), Some(true));
+    assert_eq!(invertible(&[2.0]).ok(), Some(false));
+    assert_eq!(invertible(&[-1.5]).ok(), Some(false));
+    // 1 + 2.5z + z² = (1 + 2z)(1 + z/2): a root at −1/2.
+    assert_eq!(invertible(&[2.5, 1.0]).ok(), Some(false));
+    // 1 − 0.25z², roots ±2, and a trailing 0 trimmed as polyroot does.
+    assert_eq!(invertible(&[0.0, -0.25, 0.0]).ok(), Some(true));
+}
+
+#[test]
+fn a_seasonal_ma_that_is_not_invertible_is_answered() {
+    // (c)'s fit, its sma1 set to −1.25: R warns "seasonal MA part of model
+    // is not invertible" and answers.
+    let fit = edited(
+        &rs_fit("c", [0, 1, 1], [0, 1, 1], 0.0),
+        "coef",
+        Some(list(vec![fixture(R, "c.coef")[0], -1.25])),
+    );
+    let m = ahead(fit, n_ahead(2)).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(boolean(&m["invertible"]), Some(false));
+    assert_eq!(key(&m, "pred").len(), 2);
+}
+
+/// A model of p states: T the identity, every other matrix 0.
+fn shaped(p: usize) -> BundValue {
+    let sq = |d: f64| {
+        BundValue::list(
+            (0..p)
+                .map(|i| list((0..p).map(|j| if i == j { d } else { 0.0 }).collect()))
+                .collect(),
+        )
+    };
+    let mut md = BTreeMap::new();
+    md.insert("Z".to_string(), list(vec![1.0; p]));
+    md.insert("a".to_string(), list(vec![1.0; p]));
+    md.insert("P".to_string(), sq(0.0));
+    md.insert("T".to_string(), sq(1.0));
+    md.insert("V".to_string(), sq(0.0));
+    md.insert("h".to_string(), BundValue::float(0.0));
+    md.insert("mean".to_string(), BundValue::float(0.0));
+    let mut m = BTreeMap::new();
+    m.insert("coef".to_string(), list(vec![]));
+    m.insert("order".to_string(), ints([0, 0, 0]));
+    m.insert("seasonal".to_string(), ints([0, 0, 0]));
+    m.insert("sigma2".to_string(), BundValue::float(1.0));
+    m.insert("model".to_string(), BundValue::map(md));
+    BundValue::map(m)
+}
+
+fn refused_ahead(fit: BundValue, o: BundValue) -> String {
+    match ahead(fit, o) {
+        Ok(m) => panic!("answered {m:?}"),
+        Err(e) => e,
+    }
+}
+
+/// `fit` with `key` replaced, at the top or, after "model.", in `model`.
+fn edited(fit: &BundValue, key: &str, v: Option<BundValue>) -> BundValue {
+    let mut m = fit.as_map().cloned().unwrap_or_else(|| panic!("not a MAP"));
+    let put = |m: &mut BTreeMap<String, BundValue>, k: &str, v: Option<BundValue>| match v {
+        Some(v) => {
+            m.insert(k.to_string(), v);
+        }
+        None => {
+            m.remove(k);
+        }
+    };
+    match key.strip_prefix("model.") {
+        Some(k) => {
+            let mut md = m["model"]
+                .as_map()
+                .cloned()
+                .unwrap_or_else(|| panic!("no model"));
+            put(&mut md, k, v);
+            m.insert("model".to_string(), BundValue::map(md));
+        }
+        None => put(&mut m, key, v),
+    }
+    BundValue::map(m)
+}
+
+fn boolean(v: &BundValue) -> Option<bool> {
+    match v.unboxed() {
+        BundValue::Bool(b, _) => Some(*b),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_fit_that_is_not_ts_arimas_is_e101_naming_fit() {
+    let good = shaped(2);
+    assert!(ahead(good.clone(), n_ahead(3)).is_ok());
+    let row = |xs: &[f64]| list(xs.to_vec());
+    let cases: Vec<(BundValue, &str)> = vec![
+        (list(vec![1.0]), "outside ts.arima.predict's domain: list/1"),
+        (edited(&good, "coef", None), "a missing key \"coef\""),
+        (edited(&good, "model", None), "a missing key \"model\""),
+        (
+            edited(&good, "model.T", None),
+            "a missing key model's \"T\"",
+        ),
+        (
+            edited(&good, "model.mean", None),
+            "a missing key model's \"mean\"",
+        ),
+        (edited(&good, "sigma2", Some(s("x"))), "sigma2 is"),
+        (
+            edited(&good, "sigma2", Some(BundValue::float(-1.0))),
+            "sigma2 is -1, below 0",
+        ),
+        (edited(&good, "order", Some(ints([0, 0, -1]))), "order is"),
+        (
+            edited(&good, "order", Some(ints([0, 0, 1]))),
+            "coef has 0 items, where order and seasonal name 1",
+        ),
+        (
+            edited(&good, "model.Z", Some(row(&[1.0]))),
+            "model's Z has 1 items, where a has 2",
+        ),
+        (
+            edited(&good, "model.a", Some(list(vec![]))),
+            "model's a is empty",
+        ),
+        (
+            edited(
+                &good,
+                "model.T",
+                Some(BundValue::list(vec![row(&[1.0, 0.0])])),
+            ),
+            "model's T has 1 rows, where a has 2 items",
+        ),
+        (
+            edited(
+                &good,
+                "model.V",
+                Some(BundValue::list(vec![row(&[0.0, 0.0]), row(&[0.0])])),
+            ),
+            "model's V row 2 has 1 items, where a has 2",
+        ),
+        (
+            edited(
+                &good,
+                "model.P",
+                Some(BundValue::list(vec![
+                    row(&[0.0, 0.0]),
+                    row(&[0.0, f64::NAN]),
+                ])),
+            ),
+            "model's P row 2 item 2 is",
+        ),
+        (
+            edited(&good, "model.h", Some(BundValue::float(f64::INFINITY))),
+            "model's h is",
+        ),
+        (edited(&good, "model", Some(list(vec![]))), "model is"),
+    ];
+    for (fit, text) in cases {
+        let e = refused_ahead(fit, n_ahead(1));
+        assert!(e.contains("E101") && e.contains("fit"), "{text}: {e}");
+        assert!(e.contains(text), "{text}: {e}");
+    }
+}
+
+#[test]
+fn each_predict_option_is_checked() {
+    let fit = shaped(1);
+    for (o, text) in [
+        (n_ahead(0), "n.ahead"),
+        (opts(&[("n.ahead", BundValue::float(2.0))]), "n.ahead"),
+        (
+            opts(&[("n.ahead", int(2)), ("se.fit", BundValue::boolean(true))]),
+            "an unknown key \"se.fit\"",
+        ),
+        (list(vec![]), "opts"),
+    ] {
+        let e = refused_ahead(fit.clone(), o);
+        assert!(e.contains("E101") && e.contains(text), "{text}: {e}");
+    }
+}
+
+#[test]
+fn each_predict_cap_at_its_first_refused_size() {
+    assert!(ahead(shaped(1), n_ahead(1_000_000)).is_ok());
+    let e = refused_ahead(shaped(1), n_ahead(1_000_001));
+    assert!(
+        e.contains("E111 n.ahead = 1000001 exceeds its cap of 1000000"),
+        "{e}"
+    );
+    // 751314·11³ = 999998934, 751315·11³ = 1000000265.
+    let e = refused_ahead(shaped(11), n_ahead(751_315));
+    assert!(
+        e.contains("E111 n.ahead·p³ = 1000000265 exceeds its cap of 1000000000"),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_forecast_that_overflows_is_e114() {
+    let fit = edited(
+        &shaped(1),
+        "model.T",
+        Some(BundValue::list(vec![list(vec![1e300])])),
+    );
+    let fit = edited(&fit, "model.a", Some(list(vec![1e300])));
+    let e = refused_ahead(fit, n_ahead(1));
+    assert!(e.contains("E114") && e.contains("a forecast at 1"), "{e}");
 }

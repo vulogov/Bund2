@@ -9,6 +9,9 @@
 #   {case}.coef, .se, .vcov (by rows), .sigma2, .loglik, .aic (absent
 #   under "CSS"), .residuals, .nobs, .ncond, .code, and its model's
 #   .model.{phi,theta,Delta,Z,a,P,T,V,h,Pn}, matrices by rows.
+# A case that criterion 6 forecasts also has {case}.pred and {case}.se,
+# predict's at the n.ahead its comment names, and {case}.invertible, 1
+# when predict gives no "not invertible" warning and 0 when it warns.
 # z_s is set.seed(s); round(cumsum(rnorm(40))[-1] - cumsum(rnorm(40))[-40], 3).
 
 out <- function(label, x) {
@@ -29,11 +32,24 @@ series <- list(
     lakehuron = as.numeric(LakeHuron),
     z20 = z(20),
     z4 = z(4),
+    z80 = z(80),
     one10 = as.numeric(1:10)
 )
 for (s in names(series)) out(s, series[[s]])
 
 rows <- function(m) as.numeric(t(as.matrix(m)))
+
+ahead <- function(case, a, n) {
+    w <- character()
+    p <- withCallingHandlers(predict(a, n.ahead = n),
+        warning = function(c) {
+            w <<- c(w, conditionMessage(c))
+            invokeRestart("muffleWarning")
+        })
+    out(paste0(case, ".pred"), p$pred)
+    out(paste0(case, ".se"), p$se)
+    out(paste0(case, ".invertible"), as.numeric(!any(grepl("not invertible", w))))
+}
 
 fit <- function(case, a) {
     out(paste0(case, ".coef"), a$coef)
@@ -56,10 +72,12 @@ fit <- function(case, a) {
     }
 }
 
-fit("a", arima(lh, order = c(1, 0, 0)))
+a <- arima(lh, order = c(1, 0, 0))
+fit("a", a)
 fit("b", arima(lh, order = c(3, 0, 0), method = "CSS"))
 usa <- list(order = c(0, 1, 1), period = 12)
-fit("c", arima(USAccDeaths, order = c(0, 1, 1), seasonal = usa))
+c <- arima(USAccDeaths, order = c(0, 1, 1), seasonal = usa)
+fit("c", c)
 fit("c.kappa", arima(USAccDeaths, order = c(0, 1, 1), seasonal = usa, kappa = 1e4))
 fit("d.ma", arima(lh, order = c(0, 0, 1), method = "ML"))
 fit("d.arma", arima(lh, order = c(1, 0, 1), transform.pars = FALSE))
@@ -73,3 +91,14 @@ fit("i", arima(1:10, order = c(0, 1, 0)))
 fit("ml", arima(lh, order = c(1, 0, 0), method = "ML"))
 # Criterion 10's 0 diagonal: R answers var.coef 0 here.
 fit("zero", arima(rep(3, 20), order = c(1, 0, 0), include.mean = FALSE, method = "ML"))
+# Criterion 6's forecasts: (a) at 5 and (c) at 12, and two fits that are
+# not invertible at 3, z_80 under "css" (j) and z_4 with transform.pars
+# false (k).
+ahead("a.ahead", a, 5)
+ahead("c.ahead", c, 12)
+j <- arima(series$z80, order = c(0, 0, 1), method = "CSS")
+fit("j", j)
+ahead("j.ahead", j, 3)
+k <- arima(series$z4, order = c(0, 0, 1), transform.pars = FALSE)
+fit("k", k)
+ahead("k.ahead", k, 3)

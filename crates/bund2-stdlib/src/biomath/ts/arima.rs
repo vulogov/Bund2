@@ -958,7 +958,7 @@ pub(super) fn arima_css(
 
 /// The eigenvalues of the companion matrix of wᵐ + c₁wᵐ⁻¹ + … + cₘ, the
 /// reciprocals of the roots of 1 + c₁z + … + cₘzᵐ.
-fn reciprocal_roots(c: &[f64]) -> Result<Vec<Complex<f64>>, Error> {
+pub(super) fn reciprocal_roots(word: &str, c: &[f64]) -> Result<Vec<Complex<f64>>, Error> {
     let m = c.len();
     let mut a = DMatrix::<f64>::zeros(m, m);
     for (j, cj) in c.iter().enumerate() {
@@ -967,7 +967,7 @@ fn reciprocal_roots(c: &[f64]) -> Result<Vec<Complex<f64>>, Error> {
     for i in 1..m {
         a[(i, i - 1)] = 1.0;
     }
-    spectrum(W, a)
+    spectrum(word, a)
 }
 
 /// `arCheck` (`arima.R:82-87`): every root of 1 − φ₁z − … outside the unit
@@ -978,7 +978,7 @@ fn ar_check(ar: &[f64]) -> Result<bool, Error> {
         return Ok(true);
     }
     let c: Vec<f64> = ar[..p].iter().map(|v| -v).collect();
-    Ok(reciprocal_roots(&c)?.iter().all(|l| l.norm() < 1.0))
+    Ok(reciprocal_roots(W, &c)?.iter().all(|l| l.norm() < 1.0))
 }
 
 /// `maInvert` (`arima.R:89-103`): the roots inside the unit circle
@@ -989,7 +989,7 @@ fn ma_invert(ma: &[f64]) -> Result<Vec<f64>, Error> {
     if q0 == 0 {
         return Ok(ma.to_vec());
     }
-    let lambda = reciprocal_roots(&ma[..q0])?;
+    let lambda = reciprocal_roots(W, &ma[..q0])?;
     // |root| < 1 is |λ| > 1.
     if lambda.iter().all(|l| l.norm() <= 1.0) {
         return Ok(ma.to_vec());
@@ -1572,6 +1572,8 @@ pub(super) fn ts_arima(vm: &mut dyn Vm) -> Result<(), Error> {
     vm.push(answer(f, &o)?);
     Ok(())
 }
+
+pub(super) mod predict;
 
 #[cfg(test)]
 mod tests;

@@ -41,7 +41,9 @@
 //!   [author], and R's `method` string.
 //!
 //! M2 adds §S5's **`ts.arima`** (`x opts -- MAP`), R's `arima` for a series
-//! with no regressor but the mean, in `arima.rs`.
+//! with no regressor but the mean, in `arima.rs`; M3 adds §S6's
+//! **`ts.arima.predict`** (`fit opts -- MAP`), R's `predict.Arima` over its
+//! answer, in `arima/predict.rs`.
 //!
 //! No word takes a missing value (W11): a series is a LIST or a METRICS of
 //! finite numbers, read by the family's `whole`. Each is fixed, plain and
@@ -420,10 +422,18 @@ pub fn register(r: &mut Registry) {
     word!("ts.diff", ts_diff);
     word!("stat.test.box", stat_test_box);
     word!("ts.arima", arima::ts_arima);
+    word!("ts.arima.predict", arima::predict::ts_arima_predict);
 }
 
-/// The words M1 and M2 add; each also has its `.` form.
-pub const WORDS: [&str; 5] = ["ts.acf", "ts.pacf", "ts.diff", "stat.test.box", "ts.arima"];
+/// The words M1 to M3 add; each also has its `.` form.
+pub const WORDS: [&str; 6] = [
+    "ts.acf",
+    "ts.pacf",
+    "ts.diff",
+    "stat.test.box",
+    "ts.arima",
+    "ts.arima.predict",
+];
 
 mod arima;
 

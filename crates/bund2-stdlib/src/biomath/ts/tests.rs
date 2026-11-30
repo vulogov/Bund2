@@ -498,7 +498,14 @@ fn no_operand_aborts() {
 #[test]
 fn each_dot_form_answers_on_the_workbench() {
     for w in WORDS {
-        let x = "[ 1.5 3 2 5 4 6.5 ]";
+        // `ts.arima.predict`'s operand is a fit, the series' own.
+        let series = "[ 1.5 3 2 5 4 6.5 ]";
+        let fit = format!("{series} dict ts.arima");
+        let x = if w == "ts.arima.predict" {
+            fit.as_str()
+        } else {
+            series
+        };
         let plain = run(&format!("{x} dict {w}")).unwrap().pull().unwrap();
         let mut i = run(&format!("7 {x} dict . {w}.")).unwrap();
         let shown: Vec<String> = i.snapshot().iter().map(BundValue::display).collect();
