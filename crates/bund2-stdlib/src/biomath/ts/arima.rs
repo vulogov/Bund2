@@ -40,7 +40,9 @@
 //! marked `// D286`: 1 in `partrans`, 2 in `ARIMA_transPars`, 2 in
 //! `invpartrans`, 1 in `TSconv`, 5 in `inclu2`, 1 in `getQ0`, 13 in
 //! `ARIMA_Like` and 3 in `ARIMA_CSS`. `mul_add` rounds once on every host,
-//! so the answers do not depend on the machine. `minimise.rs` is not fused.
+//! so the fused arithmetic does not depend on the machine; `tanh`, `atanh`
+//! and `ln` are the platform's libm and may differ by an ulp between hosts.
+//! `minimise.rs` is not fused.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;

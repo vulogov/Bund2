@@ -18928,3 +18928,14 @@ fixtures' R: an R built for x86-64 without FMA answers case (c) about
 3·10⁻⁶ away, a rounding difference and not a Bund2 defect. M3's
 `KalmanFore` (5 contractions) follows this ruling; `survival.so` is read
 at M4 before the ruling is taken to it.
+
+*Amending note, 2026-11-30, after M2's first CI run (46355371060).* Option
+A's "the answer does not depend on the host" holds for the fused
+arithmetic only. `tanh`, `atanh` and `ln` are the platform's libm, which
+may differ by an ulp between macOS and glibc. Every criterion-5 case
+agrees on both hosts; criterion 10's constant series `rep(3, 20)` at
+[ 1 0 0 ] does not: ar1 is 1 − 3·10⁻¹⁵, the Hessian's difference quotient
+is not 0 on macOS and 0 on glibc, and the refusal is E106 by the
+variance diagonal on one and E106 singular on the other. Both are
+criterion 10's E106; the test accepts either, and the diagonal's own text
+is pinned by the variance step's unit test.

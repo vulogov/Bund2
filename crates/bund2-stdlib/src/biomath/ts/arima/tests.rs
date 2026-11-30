@@ -389,8 +389,14 @@ fn a_zero_variance_diagonal_is_e106() {
             ("method", s("ml")),
         ]),
     );
+    // A knife edge: ar1 sits at tanh(atanh(1 − 3·10⁻¹⁵)), where the
+    // Hessian's difference quotient is 0 or not by the host's libm
+    // `tanh` and `ln`. macOS answers a 0 diagonal, glibc a 0 Hessian; both
+    // are E106, criterion 10. The diagonal's own refusal is pinned by
+    // `the_variance_step_refuses_what_is_not_positive`.
     assert!(
-        e.contains("E106 the Hessian of -loglik at par is not positive definite: pivot 1 is 0"),
+        e.contains("E106 the Hessian of -loglik at par is not positive definite: pivot 1 is 0")
+            || e.contains("E106 the matrix is singular"),
         "{e}"
     );
 }
