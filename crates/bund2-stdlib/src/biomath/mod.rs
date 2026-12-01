@@ -122,7 +122,8 @@
 //!
 //! - [`ts`]: `ts.acf`, `ts.pacf`, `ts.diff` and `stat.test.box`; M2 and M3
 //!   add `ts.arima` and `ts.arima.predict`;
-//! - [`surv`]: M4's `surv.km` and M5's `stat.test.logrank`.
+//! - [`surv`]: M4's `surv.km`, M5's `stat.test.logrank` and M6's
+//!   `surv.cox`.
 
 pub mod align;
 pub mod boot;

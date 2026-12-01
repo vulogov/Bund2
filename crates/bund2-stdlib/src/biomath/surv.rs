@@ -7,7 +7,9 @@
 //!
 //! M4 adds §S7's **`surv.km`** (`time status opts -- MAP`), Kaplan–Meier, in
 //! `km.rs`; M5 §S8's **`stat.test.logrank`** (`time status groups opts --
-//! MAP`), the log-rank and G^ρ tests, in `logrank.rs`.
+//! MAP`), the log-rank and G^ρ tests, in `logrank.rs`; M6 §S9's
+//! **`surv.cox`** (`design status opts -- fit`), Cox regression, in
+//! `cox.rs`.
 //!
 //! **Survival data** (§S1, W2) is two LISTs of one length. `time` is read
 //! as the family reads a series (`whole`): a non-finite time is E101 and a
@@ -134,11 +136,19 @@ pub fn register(r: &mut Registry) {
         bund2_api::WordKind::Sync,
     );
     crate::wb::bench!(r, "stat.test.logrank", logrank::stat_test_logrank, 4, 0);
+    r.register_native(
+        "surv.cox",
+        cox::surv_cox,
+        StackEffect::fixed(3, 1),
+        bund2_api::WordKind::Sync,
+    );
+    crate::wb::bench!(r, "surv.cox", cox::surv_cox, 3, 0);
 }
 
-/// The words M4 and M5 add; each also has its `.` form.
-pub const WORDS: [&str; 2] = ["surv.km", "stat.test.logrank"];
+/// The words M4 to M6 add; each also has its `.` form.
+pub const WORDS: [&str; 3] = ["surv.km", "stat.test.logrank", "surv.cox"];
 
+mod cox;
 mod km;
 mod logrank;
 

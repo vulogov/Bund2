@@ -877,8 +877,10 @@ mod honesty_tests {
         // RFC-0021 §S11: `surv.km`'s first operand is time, a series read as
         // `whole` reads one, E115 unless a LIST or METRICS (§S1); its form's
         // is too. `stat.test.logrank`'s first operand is time, read the same
-        // way (§S8); its form's is too.
-        const UNVARIED: [&str; 101] = [
+        // way (§S8); its form's is too. `surv.cox`'s first operand is a
+        // design, refused unless it passes `design::check` (§S9); its form's
+        // is too.
+        const UNVARIED: [&str; 103] = [
             "bio.align",
             "bio.align.",
             "bio.align.score",
@@ -976,6 +978,8 @@ mod honesty_tests {
             "stat.test.wilcoxon.opts.",
             "stat.test.wilcoxon.paired.opts",
             "stat.test.wilcoxon.paired.opts.",
+            "surv.cox",
+            "surv.cox.",
             "surv.km",
             "surv.km.",
             "tag",
