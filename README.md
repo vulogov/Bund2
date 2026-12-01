@@ -5,21 +5,19 @@ dynamically typed, metaprogramming, with a tiered execution model.
 
 Bund syntax and logic are preserved 100%.
 
-## Latest release: 0.58.0
+## Latest release: 0.59.0
 
-The release of multivariate analysis, clustering and density (RFC-0020):
-the singular value decomposition, principal components, classical
-scaling, distances, hierarchical clustering and k-means, Hotelling's T²
-and MANOVA, linear discriminant analysis, the empirical distribution
-function, histograms, bandwidths and kernel density estimates, each
-checked against R 4.6.2. Every word is Bund2's own and new; no existing
-word changes what it answers. The first four books of Bund are in
-`books/`.
+The release of time series and survival (RFC-0021): the sample
+autocorrelation and partial autocorrelation, differencing, the
+Box–Pierce and Ljung–Box tests, seasonal ARIMA and its forecasts, the
+Kaplan–Meier estimate, the log-rank test and Cox regression, each
+checked against R 4.6.2 and the survival package 3.8-12. Every word is
+Bund2's own and new; no existing word changes what it answers.
 
 conform 143/159, CEILING 143/159; IMPLEMENTED 597/602, COVERAGE 577/602.
 
-The notes are in `docs/release_notes/0.58.0.md`; the examples are in
-`bund_examples/`, `multivariate` among them.
+The notes are in `docs/release_notes/0.59.0.md`; the examples are in
+`bund_examples/`, `series_survival` among them.
 
 ## Layout
 
