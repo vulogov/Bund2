@@ -6,7 +6,8 @@
 //! RFC-0021: survival, the `surv.` words.
 //!
 //! M4 adds §S7's **`surv.km`** (`time status opts -- MAP`), Kaplan–Meier, in
-//! `km.rs`.
+//! `km.rs`; M5 §S8's **`stat.test.logrank`** (`time status groups opts --
+//! MAP`), the log-rank and G^ρ tests, in `logrank.rs`.
 //!
 //! **Survival data** (§S1, W2) is two LISTs of one length. `time` is read
 //! as the family reads a series (`whole`): a non-finite time is E101 and a
@@ -126,12 +127,20 @@ pub fn register(r: &mut Registry) {
         bund2_api::WordKind::Sync,
     );
     crate::wb::bench!(r, "surv.km", km::surv_km, 3, 0);
+    r.register_native(
+        "stat.test.logrank",
+        logrank::stat_test_logrank,
+        StackEffect::fixed(4, 1),
+        bund2_api::WordKind::Sync,
+    );
+    crate::wb::bench!(r, "stat.test.logrank", logrank::stat_test_logrank, 4, 0);
 }
 
-/// The words M4 adds; each also has its `.` form.
-pub const WORDS: [&str; 1] = ["surv.km"];
+/// The words M4 and M5 add; each also has its `.` form.
+pub const WORDS: [&str; 2] = ["surv.km", "stat.test.logrank"];
 
 mod km;
+mod logrank;
 
 #[cfg(test)]
 mod tests;

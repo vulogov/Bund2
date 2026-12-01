@@ -438,7 +438,7 @@ pub const WORDS: [&str; 6] = [
 mod arima;
 
 /// R's two-pass mean, which `surv`'s `aeqSurv` shares (RFC-0021 §S1).
-pub(crate) use arima::real_mean;
+pub(crate) use arima::{real_mean, solve};
 
 #[cfg(test)]
 mod tests;

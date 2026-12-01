@@ -85,6 +85,8 @@ fn every_word_is_registered() {
                 && !crate::biomath::mvtest::WORDS.contains(&n.as_str())
                 // RFC-0021 §S4's, plain and `.`, which `ts`'s own test holds.
                 && !n.starts_with("stat.test.box")
+                // RFC-0021 §S8's, plain and `.`, which `surv`'s own test holds.
+                && !n.starts_with("stat.test.logrank")
         })
         .count();
     assert_eq!(ours, WORDS.len());

@@ -52,6 +52,7 @@ fn every_word_and_form_is_registered() {
                 && !crate::biomath::hist::WORDS.contains(&n.as_str())
                 && !crate::biomath::density::WORDS.contains(&n.as_str())
                 && !n.starts_with("stat.test.box")
+                && !n.starts_with("stat.test.logrank")
         })
         .collect();
     assert_eq!(ours.len(), WORDS.len(), "{ours:?}");

@@ -1,7 +1,8 @@
-//! RFC-0021 criteria 7, 10 and 1, for §S7.
+//! RFC-0021 criteria 7, 8, 10 and 1, for §S7 and §S8.
 //!
-//! `surv_r.txt` is R 4.6.2's answers with survival 3.8-12 and their
-//! inputs, written once by `surv.R`. No test runs R.
+//! `surv_r.txt` and `logrank_r.txt` are R 4.6.2's answers with survival
+//! 3.8-12 and their inputs, written once by `surv.R` and `logrank.R`. No
+//! test runs R.
 
 use std::collections::BTreeMap;
 
@@ -14,6 +15,7 @@ use crate::biomath::operand::list;
 use crate::biomath::testkit::{fixture, run, run_on};
 
 const R: &str = include_str!("../fixtures/surv_r.txt");
+const LR: &str = include_str!("../fixtures/logrank_r.txt");
 
 /// A fixture line with R's NA, NaN and ±Inf as None.
 fn cells_of(key: &str) -> Vec<Option<f64>> {
@@ -476,7 +478,7 @@ fn every_word_is_registered_with_its_dot_form() {
         .registry
         .word_names()
         .into_iter()
-        .filter(|n| n.starts_with("surv."))
+        .filter(|n| n.starts_with("surv.") || n.starts_with("stat.test.logrank"))
         .count();
     assert_eq!(ours, 2 * WORDS.len());
 }
@@ -514,6 +516,411 @@ fn no_operand_aborts() {
                             e.contains(": E1") || e.contains("too shallow"),
                             "{src}: {e}"
                         );
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Criterion 8: `stat.test.logrank`.
+
+/// `stat.test.logrank` on its four operands: the answer, or the refusal.
+fn logrank(
+    time: BundValue,
+    status: BundValue,
+    groups: BundValue,
+    o: BundValue,
+) -> Result<BTreeMap<String, BundValue>, String> {
+    let mut i = run_on(&[time, status, groups, o], None, "stat.test.logrank")?;
+    let v = i.pull().ok_or("an empty stack")?;
+    Ok(v.as_map().ok_or(format!("{v:?}"))?.clone())
+}
+
+fn logrank_refused(time: BundValue, status: BundValue, groups: BundValue, o: BundValue) -> String {
+    match logrank(time, status, groups, o) {
+        Ok(m) => panic!("answered {m:?}"),
+        Err(e) => e,
+    }
+}
+
+fn some(xs: &[f64]) -> Vec<Option<f64>> {
+    xs.iter().map(|x| Some(*x)).collect()
+}
+
+fn scalar(m: &BTreeMap<String, BundValue>, k: &str) -> f64 {
+    match m[k].unboxed() {
+        BundValue::Float(f, _) => *f,
+        other => panic!("{k}: {other:?}"),
+    }
+}
+
+/// `var`, by columns as R writes it.
+fn by_columns(v: &BundValue) -> Vec<Option<f64>> {
+    let rows = v.as_matrix().unwrap_or_else(|| panic!("{v:?}"));
+    let g = rows.len();
+    (0..g)
+        .flat_map(|c| (0..g).map(move |r| (r, c)))
+        .map(|(r, c)| match rows[r][c].unboxed() {
+            BundValue::Float(f, _) => Some(*f),
+            other => panic!("{other:?}"),
+        })
+        .collect()
+}
+
+/// Our answer against R's `case`; `df` and `p` as R's where R has a test.
+fn logrank_against_r(case: &str, m: &BTreeMap<String, BundValue>) {
+    let f = |k: &str| fixture(LR, &format!("{case}.{k}"));
+    agree(
+        &format!("{case} statistic"),
+        &[Some(scalar(m, "statistic"))],
+        &some(&f("chisq")),
+    );
+    agree(
+        &format!("{case} observed"),
+        &got_cells(&m["observed"]),
+        &some(&f("obs")),
+    );
+    agree(
+        &format!("{case} expected"),
+        &got_cells(&m["expected"]),
+        &some(&f("exp")),
+    );
+    agree(
+        &format!("{case} var"),
+        &by_columns(&m["var"]),
+        &some(&f("var")),
+    );
+    agree(&format!("{case} n"), &got_cells(&m["n"]), &some(&f("n")));
+    if f("df")[0] >= 1.0 {
+        assert_eq!(scalar(m, "df"), f("df")[0], "{case} df");
+        agree(
+            &format!("{case} p"),
+            &[Some(scalar(m, "p"))],
+            &some(&f("p")),
+        );
+    }
+}
+
+fn labels(xs: &[&str]) -> BundValue {
+    BundValue::list(xs.iter().map(|x| BundValue::str(*x)).collect())
+}
+
+/// `aml`'s x as R's labels.
+fn aml_x() -> BundValue {
+    let x: Vec<&str> = fixture(LR, "aml.x")
+        .iter()
+        .map(|v| {
+            if *v == 0.0 {
+                "Maintained"
+            } else {
+                "Nonmaintained"
+            }
+        })
+        .collect();
+    labels(&x)
+}
+
+#[test]
+fn aml_at_each_rho_is_rs() {
+    for (case, rho, method) in [
+        ("aml.rho0", 0.0, "Log-rank test"),
+        ("aml.rho1", 1.0, "Fleming-Harrington G^rho test"),
+        ("aml.rho05", 0.5, "Fleming-Harrington G^rho test"),
+    ] {
+        let m = logrank(
+            list(fixture(LR, "aml.time")),
+            ints(&fixture(LR, "aml.status")),
+            aml_x(),
+            opts(&[("rho", BundValue::float(rho))]),
+        )
+        .unwrap_or_else(|e| panic!("{case}: {e}"));
+        logrank_against_r(case, &m);
+        assert_eq!(m["method"].as_str().as_deref(), Some(method), "{case}");
+        assert_eq!(
+            format!("{:?}", m["levels"]),
+            format!("{:?}", labels(&["Maintained", "Nonmaintained"]))
+        );
+    }
+    // The criterion's printed values (on R 4.6.2).
+    let m = logrank(
+        list(fixture(LR, "aml.time")),
+        ints(&fixture(LR, "aml.status")),
+        aml_x(),
+        opts(&[]),
+    )
+    .unwrap();
+    assert!((scalar(&m, "statistic") - 3.39639).abs() < 5e-6);
+    assert!((scalar(&m, "p") - 0.06534).abs() < 5e-6);
+}
+
+#[test]
+fn lung_by_sex_with_and_without_ecog_strata_and_by_ecog_are_rs() {
+    let t = || list(fixture(LR, "lung.time"));
+    let s = || ints(&fixture(LR, "lung.status"));
+    let sex = || ints(&fixture(LR, "lung.sex"));
+    let ecog = || ints(&fixture(LR, "lung.ecog"));
+    let m = logrank(t(), s(), sex(), opts(&[])).unwrap();
+    logrank_against_r("lung.sex", &m);
+    let m = logrank(t(), s(), sex(), opts(&[("strata", ecog())])).unwrap();
+    logrank_against_r("lung.strata", &m);
+    let m = logrank(
+        t(),
+        s(),
+        sex(),
+        opts(&[("strata", ecog()), ("rho", BundValue::int(1))]),
+    )
+    .unwrap();
+    logrank_against_r("lung.strata.rho1", &m);
+    let m = logrank(t(), s(), ecog(), opts(&[])).unwrap();
+    logrank_against_r("lung.ecog", &m);
+    assert_eq!(scalar(&m, "df"), 3.0);
+}
+
+#[test]
+fn ovarian_by_rx_is_rs() {
+    let m = logrank(
+        list(fixture(LR, "ovarian.time")),
+        ints(&fixture(LR, "ovarian.status")),
+        ints(&fixture(LR, "ovarian.rx")),
+        opts(&[]),
+    )
+    .unwrap();
+    logrank_against_r("ovarian", &m);
+}
+
+#[test]
+fn fewer_than_two_groups_with_expected_deaths_answer_0_0_and_1() {
+    let t = || list(vec![1.0, 2.0, 5.0, 6.0]);
+    let g = || labels(&["b", "b", "a", "a"]);
+    for (case, status) in [("one", [0.0, 0.0, 1.0, 1.0]), ("none", [0.0; 4])] {
+        let m = logrank(t(), ints(&status), g(), opts(&[])).unwrap();
+        logrank_against_r(case, &m);
+        // R: df 0 and p 1 for "one"; df -1 and p NaN for "none" (D284 choice 1).
+        assert_eq!(scalar(&m, "statistic"), 0.0, "{case}");
+        assert_eq!(scalar(&m, "df"), 0.0, "{case}");
+        assert_eq!(scalar(&m, "p"), 1.0, "{case}");
+    }
+    assert_eq!(fixture(LR, "one.df"), [0.0]);
+    assert_eq!(fixture(LR, "one.p"), [1.0]);
+    assert_eq!(fixture(LR, "none.df"), [-1.0]);
+}
+
+#[test]
+fn near_ties_are_one_time_under_timefix_and_ordered_without() {
+    let t = || list(vec![1.0, 1.0 + 1e-10, 2.0, 3.0]);
+    let s = || ints(&[1.0, 1.0, 1.0, 0.0]);
+    let g = || labels(&["a", "a", "b", "b"]);
+    let m = logrank(t(), s(), g(), opts(&[])).unwrap();
+    logrank_against_r("near.fix", &m);
+    // timefix false: R's survdiff on 1, 1.5, 2, 3, the same order.
+    let m = logrank(
+        t(),
+        s(),
+        g(),
+        opts(&[("timefix", BundValue::boolean(false))]),
+    )
+    .unwrap();
+    logrank_against_r("near.nofix", &m);
+    assert!((scalar(&m, "statistic") - 2.882352941).abs() < 1e-9);
+}
+
+#[test]
+fn a_singular_variance_is_e106_where_rs_solve_stops() {
+    assert!(LR.contains("# singular: Lapack routine dgesv: system is exactly singular"));
+    let e = logrank_refused(
+        list(vec![1.0, 2.0]),
+        ints(&[1.0, 1.0]),
+        labels(&["a", "b"]),
+        opts(&[("strata", labels(&["x", "y"]))]),
+    );
+    assert!(
+        e.contains("STAT.TEST.LOGRANK: E106 the matrix is singular"),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_status_of_booleans_answers_what_0_and_1_answer() {
+    let t = || list(fixture(LR, "aml.time"));
+    let st = fixture(LR, "aml.status");
+    let b = BundValue::list(st.iter().map(|s| BundValue::boolean(*s == 1.0)).collect());
+    let by_ints = logrank(t(), ints(&st), aml_x(), opts(&[])).unwrap();
+    let by_bools = logrank(t(), b, aml_x(), opts(&[])).unwrap();
+    assert_eq!(format!("{by_ints:?}"), format!("{by_bools:?}"));
+}
+
+#[test]
+fn each_logrank_refusal_is_its_template() {
+    let t = || list(vec![1.0, 2.0, 3.0]);
+    let s = || ints(&[1.0, 0.0, 1.0]);
+    let g = || ints(&[1.0, 2.0, 1.0]);
+    let cases: Vec<(BundValue, BundValue, BundValue, BundValue, &str)> = vec![
+        (
+            list(vec![]),
+            ints(&[]),
+            ints(&[]),
+            opts(&[]),
+            "E101 time is outside stat.test.logrank's domain: no subjects",
+        ),
+        (
+            list(vec![1.0, f64::INFINITY, 2.0]),
+            s(),
+            g(),
+            opts(&[]),
+            "E101 time",
+        ),
+        (
+            t(),
+            ints(&[1.0, 2.0, 0.0]),
+            g(),
+            opts(&[]),
+            "E101 status is outside stat.test.logrank's domain: 2",
+        ),
+        (
+            t(),
+            ints(&[1.0, 0.0]),
+            g(),
+            opts(&[]),
+            "E102 the statuses and the times",
+        ),
+        (
+            t(),
+            s(),
+            ints(&[1.0, 1.0, 1.0]),
+            opts(&[]),
+            "E101 groups is outside stat.test.logrank's domain: one group",
+        ),
+        (
+            t(),
+            s(),
+            ints(&[1.0, 2.0]),
+            opts(&[]),
+            "E102 the labels of groups and the times",
+        ),
+        (
+            t(),
+            s(),
+            list(vec![1.0, 2.0, 1.0]),
+            opts(&[]),
+            "E101 groups",
+        ),
+        (
+            t(),
+            s(),
+            g(),
+            opts(&[("strata", ints(&[1.0, 2.0]))]),
+            "E102 the labels of strata and the times",
+        ),
+        (
+            t(),
+            s(),
+            g(),
+            opts(&[("strata", list(vec![1.0, 2.0, 1.0]))]),
+            "E101 strata",
+        ),
+        (
+            t(),
+            s(),
+            g(),
+            opts(&[("rho", BundValue::float(f64::NAN))]),
+            "E101 rho",
+        ),
+        (
+            t(),
+            s(),
+            g(),
+            opts(&[("rho", BundValue::str("1"))]),
+            "E101 rho",
+        ),
+        (
+            t(),
+            s(),
+            g(),
+            opts(&[("timefix", BundValue::int(1))]),
+            "E101 timefix",
+        ),
+        (
+            t(),
+            s(),
+            g(),
+            opts(&[("groups", g())]),
+            "E101 opts is outside stat.test.logrank's domain: an unknown key \"groups\"",
+        ),
+        (t(), s(), g(), list(vec![]), "E101 opts"),
+    ];
+    for (time, status, groups, o, text) in cases {
+        let e = logrank_refused(time, status, groups, o);
+        assert!(e.contains(text), "{text}: {e}");
+    }
+}
+
+#[test]
+fn each_logrank_cap_at_its_first_refused_size() {
+    // n.
+    let n = 10_000_001;
+    let g: Vec<f64> = (0..n).map(|i| (i % 2) as f64).collect();
+    let e = logrank_refused(list(vec![1.0; n]), ints(&vec![0.0; n]), ints(&g), opts(&[]));
+    assert!(
+        e.contains("E111 n = 10000001 exceeds its cap of 10000000"),
+        "{e}"
+    );
+    // deaths·g²: 1001 deaths among 1000 groups.
+    let n = 1001;
+    let g: Vec<f64> = (0..n).map(|i| (i % 1000) as f64).collect();
+    let t: Vec<f64> = (0..n).map(|i| i as f64).collect();
+    let e = logrank_refused(list(t), ints(&vec![1.0; n]), ints(&g), opts(&[]));
+    assert!(
+        e.contains("E111 deaths·g² = 1001·1000² exceeds its cap of 1000000000"),
+        "{e}"
+    );
+    // g·strata: 11 groups by 909091 strata, 10000001 cells.
+    let n = 909_091;
+    let g: Vec<f64> = (0..n).map(|i| (i % 11) as f64).collect();
+    let st: Vec<f64> = (0..n).map(|i| i as f64).collect();
+    let e = logrank_refused(
+        list(vec![1.0; n]),
+        ints(&vec![0.0; n]),
+        ints(&g),
+        opts(&[("strata", ints(&st))]),
+    );
+    assert!(
+        e.contains("E111 g·strata = 11·909091 exceeds its cap of 10000000"),
+        "{e}"
+    );
+}
+
+#[test]
+fn the_logrank_dot_form_answers_on_the_workbench() {
+    let src = "[ 1 2 2 3 ] [ 1 0 1 1 ] [ 0 0 1 1 ] dict";
+    let plain = run(&format!("{src} stat.test.logrank"))
+        .unwrap()
+        .pull()
+        .unwrap();
+    let mut i = run(&format!("7 {src} . stat.test.logrank.")).unwrap();
+    let shown: Vec<String> = i.snapshot().iter().map(BundValue::display).collect();
+    assert_eq!(shown, ["7"]);
+    let got = i.pull_workbench().unwrap();
+    assert_eq!(format!("{got:?}"), format!("{plain:?}"));
+}
+
+#[test]
+fn no_logrank_operand_aborts() {
+    let operands = ["[ 0 ]", "[ 1 2 ]", "\"x\"", "dict", "[ 1.5 float.NaN ]"];
+    for a in operands {
+        for b in operands {
+            for c in operands {
+                for o in ["dict", "[ 1 ]", "dict \"rho\" 1 set"] {
+                    for src in [
+                        format!("{a} {b} {c} {o} stat.test.logrank"),
+                        format!("{a} {b} {c} {o} . stat.test.logrank."),
+                    ] {
+                        if let Err(e) = run(&src) {
+                            assert!(
+                                e.contains(": E1") || e.contains("too shallow"),
+                                "{src}: {e}"
+                            );
+                        }
                     }
                 }
             }

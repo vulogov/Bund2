@@ -1137,15 +1137,16 @@ fn converged(out: Outcome, maxit: u64) -> Result<Minimum, Error> {
 /// R's `solve(a, b)` (`solve.R:36-37`; `La_solve`, `Lapack.c:1192-1272`):
 /// E106 at an exact zero pivot of the LU, or at a 1-norm reciprocal
 /// condition number below ε, computed from the inverse where LAPACK
-/// estimates it (§S12 item 13).
-fn solve(a: &DMatrix<f64>, b: &DMatrix<f64>) -> Result<DMatrix<f64>, Error> {
+/// estimates it (§S12 item 13). `word` names the word refused; RFC-0021
+/// §S8's log-rank test solves by it too.
+pub(crate) fn solve(word: &str, a: &DMatrix<f64>, b: &DMatrix<f64>) -> Result<DMatrix<f64>, Error> {
     let lu = a.clone().lu();
     let u = lu.u();
     if (0..u.nrows()).any(|i| u[(i, i)] == 0.0) {
-        return Err(Refusal::Singular.error(W));
+        return Err(Refusal::Singular.error(word));
     }
     let Some(inv) = lu.try_inverse() else {
-        return Err(Refusal::Singular.error(W));
+        return Err(Refusal::Singular.error(word));
     };
     let norm1 = |m: &DMatrix<f64>| {
         (0..m.ncols())
@@ -1154,11 +1155,11 @@ fn solve(a: &DMatrix<f64>, b: &DMatrix<f64>) -> Result<DMatrix<f64>, Error> {
     };
     let rcond = 1.0 / (norm1(a) * norm1(&inv));
     if rcond.is_nan() || rcond < f64::EPSILON {
-        return Err(Refusal::Singular.error(W));
+        return Err(Refusal::Singular.error(word));
     }
     match a.clone().lu().solve(b) {
         Some(x) => Ok(x),
-        None => Err(Refusal::Singular.error(W)),
+        None => Err(Refusal::Singular.error(word)),
     }
 }
 
@@ -1173,10 +1174,10 @@ pub(super) fn variance(
     let k = h.len();
     let hn = DMatrix::from_fn(k, k, |i, j| h[i][j] * n_used as f64);
     let var = match jacobian {
-        None => solve(&hn, &DMatrix::identity(k, k))?,
+        None => solve(W, &hn, &DMatrix::identity(k, k))?,
         Some(a) => {
             let a = DMatrix::from_fn(k, k, |i, j| a[i][j]);
-            let x = solve(&hn, &a)?;
+            let x = solve(W, &hn, &a)?;
             a.transpose() * x
         }
     };
