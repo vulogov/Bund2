@@ -1,0 +1,421 @@
+//
+// RFC-0021's time-series and survival words, over three of R's data
+// sets. Lake Huron's level, 1875 to 1972, is fitted as an AR(2), its
+// residuals tested for what the fit left behind, and five years
+// forecast. Then two survival studies: the time to relapse in acute
+// myelogenous leukaemia (`aml`), with and without maintenance
+// chemotherapy, as Kaplan–Meier curves compared by the log-rank test;
+// and the survival of advanced lung cancer patients (`lung`), regressed
+// on age and sex by Cox's model. Run it:
+//
+//   bund2 demo.bund
+//
+// Nothing is random, and `expected.txt` beside this file is what it must
+// print.
+//
+// Each word answers a MAP; the lines below read the keys they need.
+// Operands go deepest first, so `time status opts surv.km` estimates the
+// curves of `time` and `status`.
+//
+
+// A FLOAT, or each FLOAT of a LIST, to six decimals, so that the printed
+// lines do not depend on the last bits of a long computation; adding 0.0
+// prints a rounded -0.0 as 0.0. `type.of` leaves its operand and pushes
+// its type, 3 for a FLOAT, so an INTEGER or a NONE passes unchanged.
+:round { type.of 3 == { 1000000.0 * math.round 1000000.0 swap / 0.0 + } if } register
+:roundall { list swap { round swap + } loop } register
+
+//
+// 0. Reading. Lake Huron's levels, in feet above sea level, are a LIST,
+//    as R 4.6.2's `LakeHuron` holds them. The two studies are CSV text,
+//    as the survival package's `aml` and `lung` hold them, `lung`'s
+//    status recoded from 1/2 to 0/1, 1 a death, and only the columns
+//    used kept. A program reading a file passes `"/absolute/path.csv"
+//    file` in a text's place. `frame.csv.parse` reads a number without
+//    a decimal point as an INTEGER, which a status and a label must be.
+//
+"-- 0. reading" println
+:huron [
+  580.38 581.86 580.97 580.80 579.79 580.39 580.42 580.82 581.40 581.32
+  581.44 581.68 581.17 580.53 580.01 579.91 579.14 579.16 579.55 579.67
+  578.44 578.24 579.10 579.09 579.35 578.82 579.32 579.01 579.00 579.80
+  579.83 579.72 579.89 580.01 579.37 578.69 578.19 578.67 579.55 578.92
+  578.09 579.37 580.13 580.14 579.51 579.24 578.66 578.86 578.05 577.79
+  576.75 576.75 577.82 578.64 580.58 579.48 577.38 576.90 576.94 576.24
+  576.84 576.85 576.90 577.79 578.18 577.51 577.23 578.42 579.61 579.05
+  579.26 579.22 579.38 579.10 577.95 578.12 579.75 580.85 580.41 579.96
+  579.61 578.76 578.18 577.21 577.13 579.10 578.25 577.91 576.89 575.96
+  576.80 577.68 578.38 578.52 579.74 579.31 579.89 579.96
+] var
+:aml
+"time,status,x
+9,1,Maintained
+13,1,Maintained
+13,0,Maintained
+18,1,Maintained
+23,1,Maintained
+28,0,Maintained
+31,1,Maintained
+34,1,Maintained
+45,0,Maintained
+48,1,Maintained
+161,0,Maintained
+5,1,Nonmaintained
+5,1,Nonmaintained
+8,1,Nonmaintained
+8,1,Nonmaintained
+12,1,Nonmaintained
+16,0,Nonmaintained
+23,1,Nonmaintained
+27,1,Nonmaintained
+30,1,Nonmaintained
+33,1,Nonmaintained
+43,1,Nonmaintained
+45,1,Nonmaintained" dict frame.csv.parse var
+:lung
+"time,status,age,sex
+306,1,74,1
+455,1,68,1
+1010,0,56,1
+210,1,57,1
+883,1,60,1
+1022,0,74,1
+310,1,68,2
+361,1,71,2
+218,1,53,1
+166,1,61,1
+170,1,57,1
+654,1,68,2
+728,1,68,2
+71,1,60,1
+567,1,57,1
+144,1,67,1
+613,1,70,1
+707,1,63,1
+61,1,56,2
+88,1,57,1
+301,1,67,1
+81,1,49,2
+624,1,50,1
+371,1,58,1
+394,1,72,1
+520,1,70,2
+574,1,60,1
+118,1,70,1
+390,1,53,1
+12,1,74,1
+473,1,69,2
+26,1,73,1
+533,1,48,1
+107,1,60,2
+53,1,61,1
+122,1,62,2
+814,1,65,1
+965,0,66,2
+93,1,74,1
+731,1,64,2
+460,1,70,1
+153,1,73,2
+433,1,59,2
+145,1,60,2
+583,1,68,1
+95,1,76,2
+303,1,74,1
+519,1,63,1
+643,1,74,1
+765,1,50,2
+735,1,72,2
+189,1,63,1
+53,1,68,1
+246,1,58,1
+689,1,59,1
+65,1,62,1
+5,1,65,2
+132,1,57,1
+687,1,58,2
+345,1,64,2
+444,1,75,2
+223,1,48,1
+175,1,73,1
+60,1,65,2
+163,1,69,1
+65,1,68,1
+208,1,67,2
+821,0,64,2
+428,1,68,1
+230,1,67,1
+840,0,63,1
+305,1,48,2
+11,1,74,1
+132,1,40,1
+226,1,53,2
+426,1,71,2
+705,1,51,2
+363,1,56,2
+11,1,81,1
+176,1,73,1
+791,1,59,1
+95,1,55,1
+196,0,42,1
+167,1,44,2
+806,0,44,1
+284,1,71,1
+641,1,62,2
+147,1,61,1
+740,0,44,2
+163,1,72,1
+655,1,63,1
+239,1,70,1
+88,1,66,1
+245,1,57,2
+588,0,69,2
+30,1,72,1
+179,1,69,1
+310,1,71,1
+477,1,64,1
+166,1,70,2
+559,0,58,2
+450,1,69,2
+364,1,56,1
+107,1,63,1
+177,1,59,1
+156,1,66,1
+529,0,54,2
+11,1,67,1
+429,1,55,1
+351,1,75,2
+15,1,69,1
+181,1,44,1
+283,1,80,1
+201,1,75,2
+524,1,54,2
+13,1,76,1
+212,1,49,1
+524,1,68,1
+288,1,66,1
+363,1,80,1
+442,1,75,1
+199,1,60,2
+550,1,69,2
+54,1,72,1
+558,1,70,1
+207,1,66,1
+92,1,50,1
+60,1,64,1
+551,0,77,2
+543,0,48,2
+293,1,59,2
+202,1,53,1
+353,1,47,1
+511,0,55,2
+267,1,67,1
+511,0,74,2
+371,1,58,2
+387,1,56,1
+457,1,54,1
+337,1,56,1
+201,1,73,2
+404,0,74,1
+222,1,76,1
+62,1,65,2
+458,0,57,1
+356,0,53,2
+353,1,71,1
+163,1,54,1
+31,1,82,1
+340,1,59,2
+229,1,70,1
+444,0,60,1
+315,0,62,2
+182,1,53,2
+156,1,55,1
+329,1,69,1
+364,0,68,2
+291,1,62,1
+179,1,63,1
+376,0,56,2
+384,0,62,2
+268,1,44,2
+292,0,69,1
+142,1,63,1
+413,0,64,1
+266,0,57,2
+194,1,60,2
+320,1,46,1
+181,1,61,1
+285,1,65,1
+301,0,61,1
+348,1,58,2
+197,1,56,1
+382,0,43,2
+303,0,53,1
+296,0,59,2
+180,1,56,1
+186,1,55,2
+145,1,53,2
+269,0,74,2
+300,0,60,1
+284,0,39,1
+350,1,66,2
+272,0,65,2
+292,0,51,2
+332,0,45,2
+285,1,72,2
+259,0,58,1
+110,1,64,1
+286,1,53,1
+270,1,72,1
+81,1,52,1
+131,1,50,1
+225,0,64,1
+269,1,71,1
+225,0,70,1
+243,0,63,2
+279,0,64,1
+276,0,52,2
+135,1,60,1
+79,1,64,2
+59,1,73,1
+240,0,63,2
+202,0,50,2
+235,0,63,2
+105,1,62,1
+224,0,55,2
+239,1,50,2
+237,0,69,1
+173,0,59,2
+252,0,60,2
+221,0,67,1
+185,0,69,1
+92,0,64,2
+13,1,65,1
+222,0,65,1
+192,0,41,2
+183,1,76,1
+211,0,70,2
+175,0,57,2
+197,0,67,1
+203,0,71,2
+116,1,76,1
+188,0,77,1
+191,0,39,1
+105,0,75,2
+174,0,66,1
+177,0,58,2" dict frame.csv.parse var
+// `len` leaves its LIST and pushes the length, so `drop` takes the LIST.
+"Lake Huron:       " print :huron var? len print drop " years, from " print :huron var? car println
+"aml:              " print :aml var? frame.nrow print " patients, " print :aml var? frame.names println
+"lung:             " print :lung var? frame.nrow print " patients, " print :lung var? frame.names println
+"" println
+
+//
+// 1. An AR(2). `ts.arima` is R's `arima`, fitted by exact maximum
+//    likelihood after a conditional-sum-of-squares start (R's default
+//    "CSS-ML"); [ 2 0 0 ] is two autoregressive terms, no differencing
+//    and no moving average, and the mean is the `intercept`. A year's
+//    level is about 1.04 times the last year's departure from the mean
+//    less 0.25 times the year before's.
+//
+"-- 1. Lake Huron as an AR(2)" println
+:fit :huron var? dict "order" [ 2 0 0 ] set ts.arima var
+"names:            " print :fit var? "names" get println
+"coef:             " print :fit var? "coef" get roundall println
+"se:               " print :fit var? "se" get roundall println
+"sigma2:           " print :fit var? "sigma2" get round println
+"loglik, aic:      " print :fit var? "loglik" get round print " " print :fit var? "aic" get round println
+"" println
+
+//
+// 2. What the fit left behind. If an AR(2) is enough, its residuals are
+//    noise. `stat.test.box` is R's `Box.test`; Ljung and Box's Q over the
+//    first ten autocorrelations, less the two degrees of freedom the
+//    fitted terms used (`fitdf`), finds nothing left: p is 0.65.
+//
+"-- 2. the residuals, Ljung-Box" println
+:box :fit var? "residuals" get dict "lag" 10 set "type" "ljung-box" set "fitdf" 2 set stat.test.box var
+"method:           " print :box var? "method" get println
+"Q, df, p:         " print :box var? "statistic" get round print " " print :box var? "df" get print " " print :box var? "p" get round println
+"" println
+
+//
+// 3. Five years ahead. `ts.arima.predict` is R's `predict` on the fit,
+//    the Kalman filter run on from the fit's last state: 1973 to 1977
+//    fall back towards the mean, 579.05, and their standard errors grow
+//    towards the series' own.
+//
+"-- 3. forecasts, 1973 to 1977" println
+:ahead :fit var? dict "n.ahead" 5 set ts.arima.predict var
+"pred:             " print :ahead var? "pred" get roundall println
+"se:               " print :ahead var? "se" get roundall println
+"" println
+
+//
+// 4. Survival curves. `surv.km` is the survival package's `survfit`,
+//    Kaplan and Meier's estimate, one curve per group in `groups`, with
+//    95% bounds on the log scale, R's default. Each curve has a row per
+//    distinct time, the censored ones too, which a curve steps past with
+//    no drop. The non-maintained group's last patient relapses, so its
+//    curve reaches 0, where the bounds are NONE: R answers NA there.
+//
+"-- 4. aml, Kaplan-Meier by maintenance" println
+:time :aml var? "time" frame.column var
+:status :aml var? "status" frame.column var
+:x :aml var? "x" frame.column var
+:km :time var? :status var? dict "groups" :x var? set surv.km var
+:curve { :c swap var
+  [ "time" "n.risk" "n.event" "n.censor" "surv" "lower" "upper" ] list
+  :c var? "time" get swap push
+  :c var? "n.risk" get swap push
+  :c var? "n.event" get swap push
+  :c var? "n.censor" get swap push
+  :c var? "surv" get roundall swap push
+  :c var? "lower" get roundall swap push
+  :c var? "upper" get roundall swap push
+  frame.new frame.text println
+} register
+:km var? "levels" get car println
+:km var? "curves" get car curve
+:km var? "levels" get cdr car println
+:km var? "curves" get cdr car curve
+"" println
+
+//
+// 5. Do the curves differ? `stat.test.logrank` is the survival
+//    package's `survdiff`: at each death it sets the deaths observed in
+//    a group against those expected were the groups' hazards equal. The
+//    maintained group has 7 relapses against 10.7 expected; χ² 3.40 on
+//    one degree of freedom, p 0.065, falls short of 5%.
+//
+"-- 5. aml, the log-rank test" println
+:lr :time var? :status var? :x var? dict stat.test.logrank var
+"levels:           " print :lr var? "levels" get println
+"n:                " print :lr var? "n" get println
+"observed:         " print :lr var? "observed" get roundall println
+"expected:         " print :lr var? "expected" get roundall println
+"chisq, df, p:     " print :lr var? "statistic" get round print " " print :lr var? "df" get print " " print :lr var? "p" get round println
+"" println
+
+//
+// 6. Cox regression. `model.matrix` codes `lung` as a design, `time` its
+//    response; `surv.cox` is the survival package's `coxph`, ties by
+//    Efron's method, R's default, and drops the design's intercept, as
+//    `coxph` does. Each year of age multiplies the hazard by 1.017, and
+//    being a woman (sex 2) by 0.60, a 40% lower hazard, its 95% interval
+//    0.43 to 0.83 clear of 1. The three tests ask whether either matters.
+//
+"-- 6. lung, Cox regression on age and sex" println
+:design :lung var? "time" [ "age" "sex" ] dict model.matrix var
+:cox :design var? :lung var? "status" frame.column dict surv.cox var
+"n, events, iter:  " print :cox var? "n" get print " " print :cox var? "nevent" get print " " print :cox var? "iter" get println
+"names:            " print :cox var? "names" get println
+"coef:             " print :cox var? "coef" get roundall println
+"hazard ratio:     " print :cox var? "hr" get roundall println
+"se:               " print :cox var? "se" get roundall println
+"z:                " print :cox var? "z" get roundall println
+"p:                " print :cox var? "p" get roundall println
+"lower, upper:     " print :cox var? "lower" get roundall print " " print :cox var? "upper" get roundall println
+"loglik:           " print :cox var? "loglik" get roundall println
+:test { :cox var? swap get dup "statistic" get round print " on " print dup "df" get print ", p " print "p" get round println } register
+"likelihood ratio: " print "lr" test
+"Wald:             " print "wald" test
+"score:            " print "score" test
