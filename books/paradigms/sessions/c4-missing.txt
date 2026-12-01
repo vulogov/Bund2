@@ -1,0 +1,9 @@
+#!setup
+"rules.bund" study
+#!show
+:harbour :harbour var? [ ship heron wool 8 ] kb.assert var
+:harbour var? [ ship S C U ] kb.query { :S get } map
+clear
+:harbour var? [ entry S U C D ] kb.query { :S get } map
+clear
+:harbour var? [ due heron D ] kb.holds

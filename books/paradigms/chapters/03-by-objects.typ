@@ -58,6 +58,14 @@ top of the stack. By custom it leaves the object there, beneath its answer,
 so that the object can be asked something else. That is why each line ends
 `swap drop`: the screen wants the answer alone.
 
+The screen also asks for `rate` in the same way, though `rate`
+is a field and not a method. That is allowed. `!` finds the slot and runs
+it, and running a plain value puts that value down. `get` would have read it
+as well. The difference is in what is left behind. `get` uses the object up,
+and `!` leaves it beneath the answer, which is what a method wants when it
+has more to ask. The methods of this chapter use whichever leaves the stack
+handier.
+
 #words((
   ("class", "( name -- class )", [Begin a class. Add slots with `set`; finish
   with `register`.]),
@@ -126,9 +134,9 @@ not change either.
 #session("c3-copy", caption: "A changed copy, and the original")
 
 `set` on an object leaves a changed copy, exactly as on a record. The copy
-with two crates spoiled owes 134. The _Marta_ kept under her name still owes
-140. Objects in Bund are not little boxes of changing state, as they are in
-many languages. They are records that carry their own behaviour.
+with two crates spoiled owes 134. The _Marta_ kept under her name still
+owes 140. Objects in Bund are not little boxes of changing state, as they
+are in many languages. They are records that carry their own behaviour.
 
 #section("The fourth cargo")
 

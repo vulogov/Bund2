@@ -1,0 +1,9 @@
+[BUND > :harbour :harbour var? [ ship heron wool 8 ] kb.assert var
+[BUND > :harbour var? [ ship S C U ] kb.query { :S get } map
+=> [ marta ::  gull ::  osprey ::  heron :: ]
+[BUND > clear
+[BUND > :harbour var? [ entry S U C D ] kb.query { :S get } map
+=> [ marta ::  gull ::  osprey :: ]
+[BUND > clear
+[BUND > :harbour var? [ due heron D ] kb.holds
+=> false

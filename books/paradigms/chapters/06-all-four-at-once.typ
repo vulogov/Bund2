@@ -47,6 +47,14 @@ another adds up the dues.
 
 #session("c6-run", caption: "The same page, a fifth time")
 
+Count the manners in it and you will find three. There is no object. That is
+not an oversight. An object earned its place in Chapter 3 by knowing its own
+rate, and here the facts know the rates, so a class would have nothing left
+to say. Using all four at once does not mean using all four in every file.
+It means that each of them is to hand, and a part of the program takes the
+one that suits it. A harbour whose landings had to remember things, a berth
+or a damaged cask, would bring the objects back.
+
 It is 56 lines, about as long as the shortest of the four, and it would
 pass both tests as well as the best of them: two facts for the wool, and
 any question you care to ask.

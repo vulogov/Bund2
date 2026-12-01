@@ -34,8 +34,8 @@ Typeset with Typst in Kyiv Machine, a typewriter face, with terminal screens
 and program text in DejaVu Sans Mono. Every screen was recorded from
 #book_version by a small tool that types the lines of a session into the
 terminal, or runs a command, and writes down what comes back; none was typed
-by hand. Two alterations were made to them: the folder the book was built in
-is shown as `/home/you/Bund2`, and a line too long for the page is folded.
+by hand. One alteration was made to them: a line too long for the page is
+folded.
 The harbour of Wendhaven, its ships and its tariff are invented.
 
 #v(1.2cm)

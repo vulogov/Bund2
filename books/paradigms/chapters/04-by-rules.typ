@@ -134,11 +134,17 @@ Two lines: a fact that the _Heron_ came, and a fact that wool pays 4. No
 rule was touched, because the rule for a due never mentioned any cargo by
 name.
 
-And a ship whose cargo has no rate? Try it in your head: `[ rate C R ]`
-finds nothing, the rule for `due` fails for that ship, and she has no entry.
-She is not charged the wrong amount, as in Chapter 1, and the program does
-not stop, as in Chapter 2. She is silently absent from the ledger. Whether
-that is better depends on who is reading the ledger.
+And a ship whose cargo has no rate? Add the _Heron_ as a fact, without
+saying what wool pays, and ask.
+
+#session("c4-missing", caption: "A ship with no rate for her cargo")
+
+She is among the ships. She is not among the entries. `[ rate C R ]` finds
+nothing for wool, so the rule for `due` does not hold for her, and the last
+line says so: there is no due for the _Heron_ at all. She is not charged the
+wrong amount, as in Chapter 1, and the program does not stop, as in
+Chapter 2. She is silently absent from the ledger. Whether that is better
+depends on who is reading the ledger.
 
 #section("The new question")
 

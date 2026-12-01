@@ -133,3 +133,9 @@ from the JPEGs by `tools/plates.sh`. The book is typeset from copies laid
 flat on the paper colour, in `assets/flat/`, which the same script makes.
 A transparency mask is valid PDF, but some viewers drop it and show a black
 square where the plate should be. `flat_art` in `design.typ` chooses.
+
+## A source line must not begin with a number and a full stop
+
+Typst reads `140. Objects…` at the start of a line as item 140 of a numbered
+list, and breaks the paragraph there. Reflow the paragraph so that the number
+sits inside a line.
