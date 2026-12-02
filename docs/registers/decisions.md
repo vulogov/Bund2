@@ -18939,3 +18939,89 @@ is not 0 on macOS and 0 on glibc, and the refusal is E106 by the
 variance diagonal on one and E106 singular on the other. Both are
 criterion 10's E106; the test accepts either, and the diagonal's own text
 is pinned by the variance step's unit test.
+
+## D287 — RFC-0022's owner questions X1–X14: mixed models and MCMC
+
+**Raised 2026-12-01** by `docs/rfc/RFC-0022-mixed-models-and-mcmc.md`
+(§Open questions), drafted on the owner's "go next" for research 07's
+Phase H (D260 C8, option A). Findings that bear on the rulings:
+
+- **No reference name is near `fit.` or `mcmc.`.** The reference's 573
+  registered names hold `sample` (an alias of `metrics`,
+  `reference/rust_multistackvm/src/stdlib/create_aliases.rs:37`) and
+  `sample.analysis` (`reference/Bund/src/stdlib/functions/create_aliases.rs:38-39`),
+  and nothing beginning `fit.`, `mcmc`, `lme`, `mixed`, `slice` or
+  `rhat` (X1).
+- **`nlme` 3.1-171 is installed with the owner's R 4.6.2, "GPL (>= 2)";
+  `lme4` and `coda` are not** (`installed.packages()`, run there) (X2,
+  X12).
+- **`lme`'s two optimisers agree to about 10⁻⁵.** On R 4.6.2, five fits
+  of `nlme`'s data under `opt = "nlminb"` (the default) and
+  `opt = "optim"` (BFGS) give fixed effects equal to 10⁻¹⁵ and σ within
+  4.82·10⁻⁶ relative at worst (`Oats`, `~ 1 | Block/Variety`). The
+  BFGS path is R's `vmmin`, which `optim/minimise.rs` already ports
+  (X3).
+- **A log-density lambda cannot answer −∞ today.** `call1_on` refuses
+  any non-finite value with E112
+  (`crates/bund2-stdlib/src/biomath/dynamics.rs`, `call1_on`) (X8).
+- **A lambda call costs about 0.75 µs at Tier 0.** `boot.sample` running
+  a two-coordinate log-density 10⁶ times took 0.74–0.80 s on the
+  release binary at 8689e63 (X13).
+
+- Blocks: RFC-0022's acceptance
+- Depends on: D260 (C4, C5, C6, C7, C8), D250 (B10, B12), D278, D279,
+  D282 (W10, as precedent), D286 (as precedent), D72
+- Status: **RESOLVED** by the repository owner, 2026-12-01, ruling all
+  fourteen as recommended: "rule them as recommended". *(Was: OPEN.
+  RFC-0022 is written against each recommended option and marks each
+  dependent passage **[X*n*]**.)*
+
+| | Question | Options | Recommended |
+|---|---|---|---|
+| **X1** | Names | **A** `fit.lme`; `mcmc.metropolis`, `mcmc.slice`, `mcmc.ess`, `mcmc.rhat`. **B** `mixed.lme` for the fit, `mcmc.` for the rest. **C** everything under `stat.` | **A** |
+| **X2** | The source of the mixed-model port | **A** `nlme` 3.1-171's `lme`. **B** `lme4`'s penalised least squares. **C** Bund2's own | **A** |
+| **X3** | `fit.lme`'s optimiser | **A** BFGS by `minimise.rs`, as `lmeControl(opt = "optim")`; fixtures under it, R's default a second check. **B** port `nlminb` | **A** |
+| **X4** | `fit.lme`'s operands | **A** `frame response fixed random opts`, `random` a MAP of `groups`, `terms` and `intercept`; `weights` and `offset` refused. **B** two design MAPs and a groups LIST | **A** |
+| **X5** | The random structure | **A** one or more nested levels, one `terms` for all, `pdLogChol` only. **B** also `pdDiag`, `pdIdent`, `pdCompSymm`. **C** one level only | **A** |
+| **X6** | Chains | **A** one chain per call; several by `rng.derive` and `rng.seed`. **B** a `chains` option | **A** |
+| **X7** | Samplers | **A** random-walk Metropolis with `scale` or `cov`, and the coordinate-wise slice sampler. **B** Metropolis only. **C** also adaptive Metropolis | **A** |
+| **X8** | A log-density of −∞ | **A** accepted as zero density, the proposal rejected. **B** E112, as every lambda today | **A** |
+| **X9** | The samplers' call cap | **A** `CALL_CAP`, 10⁷, shared with `fit.mle`. **B** a cap of its own | **A** |
+| **X10** | ESS | **A** `coda`'s `effectiveSize`. **B** Geyer's initial monotone sequence. **C** Vehtari et al.'s bulk ESS | **A** |
+| **X11** | R̂ | **A** `coda`'s `gelman.diag`, Brooks–Gelman corrected, with the multivariate PSRF. **B** Vehtari et al.'s rank-normalised split-R̂. **C** both | **A** |
+| **X12** | Which words take R fixtures (D260 C4 D) | **A** `nlme` 3.1-171 on R 4.6.2 for `fit.lme`; `coda`'s functions written into the script for `mcmc.ess` and `mcmc.rhat`; the samplers by definition. **B** install `coda`. **C** definitions only | **A** |
+| **X13** | C7's revisit | **A** C7's ruling stands, Tier 0 for the log-density. **B** wait for Tier 1 to compile lambdas called from native words | **A** |
+| **X14** | A cap on `fit.lme`'s work | **A** none beyond `maxit` and the design's n × k, as `fit.lm`. **B** an E111 cap on N·q² per likelihood | **A** |
+
+The reasoning for each is in the RFC, under the section the marker names.
+
+What the ruling fixes:
+
+- **RFC-0022 is written against these options already.** No text
+  changes with the ruling except its status lines.
+- **Its seven [author] choices** (D288) were not part of this ruling
+  and remain OPEN.
+
+## D288 — RFC-0022's [author] choices
+
+**Raised 2026-12-01** by `docs/rfc/RFC-0022-mixed-models-and-mcmc.md`
+(§Open questions), after D287 was ruled. Each is a place where the RFC
+chose without R or a paper deciding it.
+
+- Blocks: RFC-0022's acceptance
+- Depends on: D287, D286 (as precedent), D38
+- Status: **RESOLVED** by the repository owner, 2026-12-01, every
+  choice as written: "D288 as recommended". *(Was: OPEN.)*
+
+| | Choice | As written | Alternative |
+|---|---|---|---|
+| **1** | Method strings (§S1) | lower-case in, `"reml"`, `"ml"`; R's `"REML"` answered | R's case in and out |
+| **2** | Fused multiply-adds in the `nlme` port (§S3) | D286's rule applied to `nlme.so` and LINPACK, read from the disassembly at M1; unfused if it cannot be read | unfused, criterion 3's tolerance the only claim |
+| **3** | Metropolis acceptance (§S4) | log u < ℓ(x′) − ℓ(x), a uniform drawn on every step | u < exp(ℓ(x′) − ℓ(x)), drawn only when the difference is negative |
+| **4** | A lambda's own draws (§S4) | interleave with the sampler's on the same generator | refused, or a separate generator |
+| **5** | `mcmc.slice`'s limits (§S5) | `max.steps` 100, `max.shrink` 10⁴, E110 past it | no shrink cap |
+| **6** | `spectrum0.ar`'s constant test (§S8) | as `all.equal` computes it, 1.5·10⁻⁸ | exact zero only |
+| **7** | `mcmc.rhat` (§S9) | no `transform`; w = 0 is E101 where `coda` answers NaN | also `transform` |
+
+- Recommended: **every choice as written.**
+

@@ -48,6 +48,17 @@ bug (record in `docs/registers/defects.md`, then
 approved in the work item. An unplanned deviation is a decision: stop and take
 it to `docs/registers/decisions.md` before changing code.
 
+## R is not a dependency — absolute
+
+Bund2 never depends on an R binary, library or package: no build, test, CI
+step, xtask, benchmark or runtime path runs `R` or `Rscript`, and nothing links
+R. R is reasoning and an offline source of reference values (D72, D260 C4)
+only. Its answers are computed once on the owner's machine and committed as
+text fixtures beside the `.R` script that wrote them, with R's and each
+package's version recorded; tests read only the committed text. An algorithm
+taken from R is ported into Bund2's own Rust (D279 for its licence). Every RFC
+or work item that uses R fixtures says so in its acceptance criteria.
+
 ## Bund2 does not panic — absolute
 
 No `panic!`, no `unwrap()`, no `expect()`, no `unreachable!`, no `todo!`, no
