@@ -142,6 +142,38 @@ pub(super) fn call1_on(
     }
 }
 
+/// [`call1_on`]'s sibling for a log-density (RFC-0022 §S4, X8): the same
+/// bridge, and one finite number, an INTEGER converting, **or −∞**, a point
+/// of density 0. NaN, +∞ and anything else are E112. Every caller of
+/// `call1_on` still refuses −∞.
+pub(super) fn call1_density(
+    vm: &mut dyn Vm,
+    word: &str,
+    f: &[BundValue],
+    x: BundValue,
+) -> Result<f64, Error> {
+    let left = crate::kb::bridge::ask(vm, f, x)?;
+    let refuse = |left: String| {
+        Refusal::Model {
+            left,
+            expected: "one finite number or −∞".into(),
+        }
+        .error(word)
+    };
+    let Some(v) = left else {
+        return Err(refuse("nothing".into()));
+    };
+    let y = match v.unboxed() {
+        BundValue::Float(y, _) => Some(*y),
+        BundValue::Int(i, _) => Some(*i as f64),
+        _ => None,
+    };
+    match y {
+        Some(y) if y.is_finite() || y == f64::NEG_INFINITY => Ok(y),
+        _ => Err(refuse(v.summary(WIDTH))),
+    }
+}
+
 fn state(word: &str, what: &str, y: &[f64]) -> Result<(), Error> {
     if y.iter().all(|x| x.is_finite()) {
         Ok(())

@@ -126,7 +126,8 @@
 //!   `surv.cox`.
 //!
 //! RFC-0022 adds mixed models and MCMC. Its M1 adds §S2 and §S3's
-//! `fit.lme` to [`fit`].
+//! `fit.lme` to [`fit`]; its M2 adds [`mcmc`], with §S4's
+//! `mcmc.metropolis`.
 
 pub mod align;
 pub mod boot;
@@ -142,6 +143,7 @@ pub mod frame;
 pub mod hist;
 pub mod infer;
 pub mod linalg;
+pub mod mcmc;
 pub mod model;
 pub mod mva;
 pub mod mvtest;
@@ -196,6 +198,7 @@ pub fn register(r: &mut bund2_api::Registry) {
     density::register(r);
     ts::register(r);
     surv::register(r);
+    mcmc::register(r);
 }
 
 #[cfg(test)]
