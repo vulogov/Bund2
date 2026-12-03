@@ -268,6 +268,18 @@ fn terms_refusal(text: String) -> Error {
 /// Step 3: each item a STRING or a LIST of two or more STRINGs, naming a
 /// column, its members distinct, not repeated, its members earlier.
 fn read_terms(f: &Frame, v: &BundValue) -> Result<Vec<Vec<String>>, Error> {
+    read_terms_as(W, "terms", f, v)
+}
+
+/// Step 3 for `word`, its refusals E101 naming `op` (RFC-0022 §S2 reads
+/// `fit.lme`'s `fixed` and `random.terms` by it).
+pub(crate) fn read_terms_as(
+    word: &str,
+    op: &str,
+    f: &Frame,
+    v: &BundValue,
+) -> Result<Vec<Vec<String>>, Error> {
+    let terms_refusal = |text: String| domain(word, op, text);
     let items = match v.as_list() {
         Some(xs) if v.dt() == LIST => xs,
         _ => return Err(terms_refusal(v.summary(WIDTH))),

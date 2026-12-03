@@ -124,6 +124,9 @@
 //!   add `ts.arima` and `ts.arima.predict`;
 //! - [`surv`]: M4's `surv.km`, M5's `stat.test.logrank` and M6's
 //!   `surv.cox`.
+//!
+//! RFC-0022 adds mixed models and MCMC. Its M1 adds §S2 and §S3's
+//! `fit.lme` to [`fit`].
 
 pub mod align;
 pub mod boot;

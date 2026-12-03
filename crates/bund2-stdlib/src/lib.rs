@@ -880,7 +880,9 @@ mod honesty_tests {
         // way (§S8); its form's is too. `surv.cox`'s first operand is a
         // design, refused unless it passes `design::check` (§S9); its form's
         // is too.
-        const UNVARIED: [&str; 103] = [
+        // RFC-0022 §S10: `fit.lme`'s first operand is a frame, refused
+        // unless it passes the frame check (§S2), and its form's is too.
+        const UNVARIED: [&str; 105] = [
             "bio.align",
             "bio.align.",
             "bio.align.score",
@@ -893,6 +895,8 @@ mod honesty_tests {
             "dist.hypergeometric.",
             "dist.ncf",
             "dist.ncf.",
+            "fit.lme",
+            "fit.lme.",
             "frame.aggregate",
             "frame.aggregate.",
             "frame.factor.levels",
