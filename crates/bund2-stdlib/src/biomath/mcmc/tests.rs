@@ -1,4 +1,5 @@
-//! RFC-0022 criteria 4 and 9 for §S4 and §S6, `mcmc.metropolis`.
+//! RFC-0022 criteria 4, 5 and 9 for §S4 to §S6, `mcmc.metropolis` and
+//! `mcmc.slice`.
 
 use std::collections::BTreeMap;
 
@@ -7,7 +8,7 @@ use bund2_value::BundValue;
 use rand::distributions::Distribution as _;
 use rand::{Rng as _, RngCore as _};
 
-use super::{WORDS, mcmc_metropolis};
+use super::{WORDS, mcmc_metropolis, mcmc_slice};
 use crate::biomath::rng::{reseed, with_rng};
 use crate::biomath::testkit::{err, floats, run};
 
@@ -208,8 +209,17 @@ fn a_proposal_that_overflows_is_e114() {
 /// and asserts it refused with `code` before drawing: the generator's next
 /// u64 is the seed's first.
 fn refused_before_any_draw(prelude: &str, code: &str, text: &str) {
+    refused_before_any_draw_by(mcmc_metropolis, prelude, code, text);
+}
+
+fn refused_before_any_draw_by(
+    word: fn(&mut dyn bund2_api::Vm) -> Result<(), bund2_api::Error>,
+    prelude: &str,
+    code: &str,
+    text: &str,
+) {
     let mut i = run(&format!("17 rng.seed {prelude}")).unwrap_or_else(|e| panic!("{prelude}: {e}"));
-    let e = mcmc_metropolis(&mut i).expect_err(prelude).0;
+    let e = word(&mut i).expect_err(prelude).0;
     assert!(e.contains(code) && e.contains(text), "{prelude}: {e}");
     let next = with_rng(&mut i, |g| g.next_u64());
     let mut fresh = bund2_interp::Interp::new();
@@ -292,7 +302,7 @@ fn the_options_are_refused_as_the_rfc_says() {
 fn the_sampler_is_opaque_and_plain_only() {
     let mut i = bund2_interp::Interp::new();
     crate::register_all(&mut i.registry);
-    for (w, n) in WORDS.iter().zip([3]) {
+    for (w, n) in WORDS.iter().zip([3, 3]) {
         let e = i.registry.effect_of(w).unwrap_or_else(|| panic!("{w}"));
         assert!(e.opaque, "{w}");
         assert_eq!(e.consumes, n, "{w}");
@@ -320,4 +330,178 @@ fn every_word_reading_through_call1_on_still_refuses_minus_infinity() {
             "{src}: {e}"
         );
     }
+}
+
+// Criterion 5.
+
+/// A slice chain over `NORMAL`, replayed by hand from the same seeded
+/// `StdRng` in §S5's order: e, u, v, then a uniform per point tried. Answers
+/// the kept draws and the count of ℓ's evaluations, the start's included.
+fn replay_slice(seed: i64, x0: f64, w: f64, m: u64, steps: u64) -> (Vec<f64>, Vec<f64>, u64) {
+    let mut vm = bund2_interp::Interp::new();
+    reseed(&mut vm, seed);
+    let exp = statrs::distribution::Exp::new(1.0).unwrap();
+    let mut calls = 1u64;
+    let mut ell = |x: f64| {
+        calls += 1;
+        x * x * -0.5
+    };
+    let (mut x, mut lx) = (x0, x0 * x0 * -0.5);
+    let (mut xs, mut ls) = (Vec::new(), Vec::new());
+    for _ in 0..steps {
+        let e: f64 = with_rng(&mut vm, |g| exp.sample(g));
+        let y = lx - e;
+        let u: f64 = with_rng(&mut vm, |g| g.r#gen());
+        let mut l = x - w * u;
+        let mut r = l + w;
+        let v: f64 = with_rng(&mut vm, |g| g.r#gen());
+        let mut j = (m as f64 * v).floor() as u64;
+        let mut k = (m - 1) - j;
+        while j > 0 && ell(l) > y {
+            l -= w;
+            j -= 1;
+        }
+        while k > 0 && ell(r) > y {
+            r += w;
+            k -= 1;
+        }
+        loop {
+            let u: f64 = with_rng(&mut vm, |g| g.r#gen());
+            let x1 = l + u * (r - l);
+            let l1 = ell(x1);
+            if l1 > y {
+                (x, lx) = (x1, l1);
+                break;
+            }
+            if x1 < x {
+                l = x1;
+            } else {
+                r = x1;
+            }
+        }
+        xs.push(x);
+        ls.push(lx);
+    }
+    (xs, ls, calls)
+}
+
+#[test]
+fn slice_steps_are_the_hand_computed_ones() {
+    for (seed, x0, w, m, steps) in [
+        (7, 0.3, 1.5, 4, 1),
+        (8, -1.2, 0.25, 100, 6),
+        (9, 2.0, 3.0, 1, 5),
+    ] {
+        let got = answer(&format!(
+            "{seed} rng.seed {NORMAL} [ {x0:?} ] dict \"steps\" {steps} set \"width\" {w:?} set \
+             \"max.steps\" {m} set mcmc.slice"
+        ));
+        let (xs, ls, calls) = replay_slice(seed, x0, w, m, steps);
+        let d: Vec<f64> = draws(&got).into_iter().flatten().collect();
+        assert_eq!(bits(&d), bits(&xs), "seed {seed}");
+        assert_eq!(bits(&key(&got, "logdensity")), bits(&ls), "seed {seed}");
+        assert_eq!(key(&got, "evaluations"), vec![calls as f64], "seed {seed}");
+    }
+}
+
+#[test]
+fn a_slice_chain_repeats_after_the_same_seed() {
+    let src = "5 rng.seed { dup car dup * swap cdr car dup * + -0.5 * } [ 0.1 0.2 ] \
+               dict \"steps\" 200 set \"burnin\" 10 set \"thin\" 2 set \"width\" [ 1.0 2.0 ] set mcmc.slice";
+    let a = answer(src);
+    let b = answer(src);
+    for k in ["logdensity", "evaluations"] {
+        assert_eq!(bits(&key(&a, k)), bits(&key(&b, k)), "{k}");
+    }
+    let (da, db) = (draws(&a), draws(&b));
+    assert_eq!(da.len(), 200);
+    assert!(da.iter().all(|r| r.len() == 2));
+    let flat = |d: Vec<Vec<f64>>| d.into_iter().flatten().collect::<Vec<_>>();
+    assert_eq!(bits(&flat(da)), bits(&flat(db)));
+    // At least one call a coordinate a step, and the start's.
+    assert!(key(&a, "evaluations")[0] >= (2 * (10 + 400) + 1) as f64);
+    let c = answer(&src.replacen("5 rng.seed", "6 rng.seed", 1));
+    assert_ne!(bits(&key(&a, "logdensity")), bits(&key(&c, "logdensity")));
+}
+
+#[test]
+fn the_slice_keeps_to_the_support() {
+    let m = answer(
+        "13 rng.seed { car dup dup * -0.5 * swap 0.0 > { drop float.-Inf } if } [ 1.0 ] \
+         dict \"steps\" 500 set mcmc.slice",
+    );
+    let xs: Vec<f64> = draws(&m).into_iter().flatten().collect();
+    assert_eq!(xs.len(), 500);
+    assert!(xs.iter().all(|x| *x >= 0.0), "a draw outside the support");
+}
+
+#[test]
+fn max_shrink_one_on_a_narrow_target_is_e110() {
+    // sd 10⁻³ under a width of 1: the first point tried almost never lies
+    // in the slice.
+    let e =
+        err("4 rng.seed { car dup * -500000.0 * } [ 0.0 ] dict \"max.shrink\" 1 set mcmc.slice");
+    assert!(
+        e.contains("E110")
+            && e.contains("the slice's shrinkage did not converge within 1 iterations"),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_slice_point_that_overflows_is_e114() {
+    let e = err(&format!(
+        "2 rng.seed {{ drop 0.0 }} [ {:.1} ] dict \"width\" {:.1} set mcmc.slice",
+        1.7e308, 1e308
+    ));
+    assert!(e.contains("E114") && e.contains("a slice point"), "{e}");
+}
+
+#[test]
+fn the_slice_caps_refuse_before_any_draw() {
+    refused_before_any_draw_by(
+        mcmc_slice,
+        &format!("{NORMAL} [ 0.0 ] dict \"steps\" 10000000 set"),
+        "E111",
+        "10000000 steps of 1 coordinates, each at least one call to the lambda, exceeds its cap of 10000000",
+    );
+    refused_before_any_draw_by(
+        mcmc_slice,
+        &format!(
+            "{NORMAL} [ 0.0 ] dict \"steps\" 9223372036854775807 set \"burnin\" 9223372036854775807 set"
+        ),
+        "E111",
+        "exceeds its cap of 10000000",
+    );
+    let start = format!("[ {} ]", vec!["0.0"; 101].join(" "));
+    refused_before_any_draw_by(
+        mcmc_slice,
+        &format!("{{ drop 0.0 }} {start} dict"),
+        "E111",
+        "101 parameters exceeds its cap of 100",
+    );
+}
+
+#[test]
+fn the_slice_refuses_its_options_and_start_as_the_rfc_says() {
+    let e = |opts: &str| err(&format!("{NORMAL} [ 0.0 0.0 ] dict {opts} mcmc.slice"));
+    for (opts, key) in [
+        ("\"width\" 0.0 set", "width"),
+        ("\"width\" [ 1.0 ] set", "width"),
+        ("\"max.steps\" 0 set", "max.steps"),
+        ("\"max.shrink\" 0 set", "max.shrink"),
+        ("\"steps\" 0 set", "steps"),
+        ("\"scale\" 1.0 set", "opts"),
+        ("\"cov\" [ [ 1.0 0.0 ] [ 0.0 1.0 ] ] matrix set", "opts"),
+    ] {
+        let m = e(opts);
+        assert!(m.contains("E101") && m.contains(key), "{opts}: {m}");
+    }
+    let s = |f: &str| err(&format!("1 rng.seed {f} [ 1.0 ] dict mcmc.slice"));
+    assert!(s("{ drop float.NaN }").contains("E112"));
+    assert!(s("{ drop float.+Inf }").contains("E112"));
+    let m = s("{ drop float.-Inf }");
+    assert!(m.contains("E101") && m.contains("start"), "{m}");
+    let m = s("{ car dup 0.0 * swap 0.0 > { drop float.NaN } if }");
+    assert!(m.contains("E112"), "{m}");
 }

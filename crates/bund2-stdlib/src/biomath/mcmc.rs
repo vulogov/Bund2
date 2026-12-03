@@ -1,5 +1,6 @@
-//! RFC-0022 §S4 and §S6: the random-walk Metropolis sampler,
-//! `mcmc.metropolis` (`logdensity start opts -- chain`).
+//! RFC-0022 §S4 to §S6: the random-walk Metropolis sampler,
+//! `mcmc.metropolis`, and the slice sampler, `mcmc.slice`, each
+//! `logdensity start opts -- chain`.
 //!
 //! **The log-density** is a LAMBDA `x -- y`, x a LIST of k FLOATs, run by
 //! the bridge as `fit.mle`'s lambda is, and read by
@@ -33,6 +34,25 @@
 //! **The answer** is a MAP: `draws`, a MATRIX of `steps` rows and k
 //! columns; `logdensity`, the kept ℓ values; `accepted`, the count of
 //! accepted proposals over all the steps; `rate`, that count over them.
+//!
+//! **`mcmc.slice` (§S5)** updates each coordinate in order by Neal's
+//! stepping-out and shrinkage (Neal 2003, Figures 3 and 5), ℓ evaluated
+//! with the other coordinates fixed. For each: an Exp(1) draw e by
+//! `statrs`'s `Exp`, and the level y = ℓ(x₀) − e, ℓ(x₀) carried from the
+//! last accepted point; u, and L = x₀ − w·u, R = L + w; v, and
+//! J = ⌊m·v⌋, K = (m − 1) − J, L stepped left by w while J > 0 and
+//! ℓ(L) > y, all the left steps first, then R right while K > 0 and
+//! ℓ(R) > y; then a uniform u′ per point tried, x₁ = L + u′·(R − L),
+//! accepted when ℓ(x₁) > y, else L or R shrunk to x₁ on x₁'s side of x₀.
+//! A slice point that is not finite is E114 (D289 6), and `max.shrink`
+//! points tried without acceptance are E110. Options: the chain's
+//! length as above, `width` (w, a positive number or a LIST of k, default
+//! 1), `max.steps` (m, default 100) and `max.shrink` (default 10⁴). Its
+//! certain calls, k·(`burnin + steps·thin`) + 1, above `CALL_CAP` are
+//! E111 before any draw; past them the count depends on the draws, and the
+//! call past the cap is E111 mid-chain. It answers `draws` and
+//! `logdensity` as above, and `evaluations`, every call of the lambda,
+//! the start's included.
 //!
 //! Opaque, plain only (B10).
 
@@ -357,6 +377,154 @@ fn mcmc_metropolis(vm: &mut dyn Vm) -> Result<(), Error> {
     Ok(())
 }
 
+/// `mcmc.slice`'s options: `width`, `max.steps` and `max.shrink` beside
+/// the chain's length (§S5).
+struct SliceOpts {
+    len: Length,
+    width: Vec<f64>,
+    max_steps: u64,
+    max_shrink: u64,
+}
+
+fn slice_opts(word: &str, v: &BundValue, k: usize) -> Result<SliceOpts, Error> {
+    let mut o = SliceOpts {
+        len: Length::new(),
+        width: vec![1.0; k],
+        max_steps: 100,
+        max_shrink: 10_000,
+    };
+    for (key, x) in opts_map(word, v)? {
+        if o.len.read(word, key, x)? {
+            continue;
+        }
+        match key.as_str() {
+            "width" => o.width = per_coordinate(word, key, x, k)?,
+            "max.steps" => o.max_steps = count(word, key, x)?,
+            "max.shrink" => o.max_shrink = count(word, key, x)?,
+            _ => return Err(unknown(word, key)),
+        }
+    }
+    Ok(o)
+}
+
+/// A slice point, finite or E114 (D289 6).
+fn slice_point(word: &str, p: f64, i: usize) -> Result<f64, Error> {
+    if p.is_finite() {
+        Ok(p)
+    } else {
+        Err(Refusal::Overflow {
+            expression: format!("a slice point, at coordinate {}", i + 1),
+        }
+        .error(word))
+    }
+}
+
+/// ℓ at `x` with coordinate `i` set to `p`.
+fn at_coordinate(
+    vm: &mut dyn Vm,
+    ell: &mut Density,
+    x: &[f64],
+    i: usize,
+    p: f64,
+) -> Result<f64, Error> {
+    let mut y = x.to_vec();
+    y[i] = p;
+    ell.at(vm, &y)
+}
+
+/// One coordinate's update by Neal's stepping-out and shrinkage (Neal
+/// 2003, Figures 3 and 5), from `x` whose log-density is `lx`; answers
+/// the new coordinate and its log-density.
+fn slice_coordinate(
+    vm: &mut dyn Vm,
+    ell: &mut Density,
+    x: &[f64],
+    lx: f64,
+    i: usize,
+    o: &SliceOpts,
+) -> Result<(f64, f64), Error> {
+    let word = ell.word;
+    let (x0, w, m) = (x[i], o.width[i], o.max_steps);
+    // 1. The level, from the carried ℓ(x₀).
+    let exp =
+        sd::Exp::new(1.0).map_err(|e| Error::internal(format!("Exp(1) refused its rate: {e}")))?;
+    let e: f64 = with_rng(vm, |g| exp.sample(g));
+    let y = lx - e;
+    // 2. The interval about x₀.
+    let u: f64 = with_rng(vm, |g| g.r#gen());
+    let mut l = slice_point(word, x0 - w * u, i)?;
+    let mut r = slice_point(word, l + w, i)?;
+    // 3. Stepping out, the left steps first.
+    let v: f64 = with_rng(vm, |g| g.r#gen());
+    let mut j = (m as f64 * v).floor() as u64;
+    let mut kk = (m - 1) - j.min(m - 1);
+    while j > 0 && at_coordinate(vm, ell, x, i, l)? > y {
+        l = slice_point(word, l - w, i)?;
+        j -= 1;
+    }
+    while kk > 0 && at_coordinate(vm, ell, x, i, r)? > y {
+        r = slice_point(word, r + w, i)?;
+        kk -= 1;
+    }
+    // 4. Shrinkage.
+    for _ in 0..o.max_shrink {
+        let u: f64 = with_rng(vm, |g| g.r#gen());
+        let x1 = slice_point(word, l + u * (r - l), i)?;
+        let l1 = at_coordinate(vm, ell, x, i, x1)?;
+        if l1 > y {
+            return Ok((x1, l1));
+        }
+        if x1 < x0 {
+            l = x1;
+        } else {
+            r = x1;
+        }
+    }
+    Err(Refusal::NoConvergence {
+        method: "the slice's shrinkage".into(),
+        cap: o.max_shrink,
+    }
+    .error(word))
+}
+
+/// `mcmc.slice` (`logdensity start opts -- chain`).
+fn mcmc_slice(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "mcmc.slice";
+    let v = operands(vm, W, 3)?;
+    let f = lambda(W, "logdensity", &v[0])?.to_vec();
+    let mut x = start(W, "start", &v[1])?;
+    let k = x.len();
+    let o = slice_opts(W, &v[2], k)?;
+    let total = o.len.total();
+    let kk = k as u64;
+    capped(
+        W,
+        total.saturating_mul(kk).saturating_add(1),
+        CALL_CAP,
+        || format!("{total} steps of {k} coordinates, each at least one call to the lambda,"),
+    )?;
+    capped(W, o.len.steps.saturating_mul(kk), DRAW_CAP, || {
+        format!("{} kept draws of {k} coordinates", o.len.steps)
+    })?;
+    let mut ell = Density::new(W, f);
+    let mut lx = ell.at_start(vm, &x)?;
+    let mut draws = Vec::with_capacity(o.len.steps as usize);
+    let mut kept = Vec::with_capacity(o.len.steps as usize);
+    for s in 1..=total {
+        for i in 0..k {
+            let (xi, li) = slice_coordinate(vm, &mut ell, &x, lx, i, &o)?;
+            x[i] = xi;
+            lx = li;
+        }
+        if o.len.kept(s) {
+            draws.push(x.clone());
+            kept.push(lx);
+        }
+    }
+    vm.push(answer(draws, kept, vec![("evaluations", int(ell.calls))]));
+    Ok(())
+}
+
 /// Register the `mcmc.` words: the samplers opaque and plain only (§S1).
 pub fn register(r: &mut Registry) {
     r.register_native(
@@ -365,10 +533,16 @@ pub fn register(r: &mut Registry) {
         StackEffect::opaque(3),
         WordKind::Sync,
     );
+    r.register_native(
+        "mcmc.slice",
+        mcmc_slice,
+        StackEffect::opaque(3),
+        WordKind::Sync,
+    );
 }
 
 /// The `mcmc.` words.
-pub const WORDS: [&str; 1] = ["mcmc.metropolis"];
+pub const WORDS: [&str; 2] = ["mcmc.metropolis", "mcmc.slice"];
 
 #[cfg(test)]
 mod tests;
