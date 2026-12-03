@@ -19002,6 +19002,36 @@ What the ruling fixes:
 - **Its seven [author] choices** (D288) were not part of this ruling
   and remain OPEN.
 
+**X3 amended to C, 2026-12-02**, by the repository owner: "X3:C". *(Was:
+A, ruled 2026-12-01.)* RFC-0022's first review
+(`docs/rfc/reviews/RFC-0022-review-2026-12-01.md`, B1) found the finding
+above does not hold for the sixth fit criterion 3 adds: on `Orthodont`,
+`distance ~ age`, `~ age | Subject`, ML, BFGS at R's `msTol` 10⁻⁷ stops
+3.77·10⁻³ from `nlminb` in the intercept's sd and 2.48·10⁻⁴ in σ. Rerun on
+R 4.6.2 with `msTol` 10⁻¹² (`msMaxIter` 50, every fit converging), the
+seven fits RFC-0022 now names agree with `nlminb` to 1.29·10⁻⁵ in sd,
+9.1·10⁻⁷ in σ, 2·10⁻¹² in the log-likelihood and 2.3·10⁻¹⁵ in the fixed
+effects; on the ML slope fit BFGS ends 6·10⁻¹² above `nlminb`'s
+log-likelihood.
+
+- **C**: BFGS by `minimise.rs`, as `lmeControl(opt = "optim")`, with
+  `reltol` defaulting to 10⁻¹² where R's `msTol` is 10⁻⁷, a stated
+  departure; fixtures under `lmeControl(opt = "optim", msTol = 1e-12)`,
+  R's default a second check at the measured agreement.
+- The RFC's §What R does, §S2, §S3, §Alternatives and criterion 3 change
+  with it; the other thirteen rulings stand.
+- The closing bullet above is stale: D288 was ruled the same day.
+
+**X14 amended, 2026-12-02**, by the repository owner, ruling D290's
+item 3 as recommended ("A"). *(Was: A, no cap beyond `maxit` and the
+design's n × k.)* RFC-0022's second review
+(`docs/rfc/reviews/RFC-0022-review-2026-12-02.md`, SF7) found that
+`fit.lme` hands `minimise.rs`'s `bfgs` Σ qᵢ(qᵢ + 1)/2 log-Cholesky
+parameters, never checked, and `vmmin` keeps a k × k matrix: 500 random
+columns ask for 1.6·10¹⁰ cells. Now: more than `K_CAP`, 100, variance
+parameters is E111 before the decomposition, as every other caller of
+`bfgs` is capped.
+
 ## D288 — RFC-0022's [author] choices
 
 **Raised 2026-12-01** by `docs/rfc/RFC-0022-mixed-models-and-mcmc.md`
@@ -19025,3 +19055,87 @@ chose without R or a paper deciding it.
 
 - Recommended: **every choice as written.**
 
+**Note, 2026-12-02.** Choice 6's "1.5·10⁻⁸" is a rounding of what its own
+words decide. As `all.equal` computes it, the test is sd ≤ √ε,
+1.4901161193847656·10⁻⁸, inclusive (`all.equal.R:159-176`; RFC-0022's
+first review, SF7). The RFC now says so; the ruling is unchanged.
+
+## D289 — RFC-0022's [author] choices after its first review
+
+**Raised 2026-12-02** by RFC-0022's amendment after its first review
+(`docs/rfc/reviews/RFC-0022-review-2026-12-01.md`). Each is a place the
+review found the RFC silent, where neither R nor a paper decides the
+answer. The RFC is written against the "As written" column and marks
+each passage **[D289 *n*]**.
+
+- Blocks: RFC-0022's acceptance
+- Depends on: D287 (X3 as amended, X4, X5, X8, X11, X12), D288, D279,
+  D282 (W10, as precedent), D39
+- Status: **RESOLVED** by the repository owner, 2026-12-02, every
+  choice as written: "D289: as recomended". *(Was: OPEN.)*
+
+| | Choice | As written | Alternative |
+|---|---|---|---|
+| **1** | `fit.lme`'s `se`, `t` and `p` under ML (§S3) | `summary.lme`'s, the se scaled by √(N/(N − p)) (`adjustSigma`, `nlme/R/lme.R:2517-2519`); `vcov` is `varFix`, unscaled, as `vcov.lme` | √diag(varFix) throughout |
+| **2** | R's "Singular precision matrix" warning at a trial point (§S3) | not a W10 failure: the trial point answers −`f64::MAX`, BFGS's line search rejects it as R's does, and nothing is reported | a Warning line on stderr |
+| **3** | `mcmc.rhat` with fewer than two draws a chain after burn-in, or W not positive definite (§S9) | E101 naming `chains`, as D288 choice 7 refuses w = 0 | E106 for the Cholesky |
+| **4** | `ar`'s order on an exact AIC tie (§S8) | the smallest minimising order | refused |
+| **5** | The `.R` fixture script that carries `coda`'s text (§S8, §S9) | opens with `# SPDX-License-Identifier: GPL-2.0-or-later`, naming `coda` 0.19-4.1 | `coda`'s text in a file of its own |
+| **6** | A proposal or slice point that is not finite (§S4, §S5) | E114 naming "a proposal", as `dist.rs` refuses a non-finite draw | rejected, as −∞ |
+| **7** | The samplers' dimension k (§S6) | at most `minimise.rs`'s `K_CAP`, 100, E111 past it, before any draw | uncapped |
+| **8** | A start whose log-density is NaN or +∞ (§S4) | E112, as any lambda answer; −∞ at the start is E101 naming `start` | E101 naming `start` for all three |
+| **9** | A random part with no columns, `intercept` false and `terms` `[ ]` (§S2) | E101 naming `random` | a fit with q = 0, which is `fit.lm` |
+| **10** | A grouping column of FLOATs (§S2) | E101 naming `random.groups`, as RFC-0020's `groups` reads labels | integral FLOATs taken as INTEGERs, as R takes a numeric grouping |
+| **11** | `mcmc.ess`'s operand (§S7) | a LIST or MATRIX, or a LIST of them; a METRICS or anything else is E101 naming `chains`; plain and `.`, as `linalg.det` on one non-series operand | a METRICS read as one chain |
+
+- Recommended: **every choice as written.**
+
+**Choice 4 amended, 2026-12-02**, by the repository owner, ruling
+D290's item 2 as recommended ("A"). *(Was: the smallest minimising
+order.)* RFC-0022's second review (SF6) found R does decide an exact
+tie: `order` is then a vector (`ar.R:146`) and the next line, `if
+(order)` (`:147`), stops on R ≥ 4.2 ("the condition has length > 1").
+So the choice's premise, that R leaves it open, was wrong. Now: an
+exact AIC tie is E101 naming `chains`, where R stops.
+
+## D290 — RFC-0022 after its second review: three rulings
+
+**Raised 2026-12-02** by RFC-0022's second review
+(`docs/rfc/reviews/RFC-0022-review-2026-12-02.md`, SF4, SF6, SF7). Two
+reopen earlier rulings; one is a place nothing decides.
+
+- Blocks: RFC-0022's acceptance
+- Depends on: D287 (X14), D289 (choices 3 and 4), D288 (choice 7), D250
+  (B12), D39
+- Status: **RESOLVED** by the repository owner, 2026-12-02, all three as
+  recommended: "A". *(Was: OPEN.)*
+
+| | Question | Options | Ruled |
+|---|---|---|---|
+| **1** | `mcmc.rhat` on chains of equal means and equal variances, where `coda`'s arithmetic answers NaN (var.V = 0, so df.V and df.adj are NaN, `gelman.R:73-75`, `:87`); and W's positive-definiteness test | **A** E101 naming `chains`, as D289 3 refuses its neighbours, and so for any non-finite intermediate from finite chains (B12); W is positive definite when every Cholesky pivot is above 0, as R's `chol` (LAPACK `dpotrf`) requires. **B** answer the limit, df.adj = 1 | **A** |
+| **2** | D289 4, `ar`'s order on an exact AIC tie, now known to be R's stop (`ar.R:147`) | **A** amend to E101 naming `chains`, as R stops. **B** keep the smallest order as a stated departure | **A** (noted under D289) |
+| **3** | X14, `fit.lme`'s parameter count, uncapped | **A** amend X14: more than `K_CAP`, 100, variance parameters is E111 before the decomposition. **B** keep X14 as ruled | **A** (noted under D287) |
+
+
+## D291 — RFC-0022: `mcmc.ess` on a non-finite intermediate
+
+**Raised 2026-12-02** by RFC-0022's third review
+(`docs/rfc/reviews/RFC-0022-review-2026-12-02-2.md`, SF2). Neither R nor
+`coda` decides it: R's arithmetic answers 0 or NaN.
+
+- Blocks: RFC-0022's acceptance
+- Depends on: D290 (item 1, as precedent), D287 (X10), D250 (B12), D39
+- Status: **RESOLVED** by the repository owner, 2026-12-02, as
+  recommended: "D291: E101". *(Was: OPEN.)*
+
+For n from 3 to 11, `ar`'s `order.max` is n − 1 (`ar.R:62-63`). When AIC
+selects that order, `var.pred * n.obs/(n.obs - (order + 1L))`
+(`ar.R:150`) divides by 0. S(0) = var.pred/(1 − Σ ar)² (`coda`
+`heidel.R:86`) is then infinite or NaN, and it is also infinite when
+Σ ar = 1. A selected var.pred at or below 0 from rounding makes the AIC
+NaN (`ar.R:141`). `effectiveSize` answers n·var/S(0) (`heidel.R:106`),
+which is 0 or NaN.
+
+| | Options | Ruled |
+|---|---|---|
+| **1** | **A** E101 naming `chains` for any intermediate that is not finite on finite chains, as D290 1 refuses for `mcmc.rhat`. **B** answer 0 where R's arithmetic answers 0 (an infinite S(0)), and E101 where it answers NaN | **A** |

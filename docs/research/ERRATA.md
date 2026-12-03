@@ -348,3 +348,23 @@ Format: `<document> §<section> -> superseded by <RFC> §<section> (<reason>)`
     `ts.arima.predict`), and the bands are answered as data;
   - §4 says Phase G needs Phase C only (`:222`); RFC-0021 also needs
     RFC-0019's minimisers and RFC-0020's `groups`.
+
+- `07-statistical-research.md:128,179-182,223` -> refined and narrowed
+  by RFC-0022, recorded here on 2026-12-02 at its acceptance (D287,
+  D288, D289, D290, D291). Phase H (`:223`) is built as drawn: linear
+  mixed-effects fits with random intercepts and slopes by REML or ML
+  (`fit.lme`), a random-walk Metropolis and a slice sampler over a
+  log-density lambda, effective sample size and R̂. Four places depart
+  from §3.3's mixed-models row and §3.6:
+  - §3.3 names penalised least squares with a sparse Cholesky (`:128`);
+    RFC-0022 ports `nlme`'s per-group QR decomposition and its
+    profiled likelihood instead (X2), minimised by BFGS at `reltol`
+    10⁻¹² (X3 as amended to C);
+  - crossed random effects, which that method handles, are not taken;
+    `fit.lme`'s grouping levels are nested;
+  - §3.3 offers mixed models "a phase of its own, or an RFC of its own"
+    (`:128`); Phase H's two halves, mixed models and MCMC, are one RFC,
+    as D260 C8 rules one RFC per phase;
+  - §3.6 (`:179-182`) leaves C7, the cost of a density call at Tier 0,
+    open; D260 ruled it B with A, and RFC-0022 §S10 revisits its option
+    C and does not take it.
