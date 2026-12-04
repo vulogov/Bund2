@@ -1,0 +1,32 @@
+-- 0. reading
+Orthodont:        108 measurements, [ distance ::  age ::  Subject ::  Sex :: ]
+
+-- 1. Orthodont, random intercepts and slopes by child
+method:           REML
+names:            [ (intercept) ::  age :: ]
+coef:             [ 16.761111 ::  0.660185 :: ]
+se:               [ 0.775247 ::  0.071253 :: ]
+sigma:            1.31004
+random sd:        [ 2.327045 ::  0.226428 :: ]
+random corr:      -0.609337
+loglik, aic, bic: -221.318343 454.636686 470.61732
+groups:           [ 27 :: ]
+
+-- 2. the model: distance at 14, normal, flat priors
+n, ybar, S:       27 26.092593 199.018519
+
+-- 3. random-walk Metropolis, four chains
+rate:             [ 0.4636 ::  0.4688 ::  0.4644 ::  0.4752 :: ]
+ess:              [ 704.9276 ::  954.2553 :: ]
+psrf:             [ 1.0059 ::  1.0047 :: ]
+upper:            [ 1.0141 ::  1.0087 :: ]
+mpsrf:            1.0055
+mean mu, sigma:   26.086 2.8533
+
+-- 4. the slice sampler, four chains
+evaluations:      [ 25870 ::  26128 ::  25577 ::  25792 :: ]
+ess:              [ 7450.2922 ::  7798.0824 :: ]
+psrf:             [ 1.0002 ::  1.0007 :: ]
+upper:            [ 1.001 ::  1.0023 :: ]
+mpsrf:            1.0007
+mean mu, sigma:   26.0787 2.8486

@@ -1,0 +1,268 @@
+//
+// RFC-0022's mixed models and MCMC, over R's Orthodont data: the distance
+// from the pituitary to the pterygomaxillary fissure, in millimetres, of 27
+// children (16 boys, 11 girls) measured at ages 8, 10, 12 and 14. First
+// the growth curves as a linear mixed-effects model, a line per child
+// about the population's line, by `fit.lme`. Then a small Bayesian model,
+// the mean and spread of the 27 distances at age 14, sampled by both
+// samplers, four seeded chains each, and checked by the effective sample
+// size and Gelman and Rubin's R-hat. Run it:
+//
+//   bund2 demo.bund
+//
+// The chains are seeded, so a run prints the same lines each time, and
+// `expected.txt` beside this file is what it must print.
+//
+// Operands go deepest first, so `frame "distance" [ "age" ] random opts
+// fit.lme` fits `distance` on `age`.
+//
+
+// A FLOAT, or each FLOAT of a LIST, to six decimals for the fit and to
+// four for the chains, so that the printed lines do not depend on the
+// last bits of a long computation; adding 0.0 prints a rounded -0.0 as
+// 0.0. `type.of` leaves its operand and pushes its type, 3 for a FLOAT,
+// so an INTEGER or a NONE passes unchanged.
+:round { type.of 3 == { 1000000.0 * math.round 1000000.0 swap / 0.0 + } if } register
+:roundall { list swap { round swap + } loop } register
+:round4 { type.of 3 == { 10000.0 * math.round 10000.0 swap / 0.0 + } if } register
+:round4all { list swap { round4 swap + } loop } register
+
+//
+// 0. Reading. Orthodont is CSV text, as the nlme package holds it, a row
+//    per measurement. `frame.csv.parse` reads a number without a decimal
+//    point as an INTEGER and a label as a STRING, which is what a
+//    grouping column must be. A program reading a file passes
+//    `"/absolute/path.csv" file` in the text's place.
+//
+"-- 0. reading" println
+:orth
+"distance,age,Subject,Sex
+26.0,8,M01,Male
+25.0,10,M01,Male
+29.0,12,M01,Male
+31.0,14,M01,Male
+21.5,8,M02,Male
+22.5,10,M02,Male
+23.0,12,M02,Male
+26.5,14,M02,Male
+23.0,8,M03,Male
+22.5,10,M03,Male
+24.0,12,M03,Male
+27.5,14,M03,Male
+25.5,8,M04,Male
+27.5,10,M04,Male
+26.5,12,M04,Male
+27.0,14,M04,Male
+20.0,8,M05,Male
+23.5,10,M05,Male
+22.5,12,M05,Male
+26.0,14,M05,Male
+24.5,8,M06,Male
+25.5,10,M06,Male
+27.0,12,M06,Male
+28.5,14,M06,Male
+22.0,8,M07,Male
+22.0,10,M07,Male
+24.5,12,M07,Male
+26.5,14,M07,Male
+24.0,8,M08,Male
+21.5,10,M08,Male
+24.5,12,M08,Male
+25.5,14,M08,Male
+23.0,8,M09,Male
+20.5,10,M09,Male
+31.0,12,M09,Male
+26.0,14,M09,Male
+27.5,8,M10,Male
+28.0,10,M10,Male
+31.0,12,M10,Male
+31.5,14,M10,Male
+23.0,8,M11,Male
+23.0,10,M11,Male
+23.5,12,M11,Male
+25.0,14,M11,Male
+21.5,8,M12,Male
+23.5,10,M12,Male
+24.0,12,M12,Male
+28.0,14,M12,Male
+17.0,8,M13,Male
+24.5,10,M13,Male
+26.0,12,M13,Male
+29.5,14,M13,Male
+22.5,8,M14,Male
+25.5,10,M14,Male
+25.5,12,M14,Male
+26.0,14,M14,Male
+23.0,8,M15,Male
+24.5,10,M15,Male
+26.0,12,M15,Male
+30.0,14,M15,Male
+22.0,8,M16,Male
+21.5,10,M16,Male
+23.5,12,M16,Male
+25.0,14,M16,Male
+21.0,8,F01,Female
+20.0,10,F01,Female
+21.5,12,F01,Female
+23.0,14,F01,Female
+21.0,8,F02,Female
+21.5,10,F02,Female
+24.0,12,F02,Female
+25.5,14,F02,Female
+20.5,8,F03,Female
+24.0,10,F03,Female
+24.5,12,F03,Female
+26.0,14,F03,Female
+23.5,8,F04,Female
+24.5,10,F04,Female
+25.0,12,F04,Female
+26.5,14,F04,Female
+21.5,8,F05,Female
+23.0,10,F05,Female
+22.5,12,F05,Female
+23.5,14,F05,Female
+20.0,8,F06,Female
+21.0,10,F06,Female
+21.0,12,F06,Female
+22.5,14,F06,Female
+21.5,8,F07,Female
+22.5,10,F07,Female
+23.0,12,F07,Female
+25.0,14,F07,Female
+23.0,8,F08,Female
+23.0,10,F08,Female
+23.5,12,F08,Female
+24.0,14,F08,Female
+20.0,8,F09,Female
+21.0,10,F09,Female
+22.0,12,F09,Female
+21.5,14,F09,Female
+16.5,8,F10,Female
+19.0,10,F10,Female
+19.0,12,F10,Female
+19.5,14,F10,Female
+24.5,8,F11,Female
+25.0,10,F11,Female
+28.0,12,F11,Female
+28.0,14,F11,Female" dict frame.csv.parse var
+"Orthodont:        " print :orth var? frame.nrow print " measurements, " print :orth var? frame.names println
+"" println
+//
+// 1. Growth curves. `fit.lme` is the nlme package's `lme`, fitted by
+//    REML: distance on age for the population, and each child's own
+//    intercept and slope about it, a random part `~ age | Subject`. The
+//    population grows 0.66 mm a year from 16.76 mm at age 0; children
+//    differ by an sd of 2.33 mm in intercept and 0.23 mm a year in
+//    slope, and the two are negatively correlated, -0.61: a child who
+//    starts high grows a little more slowly.
+//
+"-- 1. Orthodont, random intercepts and slopes by child" println
+:random dict "groups" "Subject" set "terms" [ "age" ] set var
+:fit :orth var? "distance" [ "age" ] :random var? dict fit.lme var
+:re :fit var? "random" get car var
+"method:           " print :fit var? "method" get println
+"names:            " print :fit var? "names" get println
+"coef:             " print :fit var? "coef" get roundall println
+"se:               " print :fit var? "se" get roundall println
+"sigma:            " print :fit var? "sigma" get round println
+"random sd:        " print :re var? "sd" get roundall println
+"random corr:      " print :re var? "corr" get linalg.t car cdr car round println
+"loglik, aic, bic: " print :fit var? "loglik" get round print " " print :fit var? "aic" get round print " " print :fit var? "bic" get round println
+"groups:           " print :fit var? "ngroups" get println
+"" println
+//
+// 2. A Bayesian model. The 27 distances at age 14, y, as normal with an
+//    unknown mean mu and sd sigma, with flat priors on mu and on
+//    tau = log sigma. Its log posterior, up to a constant, is
+//
+//      -n tau - (S + n (ybar - mu)^2) / (2 exp(2 tau))
+//
+//    with n, ybar and S = sum (y - ybar)^2 taken from the data once. The
+//    sampler hands the lambda x = [ mu tau ] and reads back that number.
+//    The posterior is known exactly, so the chains can be checked: mu's
+//    posterior mean is ybar.
+//
+"-- 2. the model: distance at 14, normal, flat priors" println
+:y14 :orth var? { "age" get 14 == } frame.filter "distance" frame.column var
+:n :y14 var? len swap drop var
+:ybar :y14 var? stat.mean var
+:ss :y14 var? stat.var :n var? -1 + * var
+"n, ybar, S:       " print :n var? print " " print :ybar var? round print " " print :ss var? round println
+:logpost { :th swap var
+  :d :th var? car :ybar var? - var
+  :q :d var? dup * :n var? * :ss var? + var
+  :th var? cdr car -2.0 * math.exp :q var? * -0.5 *
+  :th var? cdr car :n var? * -1.0 * +
+} var
+"" println
+//
+// The chains. Four per sampler, each seeded from `rng.derive` after one
+//    `rng.seed`, as RFC-0022 asks of independent chains, and started far
+//    apart, so that R-hat has something to find. Each runs 500 steps of
+//    burn-in and keeps 2000.
+//
+:seeds 2026 rng.seed list rng.derive swap + rng.derive swap + rng.derive swap +
+  rng.derive swap + rng.derive swap + rng.derive swap + rng.derive swap +
+  rng.derive swap + var
+:starts [ [ 20.0 -1.0 ] [ 32.0 -1.0 ] [ 20.0 2.5 ] [ 32.0 2.5 ] ] var
+:mopts dict "steps" 2000 set "burnin" 500 set "scale" [ 0.6 0.2 ] set var
+:sopts dict "steps" 2000 set "burnin" 500 set var
+// The posterior summaries over a sampler's four chains: `mcmc.ess` and
+// `mcmc.rhat` on the LIST of chains, and mu's and sigma's means over
+// every draw, sigma = exp tau taken draw by draw.
+// A chain's column: the MATRIX times a unit vector, exact, since every
+// other term is a draw times 0.
+:column { swap linalg.mulv } register
+:pooled { :ch swap var :col swap var :acc list var
+  :ch var? { :col var? swap column { :acc swap :acc var? + var } loop } loop
+  :acc var?
+} register
+:sigmas { list swap { math.exp swap + } loop } register
+:report { :draws swap var
+  "ess:              " print :draws var? mcmc.ess round4all println
+  :rhat :draws var? dict mcmc.rhat var
+  "psrf:             " print :rhat var? "psrf" get round4all println
+  "upper:            " print :rhat var? "upper" get round4all println
+  "mpsrf:            " print :rhat var? "mpsrf" get round4 println
+  "mean mu, sigma:   " print [ 1.0 0.0 ] :draws var? pooled stat.mean round4 print " " print [ 0.0 1.0 ] :draws var? pooled sigmas stat.mean round4 println
+} register
+
+//
+// 3. Random-walk Metropolis. A normal step in each coordinate, scale 0.6
+//    for mu and 0.2 for tau, accepted with the posterior's ratio; about
+//    half the proposals are. The 8000 kept draws are worth some 700 and
+//    950 independent ones (`mcmc.ess`), and R-hat, `coda`'s
+//    `gelman.diag`, is within 1% of 1: the four chains, started far
+//    apart, have forgotten where. The means are the exact posterior's,
+//    26.0926 and 2.8498, to within their Monte Carlo error.
+//
+"-- 3. random-walk Metropolis, four chains" println
+:mdraws list var
+:mrates list var
+[ 1 2 3 4 ] { :c swap var
+  :c var? :seeds var? at rng.seed
+  :chain :logpost var? :c var? :starts var? at :mopts var? mcmc.metropolis var
+  :mdraws :chain var? "draws" get :mdraws var? + var
+  :mrates :chain var? "rate" get :mrates var? + var
+} loop
+"rate:             " print :mrates var? round4all println
+:mdraws var? report
+"" println
+//
+// 4. The slice sampler. Each coordinate in turn, by Neal's stepping-out
+//    and shrinkage, width 1. It always moves, at the cost of about five
+//    evaluations of the posterior a coordinate, and its draws are worth
+//    ten times Metropolis's: an effective sample size near the 8000
+//    drawn, and R-hat within 0.1% of 1.
+//
+"-- 4. the slice sampler, four chains" println
+:sdraws list var
+:sevals list var
+[ 1 2 3 4 ] { :c swap var
+  :c var? 4 + :seeds var? at rng.seed
+  :chain :logpost var? :c var? :starts var? at :sopts var? mcmc.slice var
+  :sdraws :chain var? "draws" get :sdraws var? + var
+  :sevals :chain var? "evaluations" get :sevals var? + var
+} loop
+"evaluations:      " print :sevals var? println
+:sdraws var? report
