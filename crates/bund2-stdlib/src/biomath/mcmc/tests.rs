@@ -4,13 +4,14 @@
 use std::collections::BTreeMap;
 
 use bund2_api::Vm as _;
-use bund2_value::BundValue;
+use bund2_value::{BundValue, Metric};
 use rand::distributions::Distribution as _;
 use rand::{Rng as _, RngCore as _};
 
+use super::ess::{ess, ess1, scaled, select, spectrum0};
 use super::{WORDS, mcmc_metropolis, mcmc_slice};
 use crate::biomath::rng::{reseed, with_rng};
-use crate::biomath::testkit::{err, floats, run};
+use crate::biomath::testkit::{err, fixture, floats, run, run_on};
 
 /// The one-dimensional standard normal's log-density, up to a constant.
 const NORMAL: &str = "{ car dup * -0.5 * }";
@@ -299,14 +300,28 @@ fn the_options_are_refused_as_the_rfc_says() {
 // Criterion 9.
 
 #[test]
-fn the_sampler_is_opaque_and_plain_only() {
+fn the_samplers_are_opaque_and_plain_only_and_the_diagnostics_have_dot_forms() {
     let mut i = bund2_interp::Interp::new();
     crate::register_all(&mut i.registry);
-    for (w, n) in WORDS.iter().zip([3, 3]) {
+    for w in &WORDS[..2] {
         let e = i.registry.effect_of(w).unwrap_or_else(|| panic!("{w}"));
         assert!(e.opaque, "{w}");
-        assert_eq!(e.consumes, n, "{w}");
+        assert_eq!(e.consumes, 3, "{w}");
         assert!(i.registry.effect_of(&format!("{w}.")).is_none(), "{w}.");
+    }
+    // The diagnostics: plain and `.`, the `.` form taking its one operand
+    // from the workbench.
+    let mut dotted = 0;
+    for w in &WORDS[2..] {
+        let e = i.registry.effect_of(w).unwrap_or_else(|| panic!("{w}"));
+        assert!(!e.opaque, "{w}");
+        assert_eq!((e.consumes, e.produces), (1, 1), "{w}");
+        let d = i
+            .registry
+            .effect_of(&format!("{w}."))
+            .unwrap_or_else(|| panic!("{w}."));
+        assert_eq!((d.consumes, d.produces), (0, 0), "{w}.");
+        dotted += 1;
     }
     let ours: Vec<String> = i
         .registry
@@ -314,7 +329,7 @@ fn the_sampler_is_opaque_and_plain_only() {
         .into_iter()
         .filter(|n| n.starts_with("mcmc."))
         .collect();
-    assert_eq!(ours.len(), WORDS.len(), "{ours:?}");
+    assert_eq!(ours.len(), WORDS.len() + dotted, "{ours:?}");
 }
 
 #[test]
@@ -504,4 +519,227 @@ fn the_slice_refuses_its_options_and_start_as_the_rfc_says() {
     assert!(m.contains("E101") && m.contains("start"), "{m}");
     let m = s("{ car dup 0.0 * swap 0.0 > { drop float.NaN } if }");
     assert!(m.contains("E112"), "{m}");
+}
+
+// Criterion 7.
+
+const ESS: &str = include_str!("../fixtures/mcmc_ess_r.txt");
+
+/// A case's chains, each a LIST of columns.
+fn ess_case(case: &str) -> Vec<Vec<Vec<f64>>> {
+    let dims = fixture(ESS, &format!("ess.{case}.dims"));
+    let (c, n, k) = (dims[0] as usize, dims[1] as usize, dims[2] as usize);
+    (1..=c)
+        .map(|i| {
+            let cells = fixture(ESS, &format!("ess.{case}.chain{i}"));
+            assert_eq!(cells.len(), n * k, "{case} chain {i}");
+            cells.chunks(n).map(<[f64]>::to_vec).collect()
+        })
+        .collect()
+}
+
+const CASES: [&str; 10] = [
+    "ar0", "ar4", "ar1", "three", "matrix", "matrices", "short", "constant", "half", "twice",
+];
+
+#[test]
+fn ess_is_codas_effective_size() {
+    for case in CASES {
+        let chains = ess_case(case);
+        let want = fixture(ESS, &format!("ess.{case}.answer"));
+        let got = ess("mcmc.ess", &chains).unwrap_or_else(|e| panic!("{case}: {e:?}"));
+        assert_eq!(got.len(), want.len(), "{case}");
+        for (g, w) in got.iter().zip(&want) {
+            assert!(
+                (g - w).abs() <= 1e-9 * w.abs(),
+                "{case}: {g} against R's {w}"
+            );
+        }
+        // And ar's order, chain by chain, variable by variable.
+        let orders: Vec<f64> = chains
+            .iter()
+            .flat_map(|c| c.iter().map(|x| spectrum0("mcmc.ess", x).unwrap().1 as f64))
+            .collect();
+        assert_eq!(orders, fixture(ESS, &format!("ess.{case}.order")), "{case}");
+    }
+    // The order above 3, and the constant test's three cases.
+    assert_eq!(fixture(ESS, "ess.ar4.order"), [4.0]);
+    for case in ["constant", "half"] {
+        assert_eq!(fixture(ESS, &format!("ess.{case}.answer")), [0.0], "{case}");
+    }
+    assert!(fixture(ESS, "ess.twice.answer")[0] > 0.0);
+}
+
+/// A chain as Bund source: a LIST, or a MATRIX of rows.
+fn bund_chain(cols: &[Vec<f64>]) -> String {
+    let num = |x: &f64| format!("{x:?}");
+    if cols.len() == 1 {
+        let xs: Vec<String> = cols[0].iter().map(num).collect();
+        return format!("[ {} ]", xs.join(" "));
+    }
+    let rows: Vec<String> = (0..cols[0].len())
+        .map(|r| {
+            let cells: Vec<String> = cols.iter().map(|c| num(&c[r])).collect();
+            format!("[ {} ]", cells.join(" "))
+        })
+        .collect();
+    format!("[ {} ] matrix", rows.join(" "))
+}
+
+#[test]
+fn ess_reads_one_chain_and_several_through_the_word() {
+    for case in ["ar1", "matrix", "three", "matrices"] {
+        let chains = ess_case(case);
+        // Each chain evaluated, so that a MATRIX is one; several in a LIST.
+        let each: Vec<BundValue> = chains
+            .iter()
+            .map(|c| run(&bund_chain(c)).unwrap().pull().unwrap())
+            .collect();
+        let operand = if each.len() == 1 {
+            each[0].clone()
+        } else {
+            BundValue::list(each)
+        };
+        let direct = ess("mcmc.ess", &chains).unwrap();
+        let mut i = run_on(std::slice::from_ref(&operand), None, "mcmc.ess")
+            .unwrap_or_else(|e| panic!("{case}: {e}"));
+        let got = floats(&i.pull().unwrap());
+        assert_eq!(i.depth(), 0, "{case}");
+        assert_eq!(bits(&got), bits(&direct), "{case}");
+        // The `.` form, its operand on the workbench, its answer there too.
+        let mut i =
+            run_on(&[], Some(&operand), "mcmc.ess.").unwrap_or_else(|e| panic!("{case}: {e}"));
+        let v = i.pull_workbench().unwrap();
+        assert_eq!(i.depth(), 0, "{case}.");
+        assert_eq!(bits(&floats(&v)), bits(&direct), "{case}.");
+    }
+}
+
+fn top_floats(src: &str) -> Vec<f64> {
+    let mut i = run(src).unwrap_or_else(|e| panic!("{src}: {e}"));
+    let v = i.pull().unwrap_or_else(|| panic!("{src}: empty"));
+    assert_eq!(i.depth(), 0, "{src}");
+    floats(&v)
+}
+
+#[test]
+fn ess_refuses_as_the_rfc_says() {
+    let e = |src: &str| err(&format!("{src} mcmc.ess"));
+    // n < 2.
+    let m = e("[ 1.5 ]");
+    assert!(
+        m.contains("E101") && m.contains("chains") && m.contains("order.max"),
+        "{m}"
+    );
+    // Shapes that disagree.
+    let m = e("[ [ 1.0 2.0 3.0 ] [ 1.0 2.0 ] ]");
+    assert!(m.contains("E102") && m.contains("draws"), "{m}");
+    let m3 = run("[ [ 1.0 2.0 ] [ 3.0 4.0 ] [ 5.0 7.0 ] ] matrix")
+        .unwrap()
+        .pull()
+        .unwrap();
+    let l3 = run("[ 1.0 2.0 3.0 ]").unwrap().pull().unwrap();
+    let m = match run_on(&[BundValue::list(vec![m3, l3])], None, "mcmc.ess") {
+        Ok(_) => panic!("chains of 2 and 1 variables were taken"),
+        Err(m) => m,
+    };
+    assert!(m.contains("E102") && m.contains("variables"), "{m}");
+    // Kinds.
+    for src in ["\"x\"", "dict", "1.5"] {
+        let m = e(src);
+        assert!(m.contains("E101") && m.contains("chains"), "{src}: {m}");
+    }
+    let metrics = BundValue::metrics(vec![Metric::new(1.0), Metric::new(4.0), Metric::new(9.5)]);
+    let m = match run_on(&[metrics], None, "mcmc.ess") {
+        Ok(_) => panic!("a METRICS was taken"),
+        Err(m) => m,
+    };
+    assert!(m.contains("E101") && m.contains("chains"), "{m}");
+    // A computed non-finite cell, and a word in a literal LIST.
+    let m = e("[ 1.0 2.0 ] float.NaN push");
+    assert!(m.contains("E101") || m.contains("E103"), "{m}");
+    let m = e("[ 1.0 float.NaN 2.0 ]");
+    assert!(m.contains("E103"), "{m}");
+    // D291, reached: squares that overflow make the residual sd infinite.
+    let big = format!("[ {:.1} {:.1} {:.1} {:.1} ]", 1e200, -1e200, 3e200, 2e200);
+    let m = e(&big);
+    assert!(m.contains("E101") && m.contains("is not finite"), "{m}");
+}
+
+#[test]
+fn an_exact_aic_tie_and_a_divisor_of_zero_are_e101() {
+    // D290 2: R stops on a tie (`ar.R:147`).
+    let m = select("mcmc.ess", &[3.0, 1.25, 2.0, 1.25]).unwrap_err().0;
+    assert!(
+        m.contains("E101") && m.contains("tied at orders 1 and 3"),
+        "{m}"
+    );
+    assert_eq!(select("mcmc.ess", &[3.0, 1.25, 2.0]).unwrap(), 1);
+    let m = select("mcmc.ess", &[3.0, f64::NAN]).unwrap_err().0;
+    assert!(m.contains("E101") && m.contains("AIC at order 1"), "{m}");
+    // D291: order n − 1 divides by n − (order + 1) = 0. No chain of n ≤ 11
+    // found by search selects that order, so the guard is checked here.
+    let m = scaled("mcmc.ess", 0.5, 6, 5).unwrap_err().0;
+    assert!(m.contains("E101") && m.contains("var.pred"), "{m}");
+    assert_eq!(scaled("mcmc.ess", 0.5, 6, 1).unwrap(), 0.5 * 6.0 / 4.0);
+}
+
+// Criterion 6, for both samplers: a seeded chain of 10⁵ kept draws from a
+// two-dimensional normal with unit variances and correlation 0.8.
+
+/// ℓ(x, y) = −(x² + y² − 1.6xy)/(2·0.36). Bund's `a b /` divides b by a,
+/// so the constant is multiplied in.
+const BIVARIATE: &str = "{ dup dup car dup * swap cdr car dup * + swap dup car swap cdr car * -1.6 * + \
+                         -1.3888888888888888 * }";
+
+/// Each mean within five MCSEs of 0, and each variance and the covariance
+/// within five MCSEs of the truth, the MCSE sd(p)/√ESS(p) of the series p
+/// of centred products about the true means.
+fn correct_in_distribution(what: &str, d: &[Vec<f64>]) {
+    assert_eq!(d.len(), 100_000, "{what}");
+    let col = |j: usize| d.iter().map(|r| r[j]).collect::<Vec<f64>>();
+    let (x, y) = (col(0), col(1));
+    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+    let within = |name: &str, p: &[f64], truth: f64| {
+        let e = ess1("mcmc.ess", p).unwrap_or_else(|e| panic!("{what} {name}: {e:?}"));
+        let sd = crate::biomath::describe::variance(p).sqrt();
+        let mcse = sd / e.sqrt();
+        let m = mean(p);
+        assert!(
+            (m - truth).abs() <= 5.0 * mcse,
+            "{what} {name}: {m} against {truth}, MCSE {mcse}, ESS {e}"
+        );
+    };
+    within("mean x", &x, 0.0);
+    within("mean y", &y, 0.0);
+    let xx: Vec<f64> = x.iter().map(|a| a * a).collect();
+    let yy: Vec<f64> = y.iter().map(|b| b * b).collect();
+    let xy: Vec<f64> = x.iter().zip(&y).map(|(a, b)| a * b).collect();
+    within("var x", &xx, 1.0);
+    within("var y", &yy, 1.0);
+    within("cov", &xy, 0.8);
+}
+
+#[test]
+fn the_metropolis_sampler_is_correct_in_distribution() {
+    // ℓ at a point, as the lambda computes it.
+    let l = top_floats(&format!("[ 2.0 3.0 ] {BIVARIATE} !"));
+    assert!(
+        (l[0] - -(4.0 + 9.0 - 1.6 * 6.0) / 0.72).abs() < 1e-12,
+        "{l:?}"
+    );
+    let m = answer(&format!(
+        "2026 rng.seed {BIVARIATE} [ 0.0 0.0 ] dict \"steps\" 100000 set \"burnin\" 1000 set \
+         \"scale\" 1.0 set mcmc.metropolis"
+    ));
+    correct_in_distribution("metropolis", &draws(&m));
+}
+
+#[test]
+fn the_slice_sampler_is_correct_in_distribution() {
+    let m = answer(&format!(
+        "2027 rng.seed {BIVARIATE} [ 0.0 0.0 ] dict \"steps\" 100000 set \"burnin\" 1000 set \
+         mcmc.slice"
+    ));
+    correct_in_distribution("slice", &draws(&m));
 }

@@ -54,12 +54,15 @@
 //! `logdensity` as above, and `evaluations`, every call of the lambda,
 //! the start's included.
 //!
-//! Opaque, plain only (B10).
+//! The samplers are opaque, plain only (B10). **`mcmc.ess`** (§S7, §S8)
+//! reads chains and answers `coda`'s `effectiveSize`, in [`ess`]; it calls
+//! no lambda and has the plain and `.` forms.
 
 use std::collections::BTreeMap;
 
 use bund2_api::{Error, Registry, StackEffect, Vm, WordKind};
 use bund2_value::{BundValue, INTEGER, LIST, MATRIX};
+
 use rand::Rng as _;
 use rand::distributions::Distribution as _;
 use statrs::distribution as sd;
@@ -72,6 +75,8 @@ use super::optim::minimise::{CALL_CAP, start};
 use super::optim::{count, positive};
 use super::refuse::Refusal;
 use super::rng::with_rng;
+
+mod ess;
 
 /// The most draws one chain makes, and the most cells its `draws` holds
 /// (§S6), as `boot.sample`'s R·n.
@@ -525,6 +530,80 @@ fn mcmc_slice(vm: &mut dyn Vm) -> Result<(), Error> {
     Ok(())
 }
 
+/// One chain's columns: a LIST of numbers is one variable; a MATRIX has the
+/// draws as rows and the variables as columns (§S7). A non-finite cell is
+/// E101 and a NONE E103; any other kind is E101 naming `chains` (D289 11).
+fn chain_columns(word: &str, v: &BundValue) -> Result<Vec<Vec<f64>>, Error> {
+    let cols = match v.dt() {
+        LIST => vec![super::operand::whole(word, "chains", v)?],
+        MATRIX => {
+            let rows = table(word, "chains", v)?;
+            let k = rows.first().map_or(0, Vec::len);
+            (0..k)
+                .map(|j| rows.iter().map(|r| r[j]).collect())
+                .collect()
+        }
+        _ => return Err(domain(word, "chains", v.summary(WIDTH))),
+    };
+    if cols.is_empty() || cols[0].is_empty() {
+        return Err(domain(word, "chains", "an empty chain".into()));
+    }
+    for col in &cols {
+        if let Some(x) = col.iter().find(|x| !x.is_finite()) {
+            return Err(domain(word, "chains", format!("a chain with the cell {x}")));
+        }
+    }
+    Ok(cols)
+}
+
+/// `chains`: one chain, or a LIST of chains of one shape, E102 otherwise.
+fn read_chains(word: &str, v: &BundValue) -> Result<Vec<Vec<Vec<f64>>>, Error> {
+    let several = v.dt() == LIST
+        && v.as_list()
+            .and_then(|items| items.first())
+            .is_some_and(|c| c.dt() == LIST || c.dt() == MATRIX);
+    if !several {
+        return Ok(vec![chain_columns(word, v)?]);
+    }
+    let items = v.as_list().unwrap_or(&[]);
+    let chains = items
+        .iter()
+        .map(|c| chain_columns(word, c))
+        .collect::<Result<Vec<_>, _>>()?;
+    let shape = |c: &Vec<Vec<f64>>| (c[0].len(), c.len());
+    let first = shape(&chains[0]);
+    for c in &chains[1..] {
+        let s = shape(c);
+        if s.1 != first.1 {
+            return Err(Refusal::Disagree {
+                what: "the chains' variables".into(),
+                n: first.1,
+                m: s.1,
+            }
+            .error(word));
+        }
+        if s.0 != first.0 {
+            return Err(Refusal::Disagree {
+                what: "the chains' draws".into(),
+                n: first.0,
+                m: s.0,
+            }
+            .error(word));
+        }
+    }
+    Ok(chains)
+}
+
+/// `mcmc.ess` (`chains -- ess`): `coda`'s `effectiveSize`, a LIST per
+/// variable (§S8).
+fn mcmc_ess(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "mcmc.ess";
+    let v = operands(vm, W, 1)?;
+    let chains = read_chains(W, &v[0])?;
+    vm.push(list(ess::ess(W, &chains)?));
+    Ok(())
+}
+
 /// Register the `mcmc.` words: the samplers opaque and plain only (§S1).
 pub fn register(r: &mut Registry) {
     r.register_native(
@@ -539,10 +618,18 @@ pub fn register(r: &mut Registry) {
         StackEffect::opaque(3),
         WordKind::Sync,
     );
+    r.register_native(
+        "mcmc.ess",
+        mcmc_ess,
+        StackEffect::fixed(1, 1),
+        WordKind::Sync,
+    );
+    crate::wb::bench!(r, "mcmc.ess", mcmc_ess, 1, 0);
 }
 
-/// The `mcmc.` words.
-pub const WORDS: [&str; 2] = ["mcmc.metropolis", "mcmc.slice"];
+/// The `mcmc.` words: the samplers, then the diagnostics, whose `.` forms
+/// are registered beside them.
+pub const WORDS: [&str; 3] = ["mcmc.metropolis", "mcmc.slice", "mcmc.ess"];
 
 #[cfg(test)]
 mod tests;

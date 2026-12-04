@@ -131,7 +131,7 @@ fn col_mean(x: &[f64]) -> f64 {
 
 /// `sweep(x, 2, colMeans(x))`, as `acf.R:48` and `scale(x, TRUE, FALSE)`
 /// (`:87`) centre.
-fn centred(x: &[f64]) -> Vec<f64> {
+pub(crate) fn centred(x: &[f64]) -> Vec<f64> {
     let m = col_mean(x);
     x.iter().map(|v| v - m).collect()
 }
@@ -139,7 +139,7 @@ fn centred(x: &[f64]) -> Vec<f64> {
 /// `acf0` for one series with no missing value (`filter.c:110-142`), lags 0
 /// to `nl`. Under correlations a c₀ of 0 in a series of more than one value
 /// is E101 naming `x`, where R divides by 0.
-fn acf0(word: &str, x: &[f64], nl: usize, correlation: bool) -> Result<Vec<f64>, Error> {
+pub(crate) fn acf0(word: &str, x: &[f64], nl: usize, correlation: bool) -> Result<Vec<f64>, Error> {
     let n = x.len();
     let mut acf = Vec::with_capacity(nl + 1);
     for lag in 0..=nl {
