@@ -107,7 +107,7 @@ fn all_finite(word: &str, what: &str, a: &[Vec<f64>]) -> Result<(), Error> {
 /// `floor` times the largest diagonal entry (or not above 0), 1-based, with
 /// its value: `fit/mle.rs`'s `inverse`'s test.
 #[expect(clippy::needless_range_loop, reason = "Cholesky's index form")]
-fn cholesky(a: &[Vec<f64>], floor: f64) -> Result<Rows, (usize, f64)> {
+pub(crate) fn cholesky(a: &[Vec<f64>], floor: f64) -> Result<Rows, (usize, f64)> {
     let n = a.len();
     let largest = (0..n).map(|i| a[i][i]).fold(f64::NEG_INFINITY, f64::max);
     let mut l = vec![vec![0.0f64; n]; n];

@@ -1,5 +1,5 @@
-//! RFC-0022 criteria 4, 5 and 9 for §S4 to §S6, `mcmc.metropolis` and
-//! `mcmc.slice`.
+//! RFC-0022 criteria 4 to 9 for §S4 to §S9: `mcmc.metropolis`,
+//! `mcmc.slice`, `mcmc.ess` and `mcmc.rhat`.
 
 use std::collections::BTreeMap;
 
@@ -9,6 +9,7 @@ use rand::distributions::Distribution as _;
 use rand::{Rng as _, RngCore as _};
 
 use super::ess::{ess, ess1, scaled, select, spectrum0};
+use super::rhat::{Opts, kept, qf, rhat};
 use super::{WORDS, mcmc_metropolis, mcmc_slice};
 use crate::biomath::rng::{reseed, with_rng};
 use crate::biomath::testkit::{err, fixture, floats, run, run_on};
@@ -309,20 +310,21 @@ fn the_samplers_are_opaque_and_plain_only_and_the_diagnostics_have_dot_forms() {
         assert_eq!(e.consumes, 3, "{w}");
         assert!(i.registry.effect_of(&format!("{w}.")).is_none(), "{w}.");
     }
-    // The diagnostics: plain and `.`, the `.` form taking its one operand
-    // from the workbench.
+    // The diagnostics: plain and `.`, the `.` form taking the plain word's
+    // top operand from the workbench (D111).
     let mut dotted = 0;
-    for w in &WORDS[2..] {
+    for (w, n) in WORDS[2..].iter().zip([1, 2]) {
         let e = i.registry.effect_of(w).unwrap_or_else(|| panic!("{w}"));
         assert!(!e.opaque, "{w}");
-        assert_eq!((e.consumes, e.produces), (1, 1), "{w}");
+        assert_eq!((e.consumes, e.produces), (n, 1), "{w}");
         let d = i
             .registry
             .effect_of(&format!("{w}."))
             .unwrap_or_else(|| panic!("{w}."));
-        assert_eq!((d.consumes, d.produces), (0, 0), "{w}.");
+        assert_eq!((d.consumes, d.produces), (n - 1, 0), "{w}.");
         dotted += 1;
     }
+    assert_eq!(dotted, 2);
     let ours: Vec<String> = i
         .registry
         .word_names()
@@ -742,4 +744,269 @@ fn the_slice_sampler_is_correct_in_distribution() {
          mcmc.slice"
     ));
     correct_in_distribution("slice", &draws(&m));
+}
+
+// Criterion 8.
+
+const RHAT: &str = include_str!("../fixtures/mcmc_rhat_r.txt");
+
+const RHAT_CASES: [&str; 8] = [
+    "two", "two.all", "four", "four.all", "four.uni", "five", "shift", "near",
+];
+
+/// A case's chains, each a LIST of columns, and its options.
+fn rhat_case(case: &str) -> (Vec<Vec<Vec<f64>>>, Opts) {
+    let dims = fixture(RHAT, &format!("rhat.{case}.dims"));
+    let (c, n, k) = (dims[0] as usize, dims[1] as usize, dims[2] as usize);
+    let chains = (1..=c)
+        .map(|i| {
+            let cells = fixture(RHAT, &format!("rhat.{case}.chain{i}"));
+            assert_eq!(cells.len(), n * k, "{case} chain {i}");
+            cells.chunks(n).map(<[f64]>::to_vec).collect()
+        })
+        .collect();
+    let o = fixture(RHAT, &format!("rhat.{case}.opts"));
+    let opts = Opts {
+        confidence: o[0],
+        autoburnin: o[1] == 1.0,
+        multivariate: o[2] == 1.0,
+    };
+    (chains, opts)
+}
+
+fn close(case: &str, what: &str, got: &[f64], want: &[f64]) {
+    assert_eq!(got.len(), want.len(), "{case} {what}");
+    for (g, w) in got.iter().zip(want) {
+        assert!(
+            (g - w).abs() <= 1e-9 * w.abs(),
+            "{case} {what}: {g} against R's {w}"
+        );
+    }
+}
+
+#[test]
+fn rhat_is_codas_gelman_diag() {
+    for case in RHAT_CASES {
+        let (chains, o) = rhat_case(case);
+        let r = rhat("mcmc.rhat", &chains, o).unwrap_or_else(|e| panic!("{case}: {e:?}"));
+        close(
+            case,
+            "psrf",
+            &r.psrf,
+            &fixture(RHAT, &format!("rhat.{case}.psrf")),
+        );
+        close(
+            case,
+            "upper",
+            &r.upper,
+            &fixture(RHAT, &format!("rhat.{case}.upper")),
+        );
+        let mpsrf: Vec<f64> = r.mpsrf.into_iter().collect();
+        close(
+            case,
+            "mpsrf",
+            &mpsrf,
+            &fixture(RHAT, &format!("rhat.{case}.mpsrf")),
+        );
+    }
+    // The cases the criterion names: two and four chains, one and three
+    // variables, autoburnin both ways, n = 5, and W.df infinite.
+    assert_eq!(fixture(RHAT, "rhat.two.dims"), [2.0, 500.0, 1.0]);
+    assert_eq!(fixture(RHAT, "rhat.four.dims"), [4.0, 400.0, 3.0]);
+    assert_eq!(fixture(RHAT, "rhat.four.all.opts")[1], 0.0);
+    assert_eq!(fixture(RHAT, "rhat.five.dims"), [3.0, 5.0, 1.0]);
+    assert_eq!(fixture(RHAT, "rhat.four.uni.mpsrf"), [] as [f64; 0]);
+}
+
+#[test]
+fn burnin_keeps_what_window_mcmc_keeps() {
+    // `window(x, start = end(x)/2 + 1)` when start(x) < end(x)/2.
+    assert_eq!(kept(5, true), 3..5);
+    assert_eq!(kept(4, true), 2..4);
+    assert_eq!(kept(3, true), 2..3);
+    assert_eq!(kept(2, true), 0..2);
+    assert_eq!(kept(1, true), 0..1);
+    assert_eq!(kept(500, true), 250..500);
+    assert_eq!(kept(5, false), 0..5);
+}
+
+#[test]
+fn qf_takes_rs_branches() {
+    let w = "mcmc.rhat";
+    // W.df infinite, and finite above 4e5: qchisq(p, df1)/df1 both.
+    let inf = qf(w, 0.9, 2.0, f64::INFINITY).unwrap();
+    assert_eq!(inf, qf(w, 0.9, 2.0, 5e5).unwrap());
+    let chisq = crate::biomath::dist::Family::ChiSq { df: 2.0 };
+    assert_eq!(inf, chisq.quantile(w, 0.95).unwrap() / 2.0);
+    // df1 above 4e5: df2/qchisq(p, df2, upper).
+    let big = qf(w, 0.95, 5e5, 10.0).unwrap();
+    let ten = crate::biomath::dist::Family::ChiSq { df: 10.0 };
+    assert_eq!(big, 10.0 / ten.quantile(w, (1.0 - 0.95) / 2.0).unwrap());
+    // Otherwise the F quantile.
+    let f = crate::biomath::dist::Family::F {
+        df1: 3.0,
+        df2: 40.0,
+    };
+    assert_eq!(
+        qf(w, 0.95, 3.0, 40.0).unwrap(),
+        f.quantile(w, 0.975).unwrap()
+    );
+}
+
+fn opts(pairs: &[(&str, BundValue)]) -> BundValue {
+    BundValue::map(
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), v.clone()))
+            .collect(),
+    )
+}
+
+fn rhat_operand(chains: &[Vec<Vec<f64>>]) -> BundValue {
+    BundValue::list(
+        chains
+            .iter()
+            .map(|c| run(&bund_chain(c)).unwrap().pull().unwrap())
+            .collect(),
+    )
+}
+
+#[test]
+fn rhat_reads_chains_and_options_through_the_word() {
+    for case in ["two", "four", "four.uni", "shift"] {
+        let (chains, o) = rhat_case(case);
+        let options = opts(&[
+            ("confidence", BundValue::float(o.confidence)),
+            ("autoburnin", BundValue::boolean(o.autoburnin)),
+            ("multivariate", BundValue::boolean(o.multivariate)),
+        ]);
+        let operand = rhat_operand(&chains);
+        let direct = rhat("mcmc.rhat", &chains, o).unwrap();
+        let check = |v: &BundValue, what: &str| {
+            let m = v.as_map().unwrap_or_else(|| panic!("{what}: {v:?}"));
+            assert_eq!(bits(&key(m, "psrf")), bits(&direct.psrf), "{what}");
+            assert_eq!(bits(&key(m, "upper")), bits(&direct.upper), "{what}");
+            match direct.mpsrf {
+                Some(p) => assert_eq!(bits(&key(m, "mpsrf")), bits(&[p]), "{what}"),
+                None => assert!(!m.contains_key("mpsrf"), "{what}"),
+            }
+            assert_eq!(m.len(), 2 + usize::from(direct.mpsrf.is_some()), "{what}");
+        };
+        let mut i = run_on(&[operand.clone(), options.clone()], None, "mcmc.rhat")
+            .unwrap_or_else(|e| panic!("{case}: {e}"));
+        check(&i.pull().unwrap(), case);
+        assert_eq!(i.depth(), 0, "{case}");
+        // The `.` form: the plain word's top operand, the options, on the
+        // workbench (D111), the chains on the stack; the answer to the
+        // workbench.
+        let mut i = run_on(std::slice::from_ref(&operand), Some(&options), "mcmc.rhat.")
+            .unwrap_or_else(|e| panic!("{case}.: {e}"));
+        check(&i.pull_workbench().unwrap(), &format!("{case}."));
+        assert_eq!(i.depth(), 0, "{case}.");
+    }
+    // The defaults: confidence 0.95, autoburnin and multivariate true.
+    let (chains, o) = rhat_case("four");
+    assert!(o.autoburnin && o.multivariate && o.confidence == 0.95);
+    let direct = rhat("mcmc.rhat", &chains, Opts::default()).unwrap();
+    let mut i = run_on(&[rhat_operand(&chains), opts(&[])], None, "mcmc.rhat").unwrap();
+    let v = i.pull().unwrap();
+    let m = v.as_map().unwrap();
+    assert_eq!(bits(&key(m, "psrf")), bits(&direct.psrf));
+    assert_eq!(bits(&key(m, "mpsrf")), bits(&[direct.mpsrf.unwrap()]));
+}
+
+fn rhat_err(chains: BundValue, options: BundValue) -> String {
+    match run_on(&[chains, options], None, "mcmc.rhat") {
+        Ok(_) => panic!("taken"),
+        Err(m) => m,
+    }
+}
+
+fn no_burnin() -> BundValue {
+    opts(&[("autoburnin", BundValue::boolean(false))])
+}
+
+fn chains_of(src: &str) -> BundValue {
+    run(src).unwrap().pull().unwrap()
+}
+
+#[test]
+fn rhat_refuses_as_the_rfc_says() {
+    let is = |m: &str, text: &str| {
+        assert!(
+            m.contains("E101") && m.contains("chains") && m.contains(text),
+            "{m}"
+        );
+    };
+    // One chain, of one variable and of two.
+    is(
+        &rhat_err(chains_of("[ 1.0 2.0 3.0 4.0 ]"), opts(&[])),
+        "1 chain, where gelman.diag needs at least two",
+    );
+    is(
+        &rhat_err(
+            chains_of("[ [ 1.0 2.0 ] [ 2.0 5.0 ] [ 3.0 4.0 ] ] matrix"),
+            opts(&[]),
+        ),
+        "at least two",
+    );
+    // Three draws with autoburnin keep one (D289 3); without, all three.
+    let three = "[ [ 1.0 2.0 4.0 ] [ 2.0 3.5 3.0 ] ]";
+    is(
+        &rhat_err(chains_of(three), opts(&[])),
+        "chains of 1 draw after burn-in",
+    );
+    assert!(run_on(&[chains_of(three), no_burnin()], None, "mcmc.rhat").is_ok());
+    // Equal means and variances: coda's NaN (D290 1).
+    assert!(RHAT.contains("rhat.equal.R NaN NaN"));
+    is(
+        &rhat_err(
+            chains_of("[ [ 1.0 2.0 3.0 4.0 ] [ 1.0 2.0 3.0 4.0 ] ]"),
+            no_burnin(),
+        ),
+        "equal means and equal variances in variable 1, where var.V is 0",
+    );
+    // W not positive definite, where chol stops (D289 3, D290 1).
+    assert!(RHAT.contains("rhat.singular.R error: the leading minor of order 2 is not positive"));
+    let singular = BundValue::list(vec![
+        chains_of("[ [ 0.0 0.0 ] [ 1.0 2.0 ] [ 2.0 4.0 ] ] matrix"),
+        chains_of("[ [ 5.0 1.0 ] [ 6.0 3.0 ] [ 7.0 5.0 ] ] matrix"),
+    ]);
+    is(
+        &rhat_err(singular.clone(), no_burnin()),
+        "W is not positive definite, at pivot 2",
+    );
+    // Without the multivariate PSRF, chol is not asked.
+    let univariate = opts(&[
+        ("autoburnin", BundValue::boolean(false)),
+        ("multivariate", BundValue::boolean(false)),
+    ]);
+    assert!(run_on(&[singular, univariate], None, "mcmc.rhat").is_ok());
+    // A variable with no within-chain variance (D288 7).
+    is(
+        &rhat_err(
+            chains_of("[ [ 2.0 2.0 2.0 ] [ 3.0 3.0 3.0 ] ]"),
+            no_burnin(),
+        ),
+        "variable 1 has no within-chain variance",
+    );
+    // The options.
+    let chains = chains_of("[ [ 1.0 2.0 4.0 ] [ 2.0 3.5 3.0 ] ]");
+    for bad in [
+        opts(&[("confidence", BundValue::float(1.0))]),
+        opts(&[("confidence", BundValue::float(0.0))]),
+        opts(&[("autoburnin", BundValue::float(1.0))]),
+        opts(&[("transform", BundValue::boolean(true))]),
+    ] {
+        let m = rhat_err(chains.clone(), bad);
+        assert!(m.contains("E101"), "{m}");
+    }
+    let m = rhat_err(chains, BundValue::float(0.95));
+    assert!(m.contains("E101") && m.contains("opts"), "{m}");
+    // The chains' kinds and shapes, as `mcmc.ess` reads them.
+    let m = rhat_err(chains_of("[ [ 1.0 2.0 3.0 ] [ 1.0 2.0 ] ]"), opts(&[]));
+    assert!(m.contains("E102") && m.contains("draws"), "{m}");
+    let metrics = BundValue::metrics(vec![Metric::new(1.0), Metric::new(4.0), Metric::new(9.5)]);
+    let m = rhat_err(metrics, opts(&[]));
+    assert!(m.contains("E101") && m.contains("chains"), "{m}");
 }

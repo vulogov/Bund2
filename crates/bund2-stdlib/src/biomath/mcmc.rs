@@ -55,8 +55,10 @@
 //! the start's included.
 //!
 //! The samplers are opaque, plain only (B10). **`mcmc.ess`** (§S7, §S8)
-//! reads chains and answers `coda`'s `effectiveSize`, in [`ess`]; it calls
-//! no lambda and has the plain and `.` forms.
+//! reads chains and answers `coda`'s `effectiveSize`, in [`ess`], and
+//! **`mcmc.rhat`** (§S9) reads chains and options and answers `coda`'s
+//! `gelman.diag`, in [`rhat`]; they call no lambda and have the plain and
+//! `.` forms.
 
 use std::collections::BTreeMap;
 
@@ -69,14 +71,15 @@ use statrs::distribution as sd;
 
 use super::dynamics::{call1_density, lambda};
 use super::infer::table;
-use super::mva::{opts_map, unknown};
-use super::operand::{WIDTH, domain, list, operands};
+use super::mva::{flag, opts_map, unknown};
+use super::operand::{WIDTH, domain, list, operands, real};
 use super::optim::minimise::{CALL_CAP, start};
 use super::optim::{count, positive};
 use super::refuse::Refusal;
 use super::rng::with_rng;
 
 mod ess;
+mod rhat;
 
 /// The most draws one chain makes, and the most cells its `draws` holds
 /// (§S6), as `boot.sample`'s R·n.
@@ -604,6 +607,46 @@ fn mcmc_ess(vm: &mut dyn Vm) -> Result<(), Error> {
     Ok(())
 }
 
+/// `mcmc.rhat`'s options: `confidence` in (0, 1), `autoburnin` and
+/// `multivariate` (§S9).
+fn rhat_opts(word: &str, v: &BundValue) -> Result<rhat::Opts, Error> {
+    let mut o = rhat::Opts::default();
+    for (key, x) in opts_map(word, v)? {
+        match key.as_str() {
+            "confidence" => {
+                let c = real(word, key, x)?;
+                if !(c > 0.0 && c < 1.0) {
+                    return Err(domain(word, key, x.summary(WIDTH)));
+                }
+                o.confidence = c;
+            }
+            "autoburnin" => o.autoburnin = flag(word, key, x)?,
+            "multivariate" => o.multivariate = flag(word, key, x)?,
+            _ => return Err(unknown(word, key)),
+        }
+    }
+    Ok(o)
+}
+
+/// `mcmc.rhat` (`chains opts -- rhat`): `coda`'s `gelman.diag`, a MAP of
+/// `psrf` and `upper`, a LIST per variable, and `mpsrf` when there are two
+/// or more variables and `multivariate` is true (§S9).
+fn mcmc_rhat(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "mcmc.rhat";
+    let v = operands(vm, W, 2)?;
+    let o = rhat_opts(W, &v[1])?;
+    let chains = read_chains(W, &v[0])?;
+    let r = rhat::rhat(W, &chains, o)?;
+    let mut m = BTreeMap::new();
+    m.insert("psrf".to_string(), list(r.psrf));
+    m.insert("upper".to_string(), list(r.upper));
+    if let Some(p) = r.mpsrf {
+        m.insert("mpsrf".to_string(), BundValue::float(p));
+    }
+    vm.push(BundValue::map(m));
+    Ok(())
+}
+
 /// Register the `mcmc.` words: the samplers opaque and plain only (§S1).
 pub fn register(r: &mut Registry) {
     r.register_native(
@@ -625,11 +668,18 @@ pub fn register(r: &mut Registry) {
         WordKind::Sync,
     );
     crate::wb::bench!(r, "mcmc.ess", mcmc_ess, 1, 0);
+    r.register_native(
+        "mcmc.rhat",
+        mcmc_rhat,
+        StackEffect::fixed(2, 1),
+        WordKind::Sync,
+    );
+    crate::wb::bench!(r, "mcmc.rhat", mcmc_rhat, 2, 0);
 }
 
 /// The `mcmc.` words: the samplers, then the diagnostics, whose `.` forms
 /// are registered beside them.
-pub const WORDS: [&str; 3] = ["mcmc.metropolis", "mcmc.slice", "mcmc.ess"];
+pub const WORDS: [&str; 4] = ["mcmc.metropolis", "mcmc.slice", "mcmc.ess", "mcmc.rhat"];
 
 #[cfg(test)]
 mod tests;
