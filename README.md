@@ -5,19 +5,19 @@ dynamically typed, metaprogramming, with a tiered execution model.
 
 Bund syntax and logic are preserved 100%.
 
-## Latest release: 0.59.0
+## Latest release: 0.60.0
 
-The release of time series and survival (RFC-0021): the sample
-autocorrelation and partial autocorrelation, differencing, the
-Box–Pierce and Ljung–Box tests, seasonal ARIMA and its forecasts, the
-Kaplan–Meier estimate, the log-rank test and Cox regression, each
-checked against R 4.6.2 and the survival package 3.8-12. Every word is
-Bund2's own and new; no existing word changes what it answers.
+The release of mixed models and MCMC (RFC-0022): linear mixed-effects
+fits as nlme's `lme`, a random-walk Metropolis sampler and a slice
+sampler over a log-density lambda, and the effective sample size and R̂
+as coda's `effectiveSize` and `gelman.diag`, each checked against R
+4.6.2 with nlme 3.1-171 and coda 0.19-4.1. Every word is Bund2's own and
+new; no existing word changes what it answers.
 
 conform 143/159, CEILING 143/159; IMPLEMENTED 597/602, COVERAGE 577/602.
 
-The notes are in `docs/release_notes/0.59.0.md`; the examples are in
-`bund_examples/`, `series_survival` among them.
+The notes are in `docs/release_notes/0.60.0.md`; the examples are in
+`bund_examples/`, `mixed_mcmc` among them.
 
 ## Layout
 
