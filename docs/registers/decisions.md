@@ -19139,3 +19139,78 @@ which is 0 or NaN.
 | | Options | Ruled |
 |---|---|---|
 | **1** | **A** E101 naming `chains` for any intermediate that is not finite on finite chains, as D290 1 refuses for `mcmc.rhat`. **B** answer 0 where R's arithmetic answers 0 (an infinite S(0)), and E101 where it answers NaN | **A** |
+
+## D292 — RFC-0023's owner questions Y1–Y13: generalised linear mixed models and chain summaries
+
+**Raised 2026-12-04** by `docs/rfc/RFC-0023-glmm-and-chain-summaries.md`
+(§Open questions), drafted on the owner's "go with option 2": logistic and
+Poisson mixed models, and `coda`'s `summary`, `HPDinterval` and
+`geweke.diag`. Findings that bear on the rulings:
+
+- **No reference name is near the four words.** None of the reference's
+  603 registered names begins `fit.`, `mcmc`, `glm`, `hpd`, `geweke`,
+  `summary` or `quantile`; the nearest are `sample`
+  (`reference/rust_multistackvm/src/stdlib/create_aliases.rs:37`) and
+  `sample.analysis` (`reference/Bund/src/stdlib/functions/create_aliases.rs:38-39`)
+  (Y1).
+- **MASS 7.3-66 is installed with the owner's R 4.6.2**, "GPL-2 | GPL-3",
+  with its `glmmPQL` and the `bacteria` and `epil` data; `nlme` 3.1-171
+  too; `lme4` and `coda` are not (Y2, Y11).
+- **`glmmPQL` is `glm` once, then `lme` by ML under `varFixed` weights,
+  repeated** (MASS `R/glmmPQL.R:70-106`). `fit.glm` and `fit.lme` port
+  both fits; the one new piece is `nlme`'s fixed-weights path, which
+  skips `MEdecomp` (`nlme` `R/lme.R:306-311`) (Y2, Y12).
+- **R is silent when PQL reaches `niter`** (`glmmPQL.R:93-107`), and
+  answers NA for the log-likelihood (`:110`, `:159-169`) (Y5, Y6).
+- **`coda` answers HPD intervals and Geweke's z per chain**
+  (`R/HPDinterval.R:21-22`, `R/geweke.R:12-14`) and pools for `summary`
+  (`R/mcmclist.R:134-170`), where a failed S(0) is NA (`R/output.R:477-485`)
+  (Y8, Y9).
+
+- Blocks: RFC-0023's acceptance
+- Depends on: D287 (X2, X4, X5, X12, as precedents), D291 (as precedent
+  for Y9), D260 (C4, C5, C8), D250 (B12), D282 (W6, W10), D279, D72
+- Status: **OPEN**. RFC-0023 is written against each recommended option
+  and marks each dependent passage **[Y*n*]**; no default is adopted
+  until ruled.
+
+| | Question | Options | Recommended |
+|---|---|---|---|
+| **Y1** | Names | **A** `fit.glmm`; `mcmc.summary`, `mcmc.hpd`, `mcmc.geweke`. **B** a `family` option on `fit.lme`, and the `mcmc.` names. **C** `coda`'s names: `mcmc.hpdinterval`, `mcmc.geweke.diag` | **A** |
+| **Y2** | The method | **A** penalised quasi-likelihood, MASS 7.3-66's `glmmPQL`. **B** the Laplace approximation, `lme4`'s `glmer`. **C** adaptive Gauss–Hermite quadrature | **A** |
+| **Y3** | Families and links | **A** binomial and Poisson, every link `fit.glm` takes for them. **B** every family `fit.glm` takes. **C** canonical links only | **A** |
+| **Y4** | σ | **A** estimated, as `glmmPQL`. **B** fixed at 1 | **A** |
+| **Y5** | Log-likelihood, AIC, BIC | **A** NONE, as R answers NA (W6). **B** absent. **C** the working model's | **A** |
+| **Y6** | PQL not converged after `niter` | **A** answered with `converged` false, as R answers silently. **B** E110, as W10 | **A** |
+| **Y7** | Prior weights and offsets | **A** both, as `model.matrix`'s options. **B** neither | **A** |
+| **Y8** | `mcmc.hpd` and `mcmc.geweke` over several chains | **A** one answer per chain, as `coda`. **B** pooled | **A** |
+| **Y9** | `mcmc.summary`'s time-series SE where `spectrum0` refuses | **A** that cell NONE (W6). **B** E101, as D291 | **A** |
+| **Y10** | `mcmc.geweke`'s p-value | **A** z only, as `coda`. **B** also 2(1 − Φ(\|z\|)) | **A** |
+| **Y11** | Which words take R fixtures (D260 C4 D) | **A** MASS 7.3-66 and `nlme` 3.1-171 on R 4.6.2 for `fit.glmm` and the weighted fit; `coda`'s text in the script for the `mcmc.` words. **B** install `coda`. **C** definitions only | **A** |
+| **Y12** | A `weights` option on `fit.lme` | **A** no, the weighted path is internal. **B** yes, changing an existing refusal | **A** |
+| **Y13** | Scope against research 07 | **A** one RFC extending Phase H, recorded in ERRATA at acceptance. **B** two RFCs | **A** |
+
+The reasoning for each is in the RFC, under the section the marker names.
+
+## D293 — RFC-0023's [author] choices
+
+**Raised 2026-12-04** by `docs/rfc/RFC-0023-glmm-and-chain-summaries.md`
+(§Open questions). Each is a place where the RFC chose without R or a
+paper deciding it.
+
+- Blocks: RFC-0023's acceptance
+- Depends on: D292
+- Status: **OPEN**.
+
+| | Choice | Where |
+|---|---|---|
+| **1** | Lower-case family and link strings, as `fit.glm` | §S1 |
+| **2** | PQL's stopping test in R's order of operations, unfused | §S3 step 4 |
+| **3** | `nlme`'s weighted path as R takes it: start and EM unweighted, no `MEdecomp`, estimates weighted, fitted values unweighted | §S3 step 3 |
+| **4** | `mcmc.hpd`'s `prob` in (0, 1], and `round` ties to even (`src/nmath/fround.c:49-50`) | §S5 |
+| **5** | `mcmc.geweke`'s window bounds in floating point as R computes them | §S6 |
+| **6** | `mcmc.summary` over one chain by `summary.mcmc.list`'s arithmetic, `summary.mcmc`'s for m = 1 | §S4 |
+| **7** | `fit.glmm`'s `fitted` on the working scale, as R's, and `mu` on the response scale | §S3 |
+| **8** | `method` refused by `fit.glmm`: PQL is ML | §S2 |
+| **9** | `fit.glm`'s refusals for the PQL start, including where R only warns | §S3 step 2 |
+| **10** | One `CALL_CAP` for all of a PQL fit's BFGS calls | §S3 |
