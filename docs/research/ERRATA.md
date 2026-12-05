@@ -368,3 +368,22 @@ Format: `<document> §<section> -> superseded by <RFC> §<section> (<reason>)`
   - §3.6 (`:179-182`) leaves C7, the cost of a density call at Tier 0,
     open; D260 ruled it B with A, and RFC-0022 §S10 revisits its option
     C and does not take it.
+
+- `07-statistical-research.md:120-130,223` -> extended by RFC-0023,
+  recorded here on 2026-12-05 at its acceptance (D292, D293, D294,
+  D295, D296, D297). Research 07's needs table has no row for
+  generalised linear mixed models or chain summaries (`:120-130`); its
+  mixed-models row is "repeated measures, clustered designs" (`:128`)
+  and Phase H is mixed models and MCMC (`:223`), which RFC-0022 built.
+  RFC-0023 extends Phase H rather than opening a phase (Y13 **A**):
+  - `fit.glmm`, MASS's `glmmPQL`: binomial and Poisson responses with
+    nested random intercepts and slopes, by penalised
+    quasi-likelihood over `fit.glm` and `fit.lme`, with `nlme`'s fixed
+    variance weights added inside `fit.lme`, whose `weights` option
+    stays refused;
+  - `mcmc.summary`, `mcmc.hpd` and `mcmc.geweke`, `coda`'s `summary`,
+    `HPDinterval` and `geweke.diag`, beside RFC-0022's `mcmc.ess` and
+    `mcmc.rhat`;
+  - `mcmc.ess` keeps Bund2's variance where RFC-0022 §S3 8 named R's
+    `var`; D297 rules a later change aligns it.
+

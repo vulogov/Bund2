@@ -19170,9 +19170,8 @@ Poisson mixed models, and `coda`'s `summary`, `HPDinterval` and
 - Blocks: RFC-0023's acceptance
 - Depends on: D287 (X2, X4, X5, X12, as precedents), D291 (as precedent
   for Y9), D260 (C4, C5, C8), D250 (B12), D282 (W6, W10), D279, D72
-- Status: **OPEN**. RFC-0023 is written against each recommended option
-  and marks each dependent passage **[Y*n*]**; no default is adopted
-  until ruled.
+- Status: **RESOLVED** by the repository owner, 2026-12-05, every
+  question as recommended (Y1–Y13 each **A**): "D292–D295: recommendations". *(Was: OPEN.)*
 
 | | Question | Options | Recommended |
 |---|---|---|---|
@@ -19192,6 +19191,16 @@ Poisson mixed models, and `coda`'s `summary`, `HPDinterval` and
 
 The reasoning for each is in the RFC, under the section the marker names.
 
+**Note, 2026-12-04.** RFC-0023's first review
+(`docs/rfc/reviews/RFC-0023-review-2026-12-04.md`, N2) found "Depends on"
+short of what the RFC consumes: it also depends on D286, D288 (choice
+6), D289 (choice 1), D290 (items 1 and 3), D251 (A6, A8), D261 (K11,
+K15), D278 (choice 1), D111 and D21. Y9's finding is sharpened: R's S(0)
+is NA where `spectrum0.ar` stops (`coda` `R/output.R:477-485`) and Inf or
+NaN where it overflows without stopping (`R/heidel.R:86`); W6 maps all
+three to NONE. The revision's new owner question is Y14, D294. No
+question here changes.
+
 ## D293 — RFC-0023's [author] choices
 
 **Raised 2026-12-04** by `docs/rfc/RFC-0023-glmm-and-chain-summaries.md`
@@ -19200,7 +19209,8 @@ paper deciding it.
 
 - Blocks: RFC-0023's acceptance
 - Depends on: D292
-- Status: **OPEN**.
+- Status: **RESOLVED** by the repository owner, 2026-12-05, every
+  choice as written: "D292–D295: recommendations". *(Was: OPEN.)*
 
 | | Choice | Where |
 |---|---|---|
@@ -19214,3 +19224,165 @@ paper deciding it.
 | **8** | `method` refused by `fit.glmm`: PQL is ML | §S2 |
 | **9** | `fit.glm`'s refusals for the PQL start, including where R only warns | §S3 step 2 |
 | **10** | One `CALL_CAP` for all of a PQL fit's BFGS calls | §S3 |
+
+**Note, 2026-12-04.** RFC-0023's first review (N1) found this table
+without the "As written / Alternative" columns D288 carries. They are:
+
+| | As written | Alternative |
+|---|---|---|
+| **1** | lower-case in, as `fit.glm` | R's case |
+| **2** | R's order, unfused | fused where a compiled port would fuse |
+| **3** | start and EM unweighted, no `MEdecomp`, estimates weighted, fitted unweighted | everything on the weighted model |
+| **4** | `prob` in (0, 1], refusing values R clamps and answers; ties to even | R's clamp, any `prob` |
+| **5** | bounds in floating point as R computes them | exact rational bounds |
+| **6** | `summary.mcmc.list`'s arithmetic for every m | `summary.mcmc`'s for m = 1 |
+| **7** | `fitted` working scale, `mu` response scale | `fitted` on the response scale |
+| **8** | `method` E101 | `method` accepted, only `"ml"` |
+| **9** | `fit.glm`'s refusals, K11's 100 iterations | R's warnings answered, 25 iterations |
+| **10** | one counter over EM iterations and objective calls of all fits; `niter`·`niter.em` pre-checked | one cap per linear mixed fit |
+
+Choice 10 is reworded by the revision: the counter `fit.lme` shares
+already ticks for EM iterations as well as objective calls
+(`crates/bund2-stdlib/src/biomath/fit/lme.rs:649-664`). Choices 2 and 9
+are extended by D295 14 and by K11. Recommended: **every choice as
+written.**
+
+## D294 — RFC-0023's owner question Y14: the logit arithmetic of PQL's start and updates
+
+**Raised 2026-12-04** by RFC-0023's revision after its first review
+(`docs/rfc/reviews/RFC-0023-review-2026-12-04.md`, SF7, with B1).
+Findings:
+
+- **R's `logit` is `family.c`'s**: g⁻¹ replaces η beyond ±30 by ε or 1/ε
+  (R 4.6.2 `src/library/stats/src/family.c:31-32`, `:84-86`), and μ′ is
+  e^η/(1 + e^η)², ε beyond ±30 (`:103`).
+- **`fit.glm`'s `logit` is K15's**: g⁻¹ clamps η at ±36.04 and μ′ is
+  μ(1 − μ) with no floor (`crates/bund2-stdlib/src/biomath/model/glm.rs:43-44`,
+  `:124-126`, `:146-150`); on a 0/1 response with unit weights and no
+  offset it runs `fit.logistic`'s arithmetic (`:13-17`, `:473-476`).
+- **`bacteria`, RFC-0023's first `glmmPQL` case, is exactly that case**,
+  so under K15 its PQL start is not R's; past |η| ≈ 36 W underflows to
+  0, which is E114 where R answers.
+
+- Blocks: RFC-0023's acceptance
+- Depends on: D261 (K15), D292 (Y2, Y3), D72
+- Status: **RESOLVED** by the repository owner, 2026-12-05, Y14 **A**
+  as recommended: "D292–D295: recommendations". *(Was: OPEN.)*
+
+| | Question | Options | Recommended |
+|---|---|---|---|
+| **Y14** | The `logit` arithmetic of `fit.glmm`'s start and updates | **A** R's: `family.c`'s `logit` and `glm.fit`'s path always, inside `fit.glmm` only; `fit.glm`, `fit.logistic` and K15 unchanged. **B** `fit.glm`'s as it stands, recording the difference and the E114 it adds | **A** |
+
+## D295 — RFC-0023's [author] choices after its first review
+
+**Raised 2026-12-04** by RFC-0023's revision after its first review
+(`docs/rfc/reviews/RFC-0023-review-2026-12-04.md`). Each is a place the
+review found the RFC silent where neither R nor a paper decides the
+answer. The RFC marks each passage **[author *n*]**, numbered after
+D293's ten.
+
+- Blocks: RFC-0023's acceptance
+- Depends on: D293, D286, D289 (choice 1), D282 (W6)
+- Status: **RESOLVED** by the repository owner, 2026-12-05, every
+  choice as written: "D292–D295: recommendations". *(Was: OPEN.)*
+
+| | Choice | As written | Alternative |
+|---|---|---|---|
+| **11** | Mean, variance and quantile of `mcmc.summary` and `mcmc.geweke` (§S4, §S6, §S8) | R's ported: two-pass `mean` (`src/main/summary.c:479-507`), `cov.c`'s variance about it (`:200-218`, `:262-266`), `quantile.R`'s type-7 formula (`:57-67`) | `stat.mean`'s one pass and `stat.quantile`'s formula, criterion 6's tolerance absorbing the gap |
+| **12** | Fused multiply-adds in `cov.c`'s variance loop (§S8) | D286's rule, read from `stats.so`'s disassembly at M3; unfused if it cannot be read | unfused, the tolerance the only claim |
+| **13** | `fit.glmm`'s answer keys (§S3) | `pql.iterations` the PQL count; `iterations` and `evaluations` the last linear mixed fit's, as `fit.lme`'s; `df.loglik` kept as `logLik.glmmPQL`'s `df` | `iterations` redefined as the PQL count |
+| **14** | PQL's stopping sums (§S3 step 4) | plain sums over the rows in the frame's order, as `fitted.lme` answers them | over `fit.lme`'s sorted order |
+
+- Recommended: **every choice as written.**
+
+**Note to D294 and D295, 2026-12-05.** RFC-0023's second review
+(`docs/rfc/reviews/RFC-0023-review-2026-12-05.md`, SF1, SF3) corrects
+two findings recorded above; neither ruling changes.
+- **D294's third finding is wrong.** Under K15, W = μ(1 − μ) does not
+  underflow to 0 past |η| ≈ 36: the clamp at 36.04 = −ln ε keeps μ at
+  most 1 − 2⁻⁵², so W ≥ 2.2·10⁻¹⁶ for every η, and no E114 arises there.
+  Y14's ruling rests on its other ground: under K15, `bacteria`'s PQL
+  start is `fit.logistic`'s IRLS, not R's. R's own `logit` is also
+  restated: g⁻¹ is t/(1 + t), t = e^η replaced by ε or 1/ε beyond ±30
+  (`family.c:57`, `:84-86`).
+- **D295 choice 11's `var` citation is the wrong path.** `coda` calls
+  `var` on a matrix with no `use`, which reaches `cov_na_1`
+  (`src/library/stats/src/cov.c:221-240`, `:332-333`, dispatched at
+  `:706-707`, `:723-727`); `:200-218` and `:262-266` are
+  `cov_complete1`'s, reached only by `summary.mcmc` on a one-variable
+  chain. The values agree with no NA; choice 12's disassembly reads
+  `cov_na_1`'s loop.
+
+## D296 — RFC-0023: a negative PQL working weight
+
+**Raised 2026-12-05** by RFC-0023's second review
+(`docs/rfc/reviews/RFC-0023-review-2026-12-05.md`, B1). The revised RFC
+refused with E114 any W ≤ 0 in `fit.glmm`'s updates. R does not stop:
+- `glmmPQL` forms W = w·μ′²/V(μ) and invwt = 1/W with no check (MASS
+  `R/glmmPQL.R:103-104`), and `varFixed`'s weight is 1/√|invwt|
+  (`nlme` `R/varFunc.R:238`), finite and positive for a finite negative W.
+- Under the binomial's `log` link, which Y3 A admits
+  (`crates/bund2-stdlib/src/biomath/model/glm.rs:243-249`), η > 0 gives
+  μ > 1 and V(μ) = μ(1 − μ) < 0 (`:270`); under the Poisson's
+  `identity`, μ = η can be negative and V(μ) = μ < 0 (`:136`, `:271`).
+- §S1's rule, under D292's rulings, is that where R is silent Bund2
+  answers what R answers; B12 is not engaged, as the weight is finite.
+
+- Blocks: RFC-0023's acceptance
+- Depends on: D292 (Y3, Y6), D250 (B12), D282 (W10)
+- Status: **RESOLVED** by the repository owner, 2026-12-05, as
+  recommended: "follow recommendations", given on the second review's
+  findings. *(Raised and ruled the same day.)*
+
+| | Question | Options | Recommended |
+|---|---|---|---|
+| **1** | A finite W < 0 in `fit.glmm`'s updates | **A** answered as R answers it, the weight √\|W\| as `varFixed`'s `abs` makes it. **B** E114, a stated departure from §S1's rule | **A** |
+
+W = 0/0, as at η = 0 under the Poisson's `sqrt`, stays E114: R's invwt
+is NaN there and its fit fails too.
+
+**Note to D295, 2026-12-05 (third review).** RFC-0023's third review
+(`docs/rfc/reviews/RFC-0023-review-2026-12-05-2.md`, SF1, N1) corrects
+choice 11's citations; the ruling does not change.
+- **R's `mean` runs to `summary.c:518`, not `:507`.** Where Σx
+  overflows it sums x/n instead (`:487`, `:491-499`) and takes its second
+  pass as t += (x − s)/n, s += t (`:508-516`), so R's mean of finite
+  draws is finite. Choice 11's port takes `:479-516`, both branches.
+- **`cov_na_1` takes its own mean**, `MEAN_` (`cov.c:221-240`), which has
+  no such fallback; it equals `mean`'s whenever Σx is finite.
+- **`coda` calls `var` once per column** (`apply(…, 2, var)`,
+  `mcmclist.R:155`, `output.R:498`), on a vector, not on a matrix; the
+  path, `cov_na_1` under `use = "everything"`, is the same.
+
+## D297 — `mcmc.ess`'s variance is Bund2's, not R's `var`
+
+**Raised 2026-12-05** by RFC-0023's third review
+(`docs/rfc/reviews/RFC-0023-review-2026-12-05-2.md`, SF2). RFC-0022 §S3 8
+names R's `var` as `stats.so`'s `C_cov`, its fused sites to be read at
+M4 (`docs/rfc/RFC-0022-mixed-models-and-mcmc.md:585-593`). `mcmc.ess`,
+shipped in 0.60.0, computes n·var/S(0) with `describe::variance`
+(`crates/bund2-stdlib/src/biomath/mcmc/ess.rs:40`, `:224`), Bund2's
+one-pass mean and an unfused sum of squares
+(`crates/bund2-stdlib/src/biomath/describe.rs:36-39`), and `spectrum0`'s
+constant test takes the residuals' sd the same way (`mcmc/ess.rs:166`).
+R's `var` is `cov_na_1`: a two-pass mean (`cov.c:221-240`) and its own
+loop (`:332-333`). The two agree to rounding, not bit for bit;
+RFC-0022's criteria passed within their tolerances. RFC-0023 ports R's
+`var` for `mcmc.summary` (D295 choice 11), so after it the family would
+compute both.
+
+- Blocks: nothing. RFC-0023 leaves `mcmc.ess` as it is either way.
+- Depends on: D295 (choice 11), D286, D288 (choice 6), D291
+- Status: **RESOLVED** by the repository owner, 2026-12-05, as
+  recommended: **B**
+
+| | Question | Options | Recommended |
+|---|---|---|---|
+| **1** | `mcmc.ess`'s and `spectrum0`'s variance | **A** keep Bund2's, recorded here as a deviation from RFC-0022 §S3 8; the family computes R's `var` in `mcmc.summary` and Bund2's in `mcmc.ess`. **B** align both with `cov_na_1` in a later RFC or work item, changing `mcmc.ess`'s answers in the last bits, its criteria re-run | **B**: one variance in the family, and the one RFC-0022 named |
+
+**Ruled: B**, by the repository owner, 2026-12-05. `mcmc.ess` and
+`spectrum0`'s constant test move to `cov_na_1`'s variance in a later
+RFC or work item, not in RFC-0023, which still leaves `mcmc.ess` as it
+is; that change re-runs RFC-0022's `mcmc.ess` criteria and states the
+last-bit change in its release notes. Until it lands, the family
+computes both variances, and RFC-0023 §S11 7's A4 stands.
