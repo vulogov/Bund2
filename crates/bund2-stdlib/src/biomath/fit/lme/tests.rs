@@ -661,3 +661,312 @@ fn the_dot_form_takes_its_answer_to_the_workbench() {
     .unwrap_or_else(|e| panic!("{e}"));
     assert!(i.pull().is_none());
 }
+
+// RFC-0023 criterion 3: the internal fixed-weights path, against R 4.6.2's
+// nlme 3.1-171 lme(…, method = "ML", weights = varFixed(~ v)), and M1's
+// threaded word and shared count. `lme_weighted_r.txt` is written once by
+// `lme_weighted.R`; no test runs R.
+
+const RW: &str = include_str!("../../fixtures/lme_weighted_r.txt");
+
+/// The levels R wrote for a factor, from its "# … levels:" comment.
+fn levels_of(key: &str) -> Vec<String> {
+    let head = format!("# {key} levels: ");
+    let line = RW
+        .lines()
+        .find(|l| l.starts_with(&head))
+        .unwrap_or_else(|| panic!("{key} has no levels line"));
+    line[head.len()..]
+        .trim_end()
+        .split(" | ")
+        .map(str::to_string)
+        .collect()
+}
+
+fn w_factor(key: &str) -> (BundValue, BundValue) {
+    let ls = levels_of(key);
+    let cells = BundValue::list(
+        fixture(RW, key)
+            .iter()
+            .map(|c| s(&ls[*c as usize - 1]))
+            .collect(),
+    );
+    (cells, BundValue::list(ls.iter().map(|l| s(l)).collect()))
+}
+
+fn w_orth() -> BundValue {
+    let f = |k: &str| fixture(RW, &format!("orth.{k}"));
+    let (sex, sex_levels) = w_factor("orth.Sex");
+    frame(
+        vec![
+            ("distance", floats(&f("distance"))),
+            ("age", floats(&f("age"))),
+            ("Subject", ints(&f("Subject"))),
+            ("Sex", sex),
+        ],
+        vec![("Sex", sex_levels)],
+    )
+}
+
+fn w_oats() -> BundValue {
+    let f = |k: &str| fixture(RW, &format!("oats.{k}"));
+    let (block, bl) = w_factor("oats.Block");
+    let (variety, vl) = w_factor("oats.Variety");
+    frame(
+        vec![
+            ("yield", floats(&f("yield"))),
+            ("nitro", floats(&f("nitro"))),
+            ("Block", block),
+            ("Variety", variety),
+        ],
+        vec![("Block", bl), ("Variety", vl)],
+    )
+}
+
+fn w_bact() -> BundValue {
+    let f = |k: &str| fixture(RW, &format!("bact.{k}"));
+    let (trt, tl) = w_factor("bact.trt");
+    frame(
+        vec![
+            ("z", floats(&f("z"))),
+            ("week2", floats(&f("week2"))),
+            ("trt", trt),
+            ("ID", ints(&f("ID"))),
+        ],
+        vec![("trt", tl)],
+    )
+}
+
+/// The weighted fit, as `fit.glmm` will reach it: by ML, its refusals
+/// naming `word`, its calls counted from `calls`.
+fn weighted(
+    word: &str,
+    f: &BundValue,
+    y: &str,
+    fixed: &[&str],
+    random: BundValue,
+    v: &[f64],
+    calls: &mut u64,
+) -> Result<BTreeMap<String, BundValue>, String> {
+    let o = super::read_opts(&ml()).map_err(|e| e.0.to_string())?;
+    let ops = [f, &s(y), &strs(fixed), &random];
+    let a = super::fit(word, ops, &o, Some(v), calls).map_err(|e| e.0.to_string())?;
+    Ok(a.as_map().ok_or(format!("{a:?}"))?.clone())
+}
+
+/// Criterion 3's keys and tolerances against R's `case`.
+fn against_weighted(
+    case: &str,
+    m: &BTreeMap<String, BundValue>,
+    labels: &dyn Fn(usize, &BundValue) -> Vec<f64>,
+) {
+    let f = |k: &str| fixture(RW, &format!("{case}.{k}"));
+    for k in ["coef", "se", "sigma", "t"] {
+        near(&format!("{case} {k}"), &nums(&m[k]), &f(k));
+    }
+    // loglik, with varFixed's constant, within 10⁻⁸.
+    let (ll, want) = (nums(&m["loglik"])[0], f("loglik")[0]);
+    assert!(
+        (ll - want).abs() <= 1e-8 * want.abs() * 2.0,
+        "{case} loglik: {ll} against {want}"
+    );
+    near(&format!("{case} vcov"), &by_columns(&m["vcov"]), &f("vcov"));
+    assert_eq!(nums(&m["df"]), f("df"), "{case} df");
+    assert_eq!(nums(&m["df.loglik"]), f("dfloglik"), "{case} df.loglik");
+    assert_eq!(nums(&m["n"]), f("n"), "{case} n");
+    assert_eq!(nums(&m["ngroups"]), f("ngroups"), "{case} ngroups");
+    let levels = m["random"].as_list().unwrap_or_else(|| panic!("random"));
+    for (i, lv) in levels.iter().enumerate() {
+        let l = i + 1;
+        let lm = lv.as_map().unwrap_or_else(|| panic!("level {l}"));
+        let g = |k: &str| fixture(RW, &format!("{case}.re{l}.{k}"));
+        near(&format!("{case} re{l} sd"), &nums(&lm["sd"]), &g("sd"));
+        for (a, b) in by_columns(&lm["corr"]).iter().zip(g("corr")) {
+            assert!((a - b).abs() <= 1e-6, "{case} re{l} corr: {a} against {b}");
+        }
+        near(
+            &format!("{case} re{l} effects"),
+            &by_columns(&lm["effects"]),
+            &g("effects"),
+        );
+        let ls = lm["levels"].as_list().unwrap_or_else(|| panic!("levels"));
+        let mut codes: Vec<Vec<f64>> = vec![Vec::new(); l];
+        for v in ls.iter() {
+            for (k, c) in labels(l, v).into_iter().enumerate() {
+                codes[k].push(c);
+            }
+        }
+        assert_eq!(codes.concat(), g("labels"), "{case} re{l} levels");
+    }
+    near(
+        &format!("{case} fitted"),
+        &by_columns(&m["fitted"]),
+        &f("fitted"),
+    );
+    near(
+        &format!("{case} residuals"),
+        &by_columns(&m["residuals"]),
+        &f("residuals"),
+    );
+}
+
+#[test]
+fn weighted_one_level() {
+    let v = fixture(RW, "orth.v");
+    let mut calls = 0;
+    let m = weighted(
+        "fit.lme",
+        &w_orth(),
+        "distance",
+        &["age", "Sex"],
+        random(s("Subject"), &[]),
+        &v,
+        &mut calls,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(text(&m["method"]), ["ML"]);
+    against_weighted("w.orth", &m, &int_label);
+}
+
+#[test]
+fn weighted_nested_levels_with_a_negative_covariate() {
+    // v = nitro − 0.3 is negative for nitro 0 and 0.2: varFixed takes |v|
+    // (D296).
+    let v = fixture(RW, "oats.v");
+    assert!(v.iter().any(|x| *x < 0.0));
+    let mut calls = 0;
+    let m = weighted(
+        "fit.lme",
+        &w_oats(),
+        "yield",
+        &["nitro"],
+        random(strs(&["Block", "Variety"]), &[]),
+        &v,
+        &mut calls,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    against_weighted("w.oats", &m, &oats_label);
+}
+
+#[test]
+fn weighted_random_slope() {
+    let v = fixture(RW, "orth.v10");
+    let mut calls = 0;
+    let m = weighted(
+        "fit.lme",
+        &w_orth(),
+        "distance",
+        &["age"],
+        random(s("Subject"), &["age"]),
+        &v,
+        &mut calls,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    against_weighted("w.slope", &m, &int_label);
+}
+
+#[test]
+fn weighted_first_pql_fit_of_bacteria() {
+    // glmmPQL's first linear mixed fit: z and invwt from glm's start.
+    let v = fixture(RW, "bact.invwt");
+    let mut calls = 0;
+    let t = std::time::Instant::now();
+    let m = weighted(
+        "fit.glmm",
+        &w_bact(),
+        "z",
+        &["trt", "week2"],
+        random(s("ID"), &[]),
+        &v,
+        &mut calls,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    eprintln!(
+        "RFC-0023 §S11 2: bacteria's weighted fit, 220 rows, 50 groups: {:?}, {calls} calls",
+        t.elapsed()
+    );
+    assert_eq!(
+        text(&m["names"]),
+        ["(intercept)", "trt.drug+", "trt.placebo", "week2"]
+    );
+    against_weighted("w.bact", &m, &int_label);
+}
+
+#[test]
+fn weighted_refusals_name_the_word_and_share_the_count() {
+    let v = fixture(RW, "orth.v");
+    let r = || random(s("Subject"), &[]);
+    let mut calls = 0;
+    let e = weighted("fit.glmm", &w_orth(), "nope", &["age"], r(), &v, &mut calls)
+        .err()
+        .unwrap_or_else(|| panic!("answered"));
+    assert_eq!(
+        e,
+        "FIT.GLMM: E101 response is outside fit.glmm's domain: no column \"nope\""
+    );
+    // A count already near the cap is the caller's, shared.
+    let mut calls = super::CALL_CAP - 3;
+    let e = weighted(
+        "fit.glmm",
+        &w_orth(),
+        "distance",
+        &["age"],
+        r(),
+        &v,
+        &mut calls,
+    )
+    .err()
+    .unwrap_or_else(|| panic!("answered"));
+    assert_eq!(
+        e,
+        "FIT.GLMM: E111 the count of objective calls exceeds its cap of 10000000"
+    );
+    // v = 0 makes the weight ∞, where R's optim stops on its first value.
+    let mut zero = v.clone();
+    zero[5] = 0.0;
+    let mut calls = 0;
+    let e = weighted(
+        "fit.glmm",
+        &w_orth(),
+        "distance",
+        &["age"],
+        r(),
+        &zero,
+        &mut calls,
+    )
+    .err()
+    .unwrap_or_else(|| panic!("answered"));
+    assert!(e.starts_with("FIT.GLMM: E114"), "{e}");
+    assert!(e.contains("the variance weights"), "{e}");
+}
+
+#[test]
+fn fit_lme_counts_from_a_fresh_count() {
+    // fit.lme's own fit is unchanged by the shared count: the same answer
+    // through the word and through `fit` with a fresh count.
+    let via_word = lme(
+        &orth(),
+        "distance",
+        &["age"],
+        random(s("Subject"), &["age"]),
+        ml(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let o = super::read_opts(&ml()).unwrap_or_else(|e| panic!("{}", e.0));
+    let mut calls = 0;
+    let direct = super::fit(
+        "fit.lme",
+        [
+            &orth(),
+            &s("distance"),
+            &strs(&["age"]),
+            &random(s("Subject"), &["age"]),
+        ],
+        &o,
+        None,
+        &mut calls,
+    )
+    .unwrap_or_else(|e| panic!("{}", e.0));
+    assert_eq!(BundValue::map(via_word).display(), direct.display());
+    assert!(calls > 0);
+}

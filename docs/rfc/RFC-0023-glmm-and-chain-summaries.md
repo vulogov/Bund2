@@ -823,6 +823,11 @@ is unchanged.
    reads N rows. On `bacteria` and `epil`, a few hundred rows each, M1
    measures it and records the time a fit takes at Tier 0's native
    speed.
+   **Measured at M1 (2026-12-05):** `bacteria`'s first PQL fit, 220
+   rows in 50 groups, takes 2.2 ms and 69 counted calls in a release
+   build on the owner's arm64 Mac (`fit/lme/tests.rs`,
+   `weighted_first_pql_fit_of_bacteria`), so about 20 ms for `niter`
+   10's fits. `epil`'s is measured with its fixture at M2.
 3. **`fit.lme`'s port can take weights** without changing its unweighted
    answers: the weighted path is a new branch, and RFC-0022's criteria 2
    and 3 and the `mixed_mcmc` example pass unchanged.

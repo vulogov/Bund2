@@ -4,7 +4,12 @@
 // observations per group (:292-298), its optimiser call under
 // lmeControl(opt = "optim") (:319-346), MEestimate's estimates (:685-740),
 // the fitted values and residuals of fitted.lmeStruct (:2735-2770), and
-// summary.lme's tTable (:2510-2530). nlme is GPL (>= 2).
+// summary.lme's tTable (:2510-2530); and, for RFC-0023's fixed variance
+// weights, varFixed's weights and constant (R/varFunc.R:199-240),
+// recalc.varFunc (:166-172), recalc.modelStruct's order
+// (R/modelStruct.R:78-85), logLik.reStruct's non-finite test
+// (R/reStruct.R:279-282) and MEestimate's log-likelihood with the
+// constant (R/lme.R:707-729). nlme is GPL (>= 2).
 
 //! RFC-0022 §S2, §S3: `fit.lme` (`frame response fixed random opts --
 //! fit`), a linear mixed-effects model as `nlme`'s `lme` fits it under
@@ -19,8 +24,15 @@
 //! **Options:** `method` (`"reml"`, the default, or `"ml"`), `na`
 //! (`"refuse"` or `"omit"`), `intercept` (the fixed part's, true),
 //! `maxit` (an INTEGER ≥ 1, 50), `reltol` (a positive number, 10⁻¹²),
-//! `niter.em` (an INTEGER ≥ 0, 25). `weights` and `offset` are E101: `lme`
-//! has neither.
+//! `niter.em` (an INTEGER ≥ 0, 25). `weights` and `offset` are E101:
+//! `lme` takes variance weights and refuses an offset, and Bund2's
+//! `fit.lme` refuses both (RFC-0023 Y12).
+//!
+//! **Fixed variance weights** (RFC-0023 §S3 step 3) are an internal path,
+//! for `fit.glmm`: `varFixed(~ v)`, each row's weight 1/√|v| carried with it
+//! through the sort, the start and EM on the unweighted model, then no
+//! decomposition, every objective call weighting the rows and adding the
+//! constant Σ log of the weights.
 //!
 //! **The fit** (§S3) is `nlme`'s, step for step: the rows sorted by the
 //! groups, the condensed model and its decomposition, the start and its EM
@@ -54,7 +66,8 @@ use super::super::refuse::Refusal;
 mod nlme;
 mod qr;
 
-/// The word.
+/// The word, which [`fit_lme`] passes to the functions below; another
+/// word reaching them passes its own (RFC-0023 §S3).
 const W: &str = "fit.lme";
 
 /// `lmeControl`'s `msMaxIter` and `niterEM`, and X3's `reltol`.
@@ -102,7 +115,7 @@ fn read_opts(v: &BundValue) -> Result<Opts, Error> {
                     _ => return Err(bad()),
                 }
             }
-            "intercept" => o.intercept = boolean(k, x)?,
+            "intercept" => o.intercept = boolean(W, k, x)?,
             "maxit" => o.maxit = count(W, k, x)?,
             "reltol" => o.reltol = positive(W, k, x)?,
             "niter.em" => {
@@ -124,10 +137,10 @@ fn read_opts(v: &BundValue) -> Result<Opts, Error> {
     Ok(o)
 }
 
-fn boolean(key: &str, x: &BundValue) -> Result<bool, Error> {
+fn boolean(w: &str, key: &str, x: &BundValue) -> Result<bool, Error> {
     match x.unboxed() {
         BundValue::Bool(b, _) if x.dt() == BOOL => Ok(*b),
-        _ => Err(domain(W, key, x.summary(WIDTH))),
+        _ => Err(domain(w, key, x.summary(WIDTH))),
     }
 }
 
@@ -138,10 +151,10 @@ struct Random {
     intercept: bool,
 }
 
-fn read_random(f: &Frame, v: &BundValue) -> Result<Random, Error> {
+fn read_random(w: &str, f: &Frame, v: &BundValue) -> Result<Random, Error> {
     let m = match v.as_map() {
         Some(m) if v.dt() == MAP => m,
-        _ => return Err(domain(W, "random", v.summary(WIDTH))),
+        _ => return Err(domain(w, "random", v.summary(WIDTH))),
     };
     let mut groups_v = None;
     let mut terms = Vec::new();
@@ -149,20 +162,20 @@ fn read_random(f: &Frame, v: &BundValue) -> Result<Random, Error> {
     for (k, x) in m {
         match k.as_str() {
             "groups" => groups_v = Some(x),
-            "terms" => terms = code::read_terms_as(W, "random.terms", f, x)?,
-            "intercept" => intercept = boolean("random.intercept", x)?,
+            "terms" => terms = code::read_terms_as(w, "random.terms", f, x)?,
+            "intercept" => intercept = boolean(w, "random.intercept", x)?,
             _ => {
                 return Err(domain(
-                    W,
+                    w,
                     "random",
                     format!("an unknown key {}", render::text(k)),
                 ));
             }
         }
     }
-    let bad = |x: &BundValue| domain(W, "random.groups", x.summary(WIDTH));
+    let bad = |x: &BundValue| domain(w, "random.groups", x.summary(WIDTH));
     let Some(gv) = groups_v else {
-        return Err(domain(W, "random", "no key \"groups\"".into()));
+        return Err(domain(w, "random", "no key \"groups\"".into()));
     };
     let names: Vec<String> = if gv.dt() == STRING {
         vec![gv.as_str().ok_or_else(|| bad(gv))?]
@@ -184,14 +197,14 @@ fn read_random(f: &Frame, v: &BundValue) -> Result<Random, Error> {
     for (i, n) in names.iter().enumerate() {
         if f.index(n).is_none() {
             return Err(domain(
-                W,
+                w,
                 "random.groups",
                 format!("no column {}", render::text(n)),
             ));
         }
         if names[..i].contains(n) {
             return Err(domain(
-                W,
+                w,
                 "random.groups",
                 format!("{} twice", render::text(n)),
             ));
@@ -199,7 +212,7 @@ fn read_random(f: &Frame, v: &BundValue) -> Result<Random, Error> {
     }
     if !intercept && terms.is_empty() {
         return Err(domain(
-            W,
+            w,
             "random",
             "no columns, with no intercept and no terms".into(),
         ));
@@ -212,10 +225,10 @@ fn read_random(f: &Frame, v: &BundValue) -> Result<Random, Error> {
 }
 
 /// A column's index, which an earlier step found.
-fn index(f: &Frame, n: &str) -> Result<usize, Error> {
+fn index(w: &str, f: &Frame, n: &str) -> Result<usize, Error> {
     f.index(n).ok_or_else(|| {
         Error::internal(format!(
-            "{W}: column {n:?} was found by an earlier step and is gone"
+            "{w}: column {n:?} was found by an earlier step and is gone"
         ))
     })
 }
@@ -223,16 +236,17 @@ fn index(f: &Frame, n: &str) -> Result<usize, Error> {
 /// Each term column's kind, refusing a STRING or a column of no kind as
 /// `model.matrix` does, E101 naming `op`.
 fn kinds_of(
+    w: &str,
     f: &Frame,
     op: &str,
     terms: &[Vec<String>],
     kinds: &mut BTreeMap<String, Kind>,
 ) -> Result<(), Error> {
     for c in code::variable_order(terms) {
-        let k = f.kind(index(f, &c)?);
+        let k = f.kind(index(w, f, &c)?);
         if matches!(k, Kind::Text | Kind::Unknown) {
             return Err(domain(
-                W,
+                w,
                 op,
                 format!("column {} is {}", render::text(&c), k.word()),
             ));
@@ -246,6 +260,7 @@ fn kinds_of(
 /// term with one used level refused, the plan, and two columns of one name
 /// refused, as `model.matrix` codes a design (RFC-0018 §S2).
 fn columns_of(
+    w: &str,
     f: &Frame,
     op: &str,
     terms: &[Vec<String>],
@@ -273,7 +288,7 @@ fn columns_of(
         {
             let level = ls.first().map_or("none".to_string(), |l| render::text(l));
             return Err(domain(
-                W,
+                w,
                 op,
                 format!(
                     "term {}, {}, has one used level, {level}",
@@ -283,14 +298,14 @@ fn columns_of(
             ));
         }
     }
-    let columns = code::plan(W, terms, kinds, &used, intercept)?;
+    let columns = code::plan(w, terms, kinds, &used, intercept)?;
     for (j, c) in columns.iter().enumerate() {
         if let Some(e) = columns
             .get(..j)
             .and_then(|b| b.iter().find(|e| e.name == c.name))
         {
             return Err(domain(
-                W,
+                w,
                 op,
                 format!(
                     "column name {} is both {} and {}",
@@ -352,14 +367,14 @@ fn grouping(codes: &[Vec<usize>], names: &[Vec<BundValue>], order: &[usize]) -> 
 }
 
 /// Every value finite, or E114 naming it (B12).
-fn finite(what: &str, xs: &[f64]) -> Result<(), Error> {
+fn finite(w: &str, what: &str, xs: &[f64]) -> Result<(), Error> {
     if xs.iter().all(|x| x.is_finite()) {
         Ok(())
     } else {
         Err(Refusal::Overflow {
             expression: what.into(),
         }
-        .error(W))
+        .error(w))
     }
 }
 
@@ -389,9 +404,9 @@ fn matrix(rows: usize, cols: usize, at: impl Fn(usize, usize) -> f64) -> BundVal
 }
 
 /// σ = 0: an exact fit (`internal_EM`'s "Overfitted model!").
-fn overfitted() -> Error {
+fn overfitted(w: &str) -> Error {
     domain(
-        W,
+        w,
         "response",
         "an exact fit: the residual standard deviation is 0".into(),
     )
@@ -399,16 +414,23 @@ fn overfitted() -> Error {
 
 /// E106 for a singular backsolve: at the fixed level, naming the first
 /// column `dqrdc2` pivoted out.
-fn singular(level: usize, fixed: usize, pivot: &[usize], rank: usize, names: &[String]) -> Error {
+fn singular(
+    w: &str,
+    level: usize,
+    fixed: usize,
+    pivot: &[usize],
+    rank: usize,
+    names: &[String],
+) -> Error {
     if level == fixed
         && let Some(name) = pivot.get(rank).and_then(|&c| names.get(c))
     {
         return Refusal::SingularColumn {
             column: render::text(name),
         }
-        .error(W);
+        .error(w);
     }
-    Refusal::Singular.error(W)
+    Refusal::Singular.error(w)
 }
 
 /// `fit.lme` (`frame response fixed random opts -- fit`).
@@ -420,33 +442,57 @@ pub(crate) fn fit_lme(vm: &mut dyn Vm) -> Result<(), Error> {
             v.len()
         )));
     };
-    let f = check::check(W, "frame", frame_v)?;
     let o = read_opts(opts_v)?;
+    let mut calls: u64 = 0;
+    let answer = fit(
+        W,
+        [frame_v, response_v, fixed_v, random_v],
+        &o,
+        None,
+        &mut calls,
+    )?;
+    vm.push(answer);
+    Ok(())
+}
+
+/// The fit of `fit.lme`'s four operands under `o`, every refusal naming
+/// `w`. `covariate`, when given, is `varFixed`'s covariate v for each of
+/// the frame's rows, the rows weighted by 1/√|v| (RFC-0023 §S3 step 3);
+/// `calls` counts the EM iterations and objective calls against
+/// `CALL_CAP`, so that a caller fitting repeatedly shares one count.
+fn fit(
+    w: &str,
+    [frame_v, response_v, fixed_v, random_v]: [&BundValue; 4],
+    o: &Opts,
+    covariate: Option<&[f64]>,
+    calls: &mut u64,
+) -> Result<BundValue, Error> {
+    let f = check::check(w, "frame", frame_v)?;
     // The response, as model.matrix reads it.
     let response = match response_v.as_str() {
         Some(s) if response_v.dt() == STRING => s,
-        _ => return Err(domain(W, "response", response_v.summary(WIDTH))),
+        _ => return Err(domain(w, "response", response_v.summary(WIDTH))),
     };
     let ri = f.index(&response).ok_or_else(|| {
         domain(
-            W,
+            w,
             "response",
             format!("no column {}", render::text(&response)),
         )
     })?;
-    let fixed = code::read_terms_as(W, "fixed", &f, fixed_v)?;
+    let fixed = code::read_terms_as(w, "fixed", &f, fixed_v)?;
     if !o.intercept && fixed.is_empty() {
         return Err(domain(
-            W,
+            w,
             "fixed",
             "no columns, with no intercept and no terms".into(),
         ));
     }
-    let random = read_random(&f, random_v)?;
+    let random = read_random(w, &f, random_v)?;
     for (op, terms) in [("fixed", &fixed), ("random.terms", &random.terms)] {
         if let Some(t) = terms.iter().position(|t| t.contains(&response)) {
             return Err(domain(
-                W,
+                w,
                 op,
                 format!(
                     "term {} reads the response {}",
@@ -459,14 +505,14 @@ pub(crate) fn fit_lme(vm: &mut dyn Vm) -> Result<(), Error> {
     let rk = f.kind(ri);
     if !matches!(rk, Kind::Numeric | Kind::Logical) {
         return Err(domain(
-            W,
+            w,
             "response",
             format!("column {} is {}", render::text(&response), rk.word()),
         ));
     }
     let mut kinds: BTreeMap<String, Kind> = BTreeMap::new();
-    kinds_of(&f, "fixed", &fixed, &mut kinds)?;
-    kinds_of(&f, "random.terms", &random.terms, &mut kinds)?;
+    kinds_of(w, &f, "fixed", &fixed, &mut kinds)?;
+    kinds_of(w, &f, "random.terms", &random.terms, &mut kinds)?;
     // The rows: no NONE in any column the three parts read.
     let mut reads = vec![ri];
     for c in code::variable_order(&fixed)
@@ -474,14 +520,14 @@ pub(crate) fn fit_lme(vm: &mut dyn Vm) -> Result<(), Error> {
         .chain(code::variable_order(&random.terms).iter())
         .chain(random.groups.iter())
     {
-        let i = index(&f, c)?;
+        let i = index(w, &f, c)?;
         if !reads.contains(&i) {
             reads.push(i);
         }
     }
-    let rows = code::kept(W, &f, &reads, o.missing)?;
+    let rows = code::kept(w, &f, &reads, o.missing)?;
     if rows.is_empty() {
-        return Err(domain(W, "frame", "no rows".into()));
+        return Err(domain(w, "frame", "no rows".into()));
     }
     let n = rows.len();
     // The groups, each read as RFC-0020's `groups` reads labels.
@@ -493,12 +539,13 @@ pub(crate) fn fit_lme(vm: &mut dyn Vm) -> Result<(), Error> {
             .iter()
             .map(|&r| cells.get(r).cloned().unwrap_or_else(BundValue::none))
             .collect();
-        let (c, ls) = groups(W, "random.groups", "the rows", &BundValue::list(labels), n)?;
+        let (c, ls) = groups(w, "random.groups", "the rows", &BundValue::list(labels), n)?;
         codes.push(c);
         names.push(ls);
     }
-    let xcols = columns_of(&f, "fixed", &fixed, &kinds, &rows, o.intercept)?;
+    let xcols = columns_of(w, &f, "fixed", &fixed, &kinds, &rows, o.intercept)?;
     let zcols = columns_of(
+        w,
         &f,
         "random.terms",
         &random.terms,
@@ -509,7 +556,7 @@ pub(crate) fn fit_lme(vm: &mut dyn Vm) -> Result<(), Error> {
     let (p, q, levels) = (xcols.len(), zcols.len(), random.groups.len());
     if n <= p {
         return Err(domain(
-            W,
+            w,
             "frame",
             format!("{n} observations for {p} coefficients"),
         ));
@@ -519,7 +566,7 @@ pub(crate) fn fit_lme(vm: &mut dyn Vm) -> Result<(), Error> {
             what: "the designs' cells".into(),
             cap: CAP,
         }
-        .error(W));
+        .error(w));
     }
     let npar = levels * q * (q + 1) / 2;
     if npar as u64 > K_CAP {
@@ -527,17 +574,17 @@ pub(crate) fn fit_lme(vm: &mut dyn Vm) -> Result<(), Error> {
             what: format!("{npar} variance parameters"),
             cap: K_CAP,
         }
-        .error(W));
+        .error(w));
     }
     if o.niter_em > CALL_CAP {
         return Err(Refusal::Cap {
             what: format!("{} EM iterations", o.niter_em),
             cap: CALL_CAP,
         }
-        .error(W));
+        .error(w));
     }
-    let x = code::cells(W, &f, &xcols, &rows)?;
-    let z = code::cells(W, &f, &zcols, &rows)?;
+    let x = code::cells(w, &f, &xcols, &rows)?;
+    let z = code::cells(w, &f, &zcols, &rows)?;
     let yv: Vec<f64> = rows
         .iter()
         .map(|&r| {
@@ -557,7 +604,29 @@ pub(crate) fn fit_lme(vm: &mut dyn Vm) -> Result<(), Error> {
             .unwrap_or(std::cmp::Ordering::Equal)
     });
     let grp = grouping(&codes, &names, &order);
+    // varFixed's weights, each row's carried with it (varFunc.R:236-238).
+    let weights = match covariate {
+        None => None,
+        Some(v) => {
+            let wv: Vec<f64> = rows
+                .iter()
+                .map(|&r| {
+                    v.get(r).map(|c| 1.0 / c.abs().sqrt()).ok_or_else(|| {
+                        Error::internal(format!(
+                            "{w}: the variance covariate has {} rows and the frame row {} \
+                             was kept",
+                            v.len(),
+                            r + 1
+                        ))
+                    })
+                })
+                .collect::<Result<_, _>>()?;
+            finite(w, "the variance weights", &wv)?;
+            Some(wv)
+        }
+    };
     let fit = Fit {
+        word: w,
         n,
         p,
         q,
@@ -566,18 +635,18 @@ pub(crate) fn fit_lme(vm: &mut dyn Vm) -> Result<(), Error> {
         x: &x,
         z: &z,
         y: &yv,
+        weights: weights.as_deref(),
         order: &order,
         grp: &grp,
         xnames: xcols.iter().map(|c| c.name.clone()).collect(),
         znames: zcols.iter().map(|c| c.name.clone()).collect(),
     };
-    let answer = fit.run(&o, &random.groups)?;
-    vm.push(answer);
-    Ok(())
+    fit.run(o, &random.groups, calls)
 }
 
 /// The model, coded and sorted.
 struct Fit<'a> {
+    word: &'a str,
     n: usize,
     p: usize,
     q: usize,
@@ -586,6 +655,8 @@ struct Fit<'a> {
     x: &'a [Vec<f64>],
     z: &'a [Vec<f64>],
     y: &'a [f64],
+    /// `varFixed`'s weight of each kept row, in the frame's order.
+    weights: Option<&'a [f64]>,
     order: &'a [usize],
     grp: &'a Grouping,
     xnames: Vec<String>,
@@ -593,7 +664,8 @@ struct Fit<'a> {
 }
 
 impl Fit<'_> {
-    fn run(&self, o: &Opts, group_names: &[String]) -> Result<BundValue, Error> {
+    fn run(&self, o: &Opts, group_names: &[String], calls: &mut u64) -> Result<BundValue, Error> {
+        let w = self.word;
         let (n, p, q, ql) = (self.n, self.p, self.q, self.levels);
         let rml = usize::from(self.reml);
         // MEdims: ncols innermost first, then p, then 1.
@@ -604,7 +676,7 @@ impl Fit<'_> {
         // lme.R:292-298: the innermost level, dims' first.
         if dd.zx_len[0].iter().copied().max().unwrap_or(0) < q {
             return Err(domain(
-                W,
+                w,
                 "random",
                 format!(
                     "fewer observations than random effects ({q}) in every group of {}",
@@ -644,9 +716,8 @@ impl Fit<'_> {
                 }
                 m[k + k * q] = 0.375 * 0.375 * s / dd.ngrp[l] as f64;
             }
-            pars.extend(nlme::chol_pars(&m, q).ok_or_else(|| Refusal::Singular.error(W))?);
+            pars.extend(nlme::chol_pars(&m, q).ok_or_else(|| Refusal::Singular.error(w))?);
         }
-        let mut calls: u64 = 0;
         let tick = |calls: &mut u64| -> Result<(), Error> {
             *calls += 1;
             if *calls > CALL_CAP {
@@ -654,55 +725,83 @@ impl Fit<'_> {
                     what: "the count of objective calls".into(),
                     cap: CALL_CAP,
                 }
-                .error(W));
+                .error(w));
             }
             Ok(())
         };
-        // MEEM.
+        // MEEM, on the unweighted model under weights too: Initialize.lmeStruct
+        // initialises the reStruct before varFixed's weights apply
+        // (lme.R:2774-2778).
         if o.niter_em > 0 {
             let mut dm = nlme::dm_half(&dd, &pars);
-            let stop = nlme::em(&dd, &zxy, &mut dm, o.niter_em, rml, || tick(&mut calls))?;
+            let stop = nlme::em(&dd, &zxy, &mut dm, o.niter_em, rml, || tick(calls))?;
             match stop {
                 Ok(()) => {}
-                Err(nlme::EmStop::Overfitted) => return Err(overfitted()),
+                Err(nlme::EmStop::Overfitted) => return Err(overfitted(w)),
                 Err(nlme::EmStop::Singular(s, pivot, rank)) => {
-                    return Err(singular(s.level, ql, &pivot, rank, &self.xnames));
+                    return Err(singular(w, s.level, ql, &pivot, rank, &self.xnames));
                 }
             }
             pars.clear();
             for l in 0..ql {
                 let m = nlme::crossprod(&dm, dd.dm_off[l], q);
-                pars.extend(nlme::chol_pars(&m, q).ok_or_else(|| Refusal::Singular.error(W))?);
+                pars.extend(nlme::chol_pars(&m, q).ok_or_else(|| Refusal::Singular.error(w))?);
             }
         }
-        // MEdecomp, then BFGS over −loglik.
-        nlme::decompose(&mut dd, &mut zxy);
+        // The model the objective reads, and the constant it adds.
+        let constant = match self.weights {
+            // MEdecomp (lme.R:306-311), with no constant.
+            None => {
+                nlme::decompose(&mut dd, &mut zxy);
+                0.0
+            }
+            // No MEdecomp: recalc.varFunc's Xy * varWeights, row by row in
+            // the sorted order (varFunc.R:168), and its logLik, the sum of
+            // the weights' logarithms in that order (:237-238). The weighted
+            // model does not depend on the parameters, so it is formed once;
+            // a cell that is not finite makes logLik.reStruct's −∞ at every
+            // parameter (reStruct.R:281), where optim stops on its initial
+            // value, and is E114 here.
+            Some(wt) => {
+                let sorted: Vec<f64> = self.order.iter().map(|&r| wt[r]).collect();
+                for c in 0..dd.zx_cols {
+                    for (s, ws) in sorted.iter().enumerate() {
+                        zxy[s + c * n] *= ws;
+                    }
+                }
+                finite(w, "the weighted model", &zxy)?;
+                sorted.iter().fold(0.0f64, |a, ws| a + ws.ln())
+            }
+        };
+        // BFGS over −loglik, recalc.modelStruct's sum: the constant, then
+        // logLik.reStruct's value (modelStruct.R:78-85, reStruct.R:419-424).
         let mut evaluations: u64 = 0;
         let mut objective = |par: &[f64]| -> Result<f64, Error> {
-            tick(&mut calls)?;
+            tick(calls)?;
             evaluations += 1;
             let mut zx = zxy.clone();
             let ll = nlme::loglik(&dd, &mut zx, &nlme::dm_half(&dd, par), rml, None);
             if ll.value != -f64::MAX && ll.lrss == f64::NEG_INFINITY {
-                return Err(overfitted());
+                return Err(overfitted(w));
             }
-            Ok(-ll.value)
+            Ok(-(constant + ll.value))
         };
         let k = pars.len();
-        let min = bfgs(W, &mut objective, &pars, o.reltol, &vec![NDEPS; k], o.maxit)?;
-        // MEestimate.
+        let min = bfgs(w, &mut objective, &pars, o.reltol, &vec![NDEPS; k], o.maxit)?;
+        // MEestimate, on the model the objective read.
         let dm = nlme::dm_half(&dd, &min.par);
         let mut dc = vec![0.0f64; dd.srows * dd.zx_cols];
         let mut zx = zxy.clone();
         let ll = nlme::loglik(&dd, &mut zx, &dm, rml, Some(&mut dc));
         if ll.value == -f64::MAX {
-            return Err(Refusal::Singular.error(W));
+            return Err(Refusal::Singular.error(w));
         }
         if ll.lrss == f64::NEG_INFINITY {
-            return Err(overfitted());
+            return Err(overfitted(w));
         }
         if let Err(s) = nlme::estimate(&dd, &mut dc) {
             return Err(singular(
+                w,
                 s.level,
                 ql,
                 &ll.fixed_pivot,
@@ -710,7 +809,13 @@ impl Fit<'_> {
                 &self.xnames,
             ));
         }
-        self.answer(group_names, &dd, &dc, &dm, ll.value, &df, &min, evaluations)
+        // rConLin$logLik: the constant plus the reStruct's (lme.R:707, :728).
+        let value = if self.weights.is_some() {
+            constant + ll.value
+        } else {
+            ll.value
+        };
+        self.answer(group_names, &dd, &dc, &dm, value, &df, &min, evaluations)
     }
 
     #[expect(
@@ -728,6 +833,7 @@ impl Fit<'_> {
         min: &super::super::optim::minimise::Minimum,
         evaluations: u64,
     ) -> Result<BundValue, Error> {
+        let w = self.word;
         let (n, p, q, ql) = (self.n, self.p, self.q, self.levels);
         let rml = usize::from(self.reml);
         let srows = dd.srows;
@@ -745,7 +851,7 @@ impl Fit<'_> {
             let mut b = vec![0.0f64; p];
             b[i] = 1.0;
             if qr::dtrsl_upper(dc, rc, srows, p, &mut b) != 0 {
-                return Err(Refusal::Singular.error(W));
+                return Err(Refusal::Singular.error(w));
             }
             for (r, v) in b.iter().enumerate() {
                 rinv[r + i * p] = *v;
@@ -773,12 +879,12 @@ impl Fit<'_> {
         let pv: Vec<f64> = t
             .iter()
             .zip(df)
-            .map(|(t, d)| t_p(W, *t, *d))
+            .map(|(t, d)| t_p(w, *t, *d))
             .collect::<Result<_, _>>()?;
-        finite("the fixed effects", &beta)?;
-        finite("the standard errors", &se)?;
-        finite("the t statistics", &t)?;
-        finite("sigma", &[sigma, loglik])?;
+        finite(w, "the fixed effects", &beta)?;
+        finite(w, "the standard errors", &se)?;
+        finite(w, "the t statistics", &t)?;
+        finite(w, "sigma", &[sigma, loglik])?;
         // The random effects per level, dims' order innermost first.
         let mut effects: Vec<Vec<Vec<f64>>> = Vec::with_capacity(ql);
         let mut start = 0usize;
@@ -802,7 +908,7 @@ impl Fit<'_> {
             let mut d = vec![0.0f64; q * q];
             d.copy_from_slice(&dm[dd.dm_off[l]..dd.dm_off[l] + q * q]);
             if nlme::invert_upper(&mut d, 0, q, q) != 0 {
-                return Err(Refusal::Singular.error(W));
+                return Err(Refusal::Singular.error(w));
             }
             let mut psi = vec![0.0f64; q * q];
             for a in 0..q {
@@ -817,7 +923,7 @@ impl Fit<'_> {
                 }
             }
             let sd: Vec<f64> = (0..q).map(|a| psi[a + a * q].sqrt()).collect();
-            finite("the random effects' standard deviations", &sd)?;
+            finite(w, "the random effects' standard deviations", &sd)?;
             let inv: Vec<f64> = sd.iter().map(|s| 1.0 / s).collect();
             let corr = matrix(q, q, |a, b| {
                 if a == b {
@@ -828,7 +934,7 @@ impl Fit<'_> {
             });
             let ef = &effects[l];
             for row in ef {
-                finite("the random effects", row)?;
+                finite(w, "the random effects", row)?;
             }
             let mut m = BTreeMap::new();
             m.insert(
@@ -865,14 +971,14 @@ impl Fit<'_> {
             }
         }
         for row in &fitted {
-            finite("the fitted values", row)?;
+            finite(w, "the fitted values", row)?;
         }
         let npar = ql * q * (q + 1) / 2;
         let dfl = (p + npar + 1) as f64;
         let nobs = (n - rml * p) as f64;
         let aic = -2.0 * loglik + 2.0 * dfl;
         let bic = -2.0 * loglik + nobs.ln() * dfl;
-        finite("the AIC", &[aic, bic])?;
+        finite(w, "the AIC", &[aic, bic])?;
         let mut m = BTreeMap::new();
         m.insert(
             "method".to_string(),

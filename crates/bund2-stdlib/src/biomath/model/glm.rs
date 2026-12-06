@@ -443,6 +443,15 @@ struct Converged {
     dev: f64,
     iterations: u64,
     halvings: u64,
+    /// The working weights of the last iteration, formed at the top of it
+    /// from the η before its solve (`glm.R:245`), which `glm.fit` answers
+    /// as `weights` (`:358-359`, `:384`): RFC-0023 §S3 step 2's W, kept
+    /// for `fit.glmm`'s start. `fit.glm` answers W at the estimate instead.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by fit.glmm's start, RFC-0023 M2")
+    )]
+    last_w: Vec<f64>,
 }
 
 impl Problem<'_> {
@@ -543,6 +552,7 @@ impl Problem<'_> {
         for iteration in 1..=CAP {
             let (w, z) = self.working(&eta, &mu)?;
             let mut beta = solve(self, &w, &z)?.beta;
+            let last_w = w;
             if let Some(j) = beta.iter().position(|b| !b.is_finite()) {
                 let name = self
                     .names
@@ -611,6 +621,7 @@ impl Problem<'_> {
                     dev,
                     iterations: iteration,
                     halvings,
+                    last_w,
                 });
             }
             devold = dev;
@@ -1119,4 +1130,91 @@ fn null_deviance(
     let refit = q.iterate(&c.mu)?;
     q.converged_checks(&refit)?;
     Ok(Some(refit.dev))
+}
+
+#[cfg(test)]
+mod start_tests {
+    //! RFC-0023 M1: the IRLS keeps the last iteration's pre-update W, which
+    //! `glm.fit` answers as `weights`, against R 4.6.2's `glm` on MASS's
+    //! `epil` (`fixtures/lme_weighted_r.txt`, written by `lme_weighted.R`).
+    //! No test runs R.
+
+    use std::collections::BTreeMap;
+
+    use bund2_api::Vm as _;
+    use bund2_value::BundValue;
+
+    use super::{Family, Link, columns, converge};
+    use crate::biomath::model::design;
+    use crate::biomath::testkit::{fixture, run_on};
+
+    const R: &str = include_str!("../fixtures/lme_weighted_r.txt");
+
+    fn s(x: &str) -> BundValue {
+        BundValue::str(x)
+    }
+
+    fn strs(xs: &[&str]) -> BundValue {
+        BundValue::list(xs.iter().map(|x| s(x)).collect())
+    }
+
+    fn floats(xs: &[f64]) -> BundValue {
+        BundValue::list(xs.iter().map(|x| BundValue::float(*x)).collect())
+    }
+
+    fn map(kv: Vec<(&str, BundValue)>) -> BundValue {
+        BundValue::map(
+            kv.into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect::<BTreeMap<_, _>>(),
+        )
+    }
+
+    #[test]
+    fn the_last_pre_update_weights_are_glm_fits() {
+        let f = |k: &str| fixture(R, &format!("epil.{k}"));
+        let trt = ["placebo", "progabide"];
+        let cols = vec![
+            ("y", floats(&f("y"))),
+            ("lbase", floats(&f("lbase"))),
+            (
+                "trt",
+                BundValue::list(f("trt").iter().map(|c| s(trt[*c as usize - 1])).collect()),
+            ),
+            ("lage", floats(&f("lage"))),
+            ("V4", floats(&f("V4"))),
+        ];
+        let names: Vec<&str> = cols.iter().map(|(n, _)| *n).collect();
+        let frame = map(vec![
+            ("columns", strs(&names)),
+            ("data", map(cols)),
+            ("levels", map(vec![("trt", strs(&trt))])),
+        ]);
+        let terms = BundValue::list(vec![
+            s("lbase"),
+            s("trt"),
+            strs(&["lbase", "trt"]),
+            s("lage"),
+            s("V4"),
+        ]);
+        let mut i = run_on(&[frame, s("y"), terms, map(vec![])], None, "model.matrix")
+            .unwrap_or_else(|e| panic!("{e}"));
+        let dv = i.pull().unwrap_or_else(|| panic!("no design"));
+        let d = design::check("fit.glm", "design", &dv).unwrap_or_else(|e| panic!("{}", e.0));
+        let x = columns(&d);
+        let (_, c) = converge("fit.glm", &d, Family::Poisson, Link::Log, &x)
+            .unwrap_or_else(|e| panic!("{}", e.0));
+        assert_eq!(c.iterations as f64, fixture(R, "glm.epil.iter")[0]);
+        // R's weights are w², w = √(w·μ′²/V(μ)) (glm.R:245, :359).
+        let got: Vec<f64> = c.last_w.iter().map(|w| w.sqrt() * w.sqrt()).collect();
+        let want = fixture(R, "glm.epil.weights");
+        assert_eq!(got.len(), want.len());
+        let scale = want.iter().fold(0.0f64, |m, w| m.max(w.abs()));
+        for (k, (g, w)) in got.iter().zip(&want).enumerate() {
+            assert!(
+                (g - w).abs() <= 1e-10 * w.abs() + 1e-10 * scale,
+                "W[{k}]: {g} against {w}"
+            );
+        }
+    }
 }
