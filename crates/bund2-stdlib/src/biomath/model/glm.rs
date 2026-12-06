@@ -16,6 +16,13 @@
 //! its softplus form, so the two words' deviance sequences, and stopping
 //! iterations, are the same (K15).
 //!
+//! **`fit.glmm`'s start** (RFC-0023 §S3 step 2, Y14 A) is this iteration
+//! with `family.c`'s `logit` in g⁻¹ and μ′ (R 4.6.2 `family.c:31-33`,
+//! `:57`, `:73-107`), never the logistic path, and R's separation test,
+//! μ outside (10ε, 1 − 10ε), under `logit` too (`glm.R:322-325`). The
+//! variant is a flag on [`Problem`], not a [`Link`], which `fit.glm`,
+//! `fit.logistic` and `model.anova` never set.
+//!
 //! **Where R warns, this word refuses**: an unconverged fit (E110),
 //! separation, fitted Poisson rates numerically 0, and a perfect fit under
 //! an estimated dispersion (E101). Each is tested once, on the converged
@@ -48,6 +55,56 @@ const DEVIANCE_TOL: f64 = 1e-8;
 
 /// The iterations, and the halvings of one step in each of R's loops.
 const CAP: u64 = 100;
+
+/// `family.c`'s `THRESH` (:31): beyond ±30 its `logit` takes ε and 1/ε.
+const THRESH: f64 = 30.0;
+
+/// `family.c`'s `logit_linkinv` (:73-90): t = e^η, ε below −30 and 1/ε
+/// above 30, then t/(1 + t).
+fn r_logit_inverse(eta: f64) -> f64 {
+    let t = if eta < -THRESH {
+        EPS
+    } else if eta > THRESH {
+        1.0 / EPS
+    } else {
+        eta.exp()
+    };
+    t / (1.0 + t)
+}
+
+/// `family.c`'s `logit_mu_eta` (:92-107): e^η/(1 + e^η)², ε beyond ±30.
+fn r_logit_mu_eta(eta: f64) -> f64 {
+    let e = eta.exp();
+    let opexp = 1.0 + e;
+    if eta.abs() > THRESH {
+        EPS
+    } else {
+        e / (opexp * opexp)
+    }
+}
+
+/// The link arithmetic of `fit.glmm`'s start and updates (RFC-0023 §S3,
+/// Y14 A): `family.c`'s under `logit`, `fit.glm`'s under every other link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PqlLink(pub(crate) Link);
+
+impl PqlLink {
+    /// g⁻¹(η).
+    pub(crate) fn inverse(self, eta: f64) -> f64 {
+        match self.0 {
+            Link::Logit => r_logit_inverse(eta),
+            l => l.inverse(eta),
+        }
+    }
+
+    /// dμ/dη.
+    pub(crate) fn mu_eta(self, eta: f64) -> f64 {
+        match self.0 {
+            Link::Logit => r_logit_mu_eta(eta),
+            l => l.mu_eta(eta),
+        }
+    }
+}
 
 /// A link, with R's `make.link` bounds (`family.R:50-130`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -227,7 +284,7 @@ impl Family {
     }
 
     /// The canonical link, the default.
-    fn canonical(self) -> Link {
+    pub(crate) fn canonical(self) -> Link {
         match self {
             Family::Binomial => Link::Logit,
             Family::Poisson => Link::Log,
@@ -384,6 +441,8 @@ struct Problem<'a> {
     w: &'a [f64],
     offset: &'a [f64],
     logistic: bool,
+    /// `fit.glmm`'s start: [`PqlLink`]'s arithmetic and R's separation test.
+    pql: bool,
     which: Which,
     word: &'a str,
 }
@@ -447,16 +506,24 @@ struct Converged {
     /// from the η before its solve (`glm.R:245`), which `glm.fit` answers
     /// as `weights` (`:358-359`, `:384`): RFC-0023 §S3 step 2's W, kept
     /// for `fit.glmm`'s start. `fit.glm` answers W at the estimate instead.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "read by fit.glmm's start, RFC-0023 M2")
-    )]
     last_w: Vec<f64>,
 }
 
 impl Problem<'_> {
     fn mu_of(&self, eta: &[f64]) -> Vec<f64> {
+        if self.pql {
+            let l = PqlLink(self.link);
+            return eta.iter().map(|e| l.inverse(*e)).collect();
+        }
         eta.iter().map(|e| self.link.inverse(*e)).collect()
+    }
+
+    fn mu_eta(&self, eta: f64) -> f64 {
+        if self.pql {
+            PqlLink(self.link).mu_eta(eta)
+        } else {
+            self.link.mu_eta(eta)
+        }
     }
 
     fn deviance(&self, eta: &[f64], mu: &[f64]) -> f64 {
@@ -485,7 +552,7 @@ impl Problem<'_> {
                 z.push(e.clamp(-ETA_LIMIT, ETA_LIMIT) + (y - m) / wi);
                 continue;
             }
-            let d = self.link.mu_eta(e);
+            let d = self.mu_eta(e);
             let zi = (e - self.offset[i]) + (y - m) / d;
             if !zi.is_finite() || d == 0.0 {
                 return Err(Refusal::Overflow {
@@ -640,7 +707,7 @@ impl Problem<'_> {
         let suffix = self.which.suffix();
         match self.family {
             Family::Binomial => {
-                let separated = if self.link == Link::Logit {
+                let separated = if self.link == Link::Logit && !self.pql {
                     c.eta.iter().any(|e| e.abs() >= ETA_LIMIT)
                 } else {
                     c.mu.iter().any(|m| *m > 1.0 - tiny || *m < tiny)
@@ -901,8 +968,21 @@ fn converge<'a>(
     link: Link,
     x: &'a DMatrix<f64>,
 ) -> Result<(Problem<'a>, Converged), Error> {
+    converge_as(word, d, family, link, x, false)
+}
+
+/// [`converge`], or with `pql` `fit.glmm`'s start (RFC-0023 §S3 step 2).
+fn converge_as<'a>(
+    word: &'a str,
+    d: &'a Design,
+    family: Family,
+    link: Link,
+    x: &'a DMatrix<f64>,
+    pql: bool,
+) -> Result<(Problem<'a>, Converged), Error> {
     responses(word, family, link, d)?;
-    let logistic = family == Family::Binomial
+    let logistic = !pql
+        && family == Family::Binomial
         && link == Link::Logit
         && d.y.iter().all(|y| *y == 0.0 || *y == 1.0)
         && d.weights.iter().all(|w| *w == 1.0)
@@ -916,6 +996,7 @@ fn converge<'a>(
         w: &d.weights,
         offset: &d.offset,
         logistic,
+        pql,
         which: Which::Full,
         word,
     };
@@ -936,6 +1017,67 @@ fn converge<'a>(
         return Err(no(word, "a perfect fit, its residual variance 0".into()));
     }
     Ok((p, c))
+}
+
+/// `fit.glmm`'s start (RFC-0023 §S3 step 2): η and μ at the converged
+/// coefficients, z = (η + (y − μ)/μ′(η)) − offset there (`glm.R:338`,
+/// `glmmPQL.R:72-73`), and W the last iteration's pre-update weight as
+/// `glm.fit` answers it, the square of its square root (`glm.R:245`,
+/// `:359`; `glmmPQL.R:74`). Every refusal is `fit.glm`'s, naming `word`.
+pub(crate) struct Start {
+    pub(crate) eta: Vec<f64>,
+    pub(crate) z: Vec<f64>,
+    pub(crate) w: Vec<f64>,
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the parts of the design fit.glmm codes, and its family and link"
+)]
+pub(crate) fn pql_start(
+    word: &str,
+    x: &[Vec<f64>],
+    names: &[String],
+    y: &[f64],
+    weights: &[f64],
+    offset: &[f64],
+    family: Family,
+    link: Link,
+) -> Result<Start, Error> {
+    // The iteration reads a design's columns, names, response, weights and
+    // offset; its `spec` is read only by `fit.glm`'s answer and null model,
+    // which the start does not reach.
+    let d = Design {
+        x: x.to_vec(),
+        names: names.to_vec(),
+        assign: vec![0; names.len()],
+        y: y.to_vec(),
+        weights: weights.to_vec(),
+        offset: offset.to_vec(),
+        dropped: 0,
+        spec: design::Spec {
+            response: String::new(),
+            terms: BundValue::list(Vec::new()),
+            nterms: 0,
+            intercept: false,
+            levels: BTreeMap::new(),
+            logical: Vec::new(),
+            weights: None,
+            offset: None,
+        },
+    };
+    let d = &d;
+    let x = columns(d);
+    let (p, c) = converge_as(word, d, family, link, &x, true)?;
+    let z = c
+        .eta
+        .iter()
+        .zip(&c.mu)
+        .zip(d.y.iter().zip(&d.offset))
+        .map(|((e, m), (y, o))| (e + (y - m) / p.mu_eta(*e)) - o)
+        .collect();
+    let w = c.last_w.iter().map(|w| w.sqrt() * w.sqrt()).collect();
+    Ok(Start { eta: c.eta, z, w })
 }
 
 /// The deviance §S4's fit of `d` converges to, every refusal of §S4 applying
@@ -1124,6 +1266,7 @@ fn null_deviance(
         w: &d.weights,
         offset: &d.offset,
         logistic: false,
+        pql: false,
         which: Which::Null,
         word: p.word,
     };

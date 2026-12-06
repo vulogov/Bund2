@@ -128,6 +128,10 @@
 //! RFC-0022 adds mixed models and MCMC. Its M1 adds §S2 and §S3's
 //! `fit.lme` to [`fit`]; its M2 adds [`mcmc`], with §S4's
 //! `mcmc.metropolis`.
+//!
+//! RFC-0023 adds generalised linear mixed models and chain summaries. Its
+//! M2 adds §S2 and §S3's `fit.glmm` to [`fit`], MASS's `glmmPQL` over
+//! `fit.glm`'s IRLS and `fit.lme`'s fixed-weights path.
 
 pub mod align;
 pub mod boot;

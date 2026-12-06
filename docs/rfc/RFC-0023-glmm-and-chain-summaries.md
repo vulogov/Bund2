@@ -828,6 +828,9 @@ is unchanged.
    build on the owner's arm64 Mac (`fit/lme/tests.rs`,
    `weighted_first_pql_fit_of_bacteria`), so about 20 ms for `niter`
    10's fits. `epil`'s is measured with its fixture at M2.
+   **Measured at M2 (2026-12-05):** `epil`'s whole PQL fit, 236 rows in
+   59 groups, five linear mixed fits, takes 8.2 ms in a release build on
+   the same machine (`fit/glmm/tests.rs`, `epil_poisson`).
 3. **`fit.lme`'s port can take weights** without changing its unweighted
    answers: the weighted path is a new branch, and RFC-0022's criteria 2
    and 3 and the `mixed_mcmc` example pass unchanged.
@@ -965,6 +968,15 @@ In each tolerance below, a value a is within ε of R's b when
      `levels`, `converged`, `family` and `link` exactly; `loglik`, `aic`,
      `bic` NONE. 10⁻⁵ is §S11 5's target, the measured worst recorded
      here at M2.
+     **Measured at M2 (2026-12-05)**, the worst ε over each case's keys
+     (`fixtures/glmm.R`, `glmm_r.txt`; `fit/glmm/tests.rs`): `g.bact`
+     3.3·10⁻¹¹, `g.probit` 2.3·10⁻¹², `g.epil` 6.2·10⁻⁹, `g.trials`
+     5.9·10⁻¹⁰, `g.offset` 2.2·10⁻¹², `g.slope` (`bacteria`, `~ week2 |
+     ID`) 3.2·10⁻⁹, `g.neg` 1.5·10⁻¹¹. Every case made R's count of
+     linear mixed fits; §S11 1 admits only `g.bact`'s (6), which the test
+     checks exactly. The random slope is `bacteria`'s, as `epil`'s
+     `~ visit | subject` fits a random-effects sd near 10⁻⁹ in R, a
+     boundary fit that tests nothing.
    - `pql.iterations` exactly, on the cases §S11 1 admits, the fixture
      printing R's ratio at each iteration.
    - The start's z and W against R's `fit0`, as §S11 4.

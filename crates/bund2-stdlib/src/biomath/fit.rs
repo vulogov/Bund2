@@ -385,13 +385,24 @@ pub fn register(r: &mut Registry) {
         WordKind::Sync,
     );
     crate::wb::bench!(r, "fit.lme", lme::fit_lme, 5, 0);
+    // RFC-0023 §S2, §S3: no lambda, so fixed, with its `.` form.
+    r.register_native(
+        "fit.glmm",
+        glmm::fit_glmm,
+        StackEffect::fixed(5, 1),
+        WordKind::Sync,
+    );
+    crate::wb::bench!(r, "fit.glmm", glmm::fit_glmm, 5, 0);
 }
 
 /// §S16's words with their forms, RFC-0018's `fit.glm` and `fit.lm`
-/// (§S9), RFC-0019's `fit.mle` (§S11) and RFC-0022's `fit.lme` (§S2).
-pub const WORDS: [&str; 10] = [
+/// (§S9), RFC-0019's `fit.mle` (§S11), RFC-0022's `fit.lme` (§S2) and
+/// RFC-0023's `fit.glmm` (§S2).
+pub const WORDS: [&str; 12] = [
     "fit.glm",
     "fit.glm.",
+    "fit.glmm",
+    "fit.glmm.",
     "fit.lm",
     "fit.lm.",
     "fit.lme",
@@ -402,6 +413,7 @@ pub const WORDS: [&str; 10] = [
     "fit.nls",
 ];
 
+mod glmm;
 mod lme;
 mod mle;
 

@@ -882,7 +882,9 @@ mod honesty_tests {
         // is too.
         // RFC-0022 §S10: `fit.lme`'s first operand is a frame, refused
         // unless it passes the frame check (§S2), and its form's is too.
-        const UNVARIED: [&str; 105] = [
+        // RFC-0023 §S9: `fit.glmm`'s first operand is a frame, read as
+        // `fit.lme` reads it (§S2), and its form's is too.
+        const UNVARIED: [&str; 107] = [
             "bio.align",
             "bio.align.",
             "bio.align.score",
@@ -895,6 +897,8 @@ mod honesty_tests {
             "dist.hypergeometric.",
             "dist.ncf",
             "dist.ncf.",
+            "fit.glmm",
+            "fit.glmm.",
             "fit.lme",
             "fit.lme.",
             "frame.aggregate",

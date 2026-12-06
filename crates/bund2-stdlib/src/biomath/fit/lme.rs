@@ -79,24 +79,31 @@ const RELTOL: f64 = 1e-12;
 const NDEPS: f64 = 1e-3;
 
 /// The options.
-struct Opts {
-    reml: bool,
-    missing: Missing,
-    intercept: bool,
-    maxit: u64,
-    reltol: f64,
-    niter_em: u64,
+pub(super) struct Opts {
+    pub(super) reml: bool,
+    pub(super) missing: Missing,
+    pub(super) intercept: bool,
+    pub(super) maxit: u64,
+    pub(super) reltol: f64,
+    pub(super) niter_em: u64,
+}
+
+impl Opts {
+    /// `fit.lme`'s defaults: REML, `"refuse"`, an intercept, 50, 10⁻¹², 25.
+    pub(super) fn defaults() -> Opts {
+        Opts {
+            reml: true,
+            missing: Missing::Refuse,
+            intercept: true,
+            maxit: MAXIT,
+            reltol: RELTOL,
+            niter_em: NITER_EM,
+        }
+    }
 }
 
 fn read_opts(v: &BundValue) -> Result<Opts, Error> {
-    let mut o = Opts {
-        reml: true,
-        missing: Missing::Refuse,
-        intercept: true,
-        maxit: MAXIT,
-        reltol: RELTOL,
-        niter_em: NITER_EM,
-    };
+    let mut o = Opts::defaults();
     for (k, x) in opts_map(W, v)? {
         let bad = || domain(W, k, x.summary(WIDTH));
         let text = || x.as_str().filter(|_| x.dt() == STRING);
@@ -137,7 +144,7 @@ fn read_opts(v: &BundValue) -> Result<Opts, Error> {
     Ok(o)
 }
 
-fn boolean(w: &str, key: &str, x: &BundValue) -> Result<bool, Error> {
+pub(super) fn boolean(w: &str, key: &str, x: &BundValue) -> Result<bool, Error> {
     match x.unboxed() {
         BundValue::Bool(b, _) if x.dt() == BOOL => Ok(*b),
         _ => Err(domain(w, key, x.summary(WIDTH))),
@@ -367,7 +374,7 @@ fn grouping(codes: &[Vec<usize>], names: &[Vec<BundValue>], order: &[usize]) -> 
 }
 
 /// Every value finite, or E114 naming it (B12).
-fn finite(w: &str, what: &str, xs: &[f64]) -> Result<(), Error> {
+pub(super) fn finite(w: &str, what: &str, xs: &[f64]) -> Result<(), Error> {
     if xs.iter().all(|x| x.is_finite()) {
         Ok(())
     } else {
@@ -451,7 +458,7 @@ pub(crate) fn fit_lme(vm: &mut dyn Vm) -> Result<(), Error> {
         None,
         &mut calls,
     )?;
-    vm.push(answer);
+    vm.push(BundValue::map(answer.map));
     Ok(())
 }
 
@@ -462,11 +469,84 @@ pub(crate) fn fit_lme(vm: &mut dyn Vm) -> Result<(), Error> {
 /// `CALL_CAP`, so that a caller fitting repeatedly shares one count.
 fn fit(
     w: &str,
-    [frame_v, response_v, fixed_v, random_v]: [&BundValue; 4],
+    ops: [&BundValue; 4],
     o: &Opts,
     covariate: Option<&[f64]>,
     calls: &mut u64,
-) -> Result<BundValue, Error> {
+) -> Result<Answer, Error> {
+    let m = prepare(w, ops, o, Prior::default())?;
+    let v = match covariate {
+        None => None,
+        Some(v) => Some(
+            m.rows
+                .iter()
+                .map(|&r| {
+                    v.get(r).copied().ok_or_else(|| {
+                        Error::internal(format!(
+                            "{w}: the variance covariate has {} rows and the frame row {} \
+                             was kept",
+                            v.len(),
+                            r + 1
+                        ))
+                    })
+                })
+                .collect::<Result<Vec<f64>, Error>>()?,
+        ),
+    };
+    m.run(w, o, &m.y, v.as_deref(), calls)
+}
+
+/// The prior weights' and offset's columns `fit.glmm` names (RFC-0023 §S2),
+/// read as `model.matrix` reads them; `fit.lme` names neither.
+#[derive(Default)]
+pub(super) struct Prior<'a> {
+    pub(super) weights: Option<&'a str>,
+    pub(super) offset: Option<&'a str>,
+}
+
+/// The model of `fit.lme`'s four operands, coded once, its rows in the
+/// frame's order: what each fit of it reads (RFC-0023 §S3 step 1).
+pub(super) struct Model {
+    /// The kept rows' indices in the frame.
+    rows: Vec<usize>,
+    pub(super) n: usize,
+    p: usize,
+    q: usize,
+    levels: usize,
+    x: Vec<Vec<f64>>,
+    z: Vec<Vec<f64>>,
+    /// The response column.
+    pub(super) y: Vec<f64>,
+    /// The prior weights, 1 where `Prior` names none.
+    pub(super) weights: Vec<f64>,
+    /// The offset, 0 where `Prior` names none.
+    pub(super) offset: Vec<f64>,
+    order: Vec<usize>,
+    grp: Grouping,
+    pub(super) xnames: Vec<String>,
+    znames: Vec<String>,
+    groups: Vec<String>,
+}
+
+impl Model {
+    /// The fixed part's cells, row by row.
+    pub(super) fn fixed(&self) -> &[Vec<f64>] {
+        &self.x
+    }
+
+    /// The frame's 1-based row number of kept row `i`.
+    pub(super) fn frame_row(&self, i: usize) -> usize {
+        self.rows.get(i).map_or(0, |r| r + 1)
+    }
+}
+
+/// Read and code the operands under `o`, every refusal naming `w`.
+pub(super) fn prepare(
+    w: &str,
+    [frame_v, response_v, fixed_v, random_v]: [&BundValue; 4],
+    o: &Opts,
+    prior: Prior,
+) -> Result<Model, Error> {
     let f = check::check(w, "frame", frame_v)?;
     // The response, as model.matrix reads it.
     let response = match response_v.as_str() {
@@ -513,7 +593,19 @@ fn fit(
     let mut kinds: BTreeMap<String, Kind> = BTreeMap::new();
     kinds_of(w, &f, "fixed", &fixed, &mut kinds)?;
     kinds_of(w, &f, "random.terms", &random.terms, &mut kinds)?;
-    // The rows: no NONE in any column the three parts read.
+    let wi = prior_column(w, &f, "weights", prior.weights, &response)?;
+    let oi = prior_column(w, &f, "offset", prior.offset, &response)?;
+    if let (Some(a), Some(b)) = (prior.weights, prior.offset)
+        && a == b
+    {
+        return Err(domain(
+            w,
+            "offset",
+            format!("{} names the column weights names", render::text(b)),
+        ));
+    }
+    // The rows: no NONE in any column the three parts, the weights and the
+    // offset read.
     let mut reads = vec![ri];
     for c in code::variable_order(&fixed)
         .iter()
@@ -525,11 +617,47 @@ fn fit(
             reads.push(i);
         }
     }
+    for i in [wi, oi].into_iter().flatten() {
+        if !reads.contains(&i) {
+            reads.push(i);
+        }
+    }
     let rows = code::kept(w, &f, &reads, o.missing)?;
     if rows.is_empty() {
         return Err(domain(w, "frame", "no rows".into()));
     }
     let n = rows.len();
+    let column_values = |i: Option<usize>, default: f64| -> Result<Vec<f64>, Error> {
+        rows.iter()
+            .map(|&r| match i {
+                Some(i) => f
+                    .cols
+                    .get(i)
+                    .and_then(|c| c.get(r))
+                    .map_or(Ok(default), code::cell_value),
+                None => Ok(default),
+            })
+            .collect()
+    };
+    let prior_weights = column_values(wi, 1.0)?;
+    let offset = column_values(oi, 0.0)?;
+    // model.matrix's refusal of a weight ≤ 0 (model/code.rs).
+    if let Some(i) = prior_weights.iter().position(|x| *x <= 0.0) {
+        let aside = if prior_weights[i] == 0.0 {
+            "; frame.filter sets a row aside"
+        } else {
+            ""
+        };
+        return Err(domain(
+            w,
+            "weights",
+            format!(
+                "row {} is {}{aside}",
+                rows[i] + 1,
+                BundValue::float(prior_weights[i]).summary(WIDTH)
+            ),
+        ));
+    }
     // The groups, each read as RFC-0020's `groups` reads labels.
     let mut codes = Vec::with_capacity(random.groups.len());
     let mut names = Vec::with_capacity(random.groups.len());
@@ -604,44 +732,107 @@ fn fit(
             .unwrap_or(std::cmp::Ordering::Equal)
     });
     let grp = grouping(&codes, &names, &order);
-    // varFixed's weights, each row's carried with it (varFunc.R:236-238).
-    let weights = match covariate {
-        None => None,
-        Some(v) => {
-            let wv: Vec<f64> = rows
-                .iter()
-                .map(|&r| {
-                    v.get(r).map(|c| 1.0 / c.abs().sqrt()).ok_or_else(|| {
-                        Error::internal(format!(
-                            "{w}: the variance covariate has {} rows and the frame row {} \
-                             was kept",
-                            v.len(),
-                            r + 1
-                        ))
-                    })
-                })
-                .collect::<Result<_, _>>()?;
-            finite(w, "the variance weights", &wv)?;
-            Some(wv)
-        }
-    };
-    let fit = Fit {
-        word: w,
+    Ok(Model {
+        rows,
         n,
         p,
         q,
         levels,
-        reml: o.reml,
-        x: &x,
-        z: &z,
-        y: &yv,
-        weights: weights.as_deref(),
-        order: &order,
-        grp: &grp,
+        x,
+        z,
+        y: yv,
+        weights: prior_weights,
+        offset,
+        order,
+        grp,
         xnames: xcols.iter().map(|c| c.name.clone()).collect(),
         znames: zcols.iter().map(|c| c.name.clone()).collect(),
+        groups: random.groups,
+    })
+}
+
+/// A prior column `fit.glmm` names: a numeric column other than the
+/// response, E101 naming `key` (RFC-0023 §S2, as `model.matrix` reads it).
+fn prior_column(
+    w: &str,
+    f: &Frame,
+    key: &str,
+    name: Option<&str>,
+    response: &str,
+) -> Result<Option<usize>, Error> {
+    let Some(name) = name else { return Ok(None) };
+    let Some(i) = f.index(name) else {
+        return Err(domain(w, key, format!("no column {}", render::text(name))));
     };
-    fit.run(o, &random.groups, calls)
+    if name == response {
+        return Err(domain(
+            w,
+            key,
+            format!("{} is the response", render::text(name)),
+        ));
+    }
+    let k = f.kind(i);
+    if k != Kind::Numeric {
+        return Err(domain(
+            w,
+            key,
+            format!("column {} is {}", render::text(name), k.word()),
+        ));
+    }
+    Ok(Some(i))
+}
+
+impl Model {
+    /// One fit of `y`, a value for each kept row, under `o`; `covariate`,
+    /// when given, is `varFixed`'s v for each kept row, the rows weighted by
+    /// 1/√|v| (RFC-0023 §S3 step 3); `calls` counts the EM iterations and
+    /// objective calls against `CALL_CAP`, so that a caller fitting
+    /// repeatedly shares one count.
+    pub(super) fn run(
+        &self,
+        w: &str,
+        o: &Opts,
+        y: &[f64],
+        covariate: Option<&[f64]>,
+        calls: &mut u64,
+    ) -> Result<Answer, Error> {
+        if y.len() != self.n || covariate.is_some_and(|v| v.len() != self.n) {
+            return Err(Error::internal(format!(
+                "{w}: a fit of {} rows was given a response or covariate of another length",
+                self.n
+            )));
+        }
+        // varFixed's weights, each row's carried with it (varFunc.R:236-238).
+        let weights: Option<Vec<f64>> =
+            covariate.map(|v| v.iter().map(|c| 1.0 / c.abs().sqrt()).collect());
+        if let Some(wv) = &weights {
+            finite(w, "the variance weights", wv)?;
+        }
+        let fit = Fit {
+            word: w,
+            n: self.n,
+            p: self.p,
+            q: self.q,
+            levels: self.levels,
+            reml: o.reml,
+            x: &self.x,
+            z: &self.z,
+            y,
+            weights: weights.as_deref(),
+            order: &self.order,
+            grp: &self.grp,
+            xnames: self.xnames.clone(),
+            znames: self.znames.clone(),
+        };
+        fit.run(o, &self.groups, calls)
+    }
+}
+
+/// A fit's answer: its MAP, and its fitted values, per row in the frame's
+/// order, levels 0 to Q.
+pub(super) struct Answer {
+    pub(super) map: BTreeMap<String, BundValue>,
+    pub(super) fitted: Vec<Vec<f64>>,
 }
 
 /// The model, coded and sorted.
@@ -664,7 +855,7 @@ struct Fit<'a> {
 }
 
 impl Fit<'_> {
-    fn run(&self, o: &Opts, group_names: &[String], calls: &mut u64) -> Result<BundValue, Error> {
+    fn run(&self, o: &Opts, group_names: &[String], calls: &mut u64) -> Result<Answer, Error> {
         let w = self.word;
         let (n, p, q, ql) = (self.n, self.p, self.q, self.levels);
         let rml = usize::from(self.reml);
@@ -832,7 +1023,7 @@ impl Fit<'_> {
         df: &[f64],
         min: &super::super::optim::minimise::Minimum,
         evaluations: u64,
-    ) -> Result<BundValue, Error> {
+    ) -> Result<Answer, Error> {
         let w = self.word;
         let (n, p, q, ql) = (self.n, self.p, self.q, self.levels);
         let rml = usize::from(self.reml);
@@ -1009,7 +1200,7 @@ impl Fit<'_> {
         );
         m.insert("iterations".to_string(), count_of(min.iterations));
         m.insert("evaluations".to_string(), count_of(evaluations));
-        Ok(BundValue::map(m))
+        Ok(Answer { map: m, fitted })
     }
 }
 

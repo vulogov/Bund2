@@ -751,7 +751,7 @@ fn weighted(
     let o = super::read_opts(&ml()).map_err(|e| e.0.to_string())?;
     let ops = [f, &s(y), &strs(fixed), &random];
     let a = super::fit(word, ops, &o, Some(v), calls).map_err(|e| e.0.to_string())?;
-    Ok(a.as_map().ok_or(format!("{a:?}"))?.clone())
+    Ok(a.map)
 }
 
 /// Criterion 3's keys and tolerances against R's `case`.
@@ -967,6 +967,9 @@ fn fit_lme_counts_from_a_fresh_count() {
         &mut calls,
     )
     .unwrap_or_else(|e| panic!("{}", e.0));
-    assert_eq!(BundValue::map(via_word).display(), direct.display());
+    assert_eq!(
+        BundValue::map(via_word).display(),
+        BundValue::map(direct.map).display()
+    );
     assert!(calls > 0);
 }
