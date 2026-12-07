@@ -13,7 +13,7 @@
 # crates/bund2-stdlib/src/lib.rs) and named below. Unlisted is the
 # conservative answer: promotion syncs before them as before an
 # embedder's native, which costs speed and never meaning.
-# 551 promotable of 560 reached, of 937 fixed-effect natives; 9 reached natives
+# 553 promotable of 562 reached, of 941 fixed-effect natives; 9 reached natives
 # observe beyond their operands (D55) and are never crossed.
 !=
 !=.
@@ -327,6 +327,8 @@ math.tanh
 math.tanh.
 mcmc.ess
 mcmc.ess.
+mcmc.hpd
+mcmc.hpd.
 mcmc.summary
 mcmc.summary.
 merge
@@ -785,6 +787,8 @@ vec.sub.
 # not reached: math.betainc.
 # not reached: math.erfinv
 # not reached: math.erfinv.
+# not reached: mcmc.geweke
+# not reached: mcmc.geweke.
 # not reached: mcmc.rhat
 # not reached: mcmc.rhat.
 # not reached: model.anova
