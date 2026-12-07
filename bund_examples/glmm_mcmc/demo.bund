@@ -1,0 +1,383 @@
+//
+// RFC-0023's generalised linear mixed models and chain summaries, over the
+// MASS package's `bacteria` data: tests for H. influenzae in 50 children
+// with otitis media in the Northern Territory of Australia, at weeks 0, 2,
+// 4, 6 and 11, 220 tests in all, under a placebo, a drug, or the drug with
+// extra encouragement to take it. First the children's chance of a
+// positive test as a logistic mixed model, an intercept per child about
+// the population's, by `fit.glmm`, MASS's `glmmPQL`. Then a small
+// Bayesian logistic model, the chance of a positive test before and after
+// week 2, sampled by the slice sampler, four seeded chains, and summarised
+// by `mcmc.summary`, `mcmc.hpd` and `mcmc.geweke`. Run it:
+//
+//   bund2 demo.bund
+//
+// The chains are seeded, so a run prints the same lines each time, and
+// `expected.txt` beside this file is what it must print.
+//
+// Operands go deepest first, so `frame "y" [ "trt" "week2" ] random opts
+// fit.glmm` fits `y` on `trt` and `week2`.
+//
+
+// A FLOAT, or each FLOAT of a LIST, to six decimals for the fit and to
+// four for the chains, so that the printed lines do not depend on the
+// last bits of a long computation; adding 0.0 prints a rounded -0.0 as
+// 0.0. `type.of` leaves its operand and pushes its type, 3 for a FLOAT,
+// so an INTEGER or a NONE passes unchanged.
+:round { type.of 3 == { 1000000.0 * math.round 1000000.0 swap / 0.0 + } if } register
+:roundall { list swap { round swap + } loop } register
+:round4 { type.of 3 == { 10000.0 * math.round 10000.0 swap / 0.0 + } if } register
+:round4all { list swap { round4 swap + } loop } register
+
+//
+// 0. Reading. `bacteria` is CSV text, a row per test: `y` 1 for a
+//    positive test, `week2` 1 after week 2, the treatment, and the child.
+//    `frame.csv.parse` reads a number without a decimal point as an
+//    INTEGER and a label as a STRING, which a grouping column may be;
+//    `frame.factor` makes the treatment a factor, its levels sorted, as
+//    R's are here: "drug", "drug+", "placebo". A program reading a file passes
+//    `"/absolute/path.csv" file` in the text's place.
+//
+"-- 0. reading" println
+:bact
+"y,week2,trt,ID
+1,0,placebo,X01
+1,0,placebo,X01
+1,1,placebo,X01
+1,1,placebo,X01
+1,0,drug+,X02
+1,0,drug+,X02
+0,1,drug+,X02
+1,1,drug+,X02
+1,0,drug,X03
+1,0,drug,X03
+1,1,drug,X03
+1,1,drug,X03
+1,1,drug,X03
+1,0,placebo,X04
+1,0,placebo,X04
+1,1,placebo,X04
+1,1,placebo,X04
+1,1,placebo,X04
+1,0,placebo,X05
+1,0,placebo,X05
+1,1,placebo,X05
+1,1,placebo,X05
+1,1,placebo,X05
+1,0,drug,X06
+1,0,drug,X06
+1,1,drug,X06
+1,1,drug,X06
+1,0,drug+,X07
+0,0,drug+,X07
+0,1,drug+,X07
+0,1,drug+,X07
+1,1,drug+,X07
+0,0,placebo,X08
+1,0,placebo,X08
+1,1,placebo,X08
+1,1,placebo,X08
+1,1,placebo,X08
+1,0,placebo,X09
+1,0,placebo,X09
+1,1,placebo,X09
+1,1,placebo,X09
+1,1,placebo,X09
+1,0,drug+,X10
+1,1,drug+,X10
+1,0,placebo,X11
+1,0,placebo,X11
+1,1,placebo,X11
+1,1,placebo,X11
+1,1,placebo,X11
+1,0,drug,X12
+0,0,drug,X12
+0,1,drug,X12
+1,1,drug,X12
+1,1,drug,X12
+1,0,placebo,X13
+1,0,placebo,X13
+1,1,placebo,X13
+1,1,placebo,X13
+1,1,placebo,X13
+1,0,placebo,X14
+1,0,placebo,X14
+0,1,placebo,X14
+1,0,drug,X15
+1,0,drug,X15
+1,1,drug,X15
+1,1,drug,X15
+1,1,drug,X15
+1,0,drug+,X16
+1,0,drug+,X16
+0,1,drug+,X16
+1,1,drug+,X16
+1,1,drug+,X16
+1,0,placebo,X17
+1,0,placebo,X17
+1,1,placebo,X17
+0,1,placebo,X17
+1,1,placebo,X17
+1,0,drug,X18
+1,0,drug,X18
+0,1,drug,X18
+0,1,drug,X18
+0,1,drug,X18
+1,0,placebo,X19
+1,0,placebo,X19
+0,1,placebo,X19
+1,1,placebo,X19
+0,1,placebo,X19
+1,0,drug+,X20
+1,0,drug+,X20
+1,1,drug+,X20
+1,1,drug+,X20
+1,0,placebo,X21
+1,0,placebo,X21
+1,1,placebo,X21
+1,1,placebo,X21
+1,1,placebo,X21
+1,0,placebo,Y01
+1,0,placebo,Y01
+1,1,placebo,Y01
+1,1,placebo,Y01
+1,1,placebo,Y01
+0,0,placebo,Y02
+1,0,placebo,Y02
+0,1,placebo,Y02
+1,1,placebo,Y02
+0,1,placebo,Y02
+1,0,drug+,Y03
+1,0,drug+,Y03
+1,1,drug+,Y03
+0,1,drug+,Y03
+0,1,drug+,Y03
+0,0,drug,Y04
+1,0,drug,Y04
+0,1,drug,Y04
+0,1,drug,Y04
+1,0,placebo,Y05
+0,0,placebo,Y05
+0,1,placebo,Y05
+1,0,placebo,Y06
+1,0,placebo,Y06
+1,1,placebo,Y06
+1,1,placebo,Y06
+1,0,drug,Y07
+1,0,drug,Y07
+1,1,drug,Y07
+0,1,drug,Y07
+0,1,drug,Y07
+1,0,drug+,Y08
+1,1,drug+,Y08
+1,1,drug+,Y08
+0,1,drug+,Y08
+1,0,placebo,Y09
+1,1,placebo,Y09
+1,1,placebo,Y09
+1,1,placebo,Y09
+1,0,drug,Y10
+1,0,drug,Y10
+0,1,drug,Y10
+1,1,drug,Y10
+1,1,drug,Y10
+1,0,placebo,Y11
+1,0,placebo,Y11
+1,1,placebo,Y11
+1,1,placebo,Y11
+1,1,placebo,Y11
+1,0,drug+,Y12
+1,1,drug+,Y12
+1,0,drug,Y13
+0,0,drug,Y13
+0,1,drug,Y13
+0,1,drug,Y13
+1,0,placebo,Y14
+1,0,placebo,Y14
+1,1,placebo,Y14
+1,0,drug,Z01
+1,0,drug,Z01
+1,1,drug,Z01
+1,0,placebo,Z02
+1,0,placebo,Z02
+1,1,placebo,Z02
+1,1,placebo,Z02
+1,1,placebo,Z02
+1,0,drug+,Z03
+1,0,drug+,Z03
+1,1,drug+,Z03
+1,1,drug+,Z03
+1,1,drug+,Z03
+1,0,placebo,Z05
+1,0,placebo,Z05
+0,1,placebo,Z05
+1,1,placebo,Z05
+0,1,placebo,Z05
+0,0,drug+,Z06
+1,1,drug+,Z06
+0,0,drug,Z07
+1,0,drug,Z07
+1,1,drug,Z07
+0,1,drug,Z07
+1,1,drug,Z07
+1,0,drug+,Z09
+1,0,drug+,Z09
+1,1,drug+,Z09
+1,1,drug+,Z09
+1,0,placebo,Z10
+1,0,placebo,Z10
+1,1,placebo,Z10
+1,1,placebo,Z10
+1,1,placebo,Z10
+1,0,drug,Z11
+1,0,drug,Z11
+1,1,drug,Z11
+1,1,drug,Z11
+1,1,drug,Z11
+1,0,drug+,Z14
+1,0,drug+,Z14
+1,1,drug+,Z14
+1,1,drug+,Z14
+0,1,drug+,Z14
+1,0,drug,Z15
+1,1,drug,Z15
+1,1,drug,Z15
+1,0,drug+,Z19
+1,0,drug+,Z19
+1,1,drug+,Z19
+1,1,drug+,Z19
+1,1,drug+,Z19
+1,0,drug,Z20
+1,0,drug,Z20
+0,1,drug,Z20
+0,1,drug,Z20
+1,0,drug+,Z24
+1,0,drug+,Z24
+1,1,drug+,Z24
+0,1,drug+,Z24
+0,1,drug+,Z24
+1,0,drug+,Z26
+1,0,drug+,Z26
+1,1,drug+,Z26
+0,1,drug+,Z26
+1,1,drug+,Z26" dict frame.csv.parse "trt" frame.factor var
+"bacteria:         " print :bact var? frame.nrow print " tests, " print :bact var? frame.names println
+"" println
+//
+// 1. A logistic mixed model. `fit.glmm` is MASS's `glmmPQL`: the
+//    log-odds of a positive test on the treatment and on whether the test
+//    came after week 2, with an intercept per child about the
+//    population's, `~ 1 | ID`, fitted by penalised quasi-likelihood, a
+//    weighted linear mixed fit of a working response at each step. The
+//    treatments are coded against the first level, "drug"; the placebo's
+//    log-odds are 1.25 higher, and a test after week 2 is 1.61 lower.
+//    Children differ by an sd of 1.41 in their log-odds. PQL has no
+//    likelihood, so `loglik`, `aic` and `bic` are NONE.
+//
+"-- 1. bacteria, a logistic model with an intercept per child" println
+:random dict "groups" "ID" set "terms" list set var
+:fit :bact var? "y" [ "trt" "week2" ] :random var? dict fit.glmm var
+"family, link:     " print :fit var? "family" get print " " print :fit var? "link" get println
+"names:            " print :fit var? "names" get println
+"coef:             " print :fit var? "coef" get roundall println
+"se:               " print :fit var? "se" get roundall println
+"sigma:            " print :fit var? "sigma" get round println
+"random sd:        " print :fit var? "random" get car "sd" get roundall println
+"groups:           " print :fit var? "ngroups" get println
+"loglik:           " print :fit var? "loglik" get println
+"pql iterations:   " print :fit var? "pql.iterations" get print ", converged " print :fit var? "converged" get println
+"" println
+//
+// 2. A Bayesian model. The tests as independent, positive with chance p
+//    before week 2 and q after, logit p = a and logit q = a + b, flat
+//    priors on a and b. With s0 positives of n0 before and s1 of n1
+//    after, its log posterior, up to a constant, is
+//
+//      s0 a - n0 log(1 + e^a) + s1 (a + b) - n1 log(1 + e^(a + b))
+//
+//    The counts are taken from the data once; the sampler hands the
+//    lambda x = [ a b ] and reads back that number. It ignores the
+//    children, which section 1 does not.
+//
+"-- 2. the model: before and after week 2, flat priors" println
+:before :bact var? { "week2" get 0 == } frame.filter "y" frame.column var
+:after :bact var? { "week2" get 1 == } frame.filter "y" frame.column var
+:n0 :before var? len swap drop var
+:s0 :before var? vec.sum var
+:n1 :after var? len swap drop var
+:s1 :after var? vec.sum var
+"positive, before: " print :s0 var? convert.to_int print " of " print :n0 var? println
+"positive, after:  " print :s1 var? convert.to_int print " of " print :n1 var? println
+// log(1 + e^x), as (x + |x|)/2 + log1p(e^-|x|): e^x overflows past
+// x = 709, and the sampler's stepping out goes that far. `x y -` is
+// y - x, the top the left operand, so each term is pushed subtrahend
+// first.
+:softplus { :sx swap var :sax :sx var? math.abs var
+  :sx var? :sax var? + 0.5 * :sax var? -1.0 * math.exp math.log1p + } register
+:logpost { :th swap var
+  :a :th var? car var
+  :ab :th var? car :th var? cdr car + var
+  :n0 var? :a var? softplus * :s0 var? :a var? * -
+  :n1 var? :ab var? softplus * :s1 var? :ab var? * - +
+} var
+"" println
+//
+// 3. The chains. Four, each seeded from `rng.derive` after one
+//    `rng.seed`, as RFC-0022 asks of independent chains, and started far
+//    apart. Each runs 500 steps of burn-in and keeps 2000, by the slice
+//    sampler, width 1 in each coordinate.
+//
+"-- 3. the slice sampler, four chains" println
+:seeds 2311 rng.seed list rng.derive swap + rng.derive swap + rng.derive swap +
+  rng.derive swap + var
+:starts [ [ 0.0 0.0 ] [ 4.0 -3.0 ] [ 0.0 -3.0 ] [ 4.0 1.0 ] ] var
+:sopts dict "steps" 2000 set "burnin" 500 set var
+:draws list var
+:evals list var
+[ 1 2 3 4 ] { :c swap var
+  :c var? :seeds var? at rng.seed
+  :chain :logpost var? :c var? :starts var? at :sopts var? mcmc.slice var
+  :draws :chain var? "draws" get :draws var? + var
+  :evals :chain var? "evaluations" get :evals var? + var
+} loop
+"evaluations:      " print :evals var? println
+"" println
+//
+// 4. `mcmc.summary`, `coda`'s `summary`: the 8000 draws pooled, a and b's
+//    means, sds and quantiles, and two standard errors of each mean, the
+//    naive one as if the draws were independent and the time-series one,
+//    from each chain's spectral density at 0. The second is the larger:
+//    neighbouring draws of a chain are alike.
+//
+"-- 4. mcmc.summary, the chains pooled" println
+:sum :draws var? dict mcmc.summary var
+"draws, chains:    " print :sum var? "draws" get print " " print :sum var? "chains" get println
+"mean:             " print :sum var? "mean" get round4all println
+"sd:               " print :sum var? "sd" get round4all println
+"naive.se:         " print :sum var? "naive.se" get round4all println
+"ts.se:            " print :sum var? "ts.se" get round4all println
+"probs:            " print :sum var? "probs" get println
+"quantiles a:      " print :sum var? "quantiles" get car round4all println
+"quantiles b:      " print :sum var? "quantiles" get cdr car round4all println
+"" println
+//
+// 5. `mcmc.hpd`, `coda`'s `HPDinterval`: per chain, the shortest
+//    interval holding 95% of its draws, for a and for b. A LIST of chains
+//    answers a LIST, one MAP per chain.
+//
+"-- 5. mcmc.hpd, 95% per chain" println
+:hpd :draws var? dict "prob" 0.95 set mcmc.hpd var
+:hpd var? { :h swap var
+  "lower, upper:     " print :h var? "lower" get round4all print " " print :h var? "upper" get round4all println
+} loop
+"prob:             " print :hpd var? car "prob" get println
+"" println
+//
+// 6. `mcmc.geweke`, `coda`'s `geweke.diag`: per chain, z for the mean of
+//    its first 10% against its last 50%, each by its own time-series
+//    standard error. A chain that has settled answers z within about ±2.
+//
+"-- 6. mcmc.geweke, first 10% against last 50%" println
+:gw :draws var? dict mcmc.geweke var
+:gw var? { "z" get round4all "z:                " print println } loop
+"frac:             " print :gw var? car "frac" get println

@@ -1063,6 +1063,18 @@ In each tolerance below, a value a is within ε of R's b when
     `expected.txt`, and another holds its data to the data R wrote.
     `bund_examples/README.md` lists it.
 
+    **Measured at M5 (2026-12-07)** (`bund_examples/glmm_mcmc/`;
+    `crates/bund2-cli/tests/glmm_mcmc_demo.rs`): the demo prints
+    `expected.txt` with nothing on stderr, and its 220 rows are
+    `glmm_r.txt`'s `bact.y`, `bact.week2`, and `bact.trt` and `bact.ID`
+    by their recorded levels. Its fit prints R's `g.bact` to the six
+    places shown: coefficients 2.164659, 0.493028, 1.247355, −1.607257,
+    σ 0.780051, random sd 1.410637, 50 groups, 6 PQL iterations. Its
+    chains are checked against the exact posterior, a and a + b the
+    logits of Beta(85, 9) and Beta(92, 34): pooled means 2.2928 and
+    −1.2886 against 2.2961 and −1.2914, each within 0.3 of its
+    time-series standard error; every Geweke |z| below 1.4.
+
 Every R fixture is computed once on the owner's machine and committed
 as text beside the `.R` script that wrote them, with R's and each
 package's version; no test runs R.
