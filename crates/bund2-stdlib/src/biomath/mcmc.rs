@@ -57,8 +57,12 @@
 //! The samplers are opaque, plain only (B10). **`mcmc.ess`** (§S7, §S8)
 //! reads chains and answers `coda`'s `effectiveSize`, in [`ess`], and
 //! **`mcmc.rhat`** (§S9) reads chains and options and answers `coda`'s
-//! `gelman.diag`, in [`rhat`]; they call no lambda and have the plain and
-//! `.` forms.
+//! `gelman.diag`, in [`rhat`]; **`mcmc.summary`** (RFC-0023 §S4) reads
+//! chains and options and answers `coda`'s `summary`, in [`summary`];
+//! **`mcmc.hpd`** (§S5) and **`mcmc.geweke`** (§S6) answer `coda`'s
+//! `HPDinterval` and `geweke.diag` per chain, in [`hpd`] and [`geweke`], a
+//! MAP for one chain and a LIST of MAPs for a LIST of chains, even of one.
+//! They call no lambda and have the plain and `.` forms.
 
 use std::collections::BTreeMap;
 
@@ -79,7 +83,10 @@ use super::refuse::Refusal;
 use super::rng::with_rng;
 
 mod ess;
+mod geweke;
+mod hpd;
 mod rhat;
+mod summary;
 
 /// The most draws one chain makes, and the most cells its `draws` holds
 /// (§S6), as `boot.sample`'s R·n.
@@ -559,13 +566,19 @@ fn chain_columns(word: &str, v: &BundValue) -> Result<Vec<Vec<f64>>, Error> {
     Ok(cols)
 }
 
-/// `chains`: one chain, or a LIST of chains of one shape, E102 otherwise.
-fn read_chains(word: &str, v: &BundValue) -> Result<Vec<Vec<Vec<f64>>>, Error> {
-    let several = v.dt() == LIST
+/// Whether `chains` is a LIST of chains rather than one chain: its first
+/// item a LIST or a MATRIX. `read_chains` reads by it, and `mcmc.hpd` and
+/// `mcmc.geweke` shape their answers by it (RFC-0023 §S7).
+fn several(v: &BundValue) -> bool {
+    v.dt() == LIST
         && v.as_list()
             .and_then(|items| items.first())
-            .is_some_and(|c| c.dt() == LIST || c.dt() == MATRIX);
-    if !several {
+            .is_some_and(|c| c.dt() == LIST || c.dt() == MATRIX)
+}
+
+/// `chains`: one chain, or a LIST of chains of one shape, E102 otherwise.
+fn read_chains(word: &str, v: &BundValue) -> Result<Vec<Vec<Vec<f64>>>, Error> {
+    if !several(v) {
         return Ok(vec![chain_columns(word, v)?]);
     }
     let items = v.as_list().unwrap_or(&[]);
@@ -647,6 +660,176 @@ fn mcmc_rhat(vm: &mut dyn Vm) -> Result<(), Error> {
     Ok(())
 }
 
+/// `mcmc.summary`'s options: `quantiles`, a LIST of numbers in [0, 1]
+/// (RFC-0023 §S4).
+fn summary_opts(word: &str, v: &BundValue) -> Result<Vec<f64>, Error> {
+    let mut probs = summary::PROBS.to_vec();
+    for (key, x) in opts_map(word, v)? {
+        match key.as_str() {
+            "quantiles" => {
+                let items = match x.dt() {
+                    LIST => x.as_list().unwrap_or(&[]),
+                    _ => return Err(domain(word, key, x.summary(WIDTH))),
+                };
+                probs = items
+                    .iter()
+                    .map(|p| {
+                        let q = real(word, key, p)?;
+                        if (0.0..=1.0).contains(&q) {
+                            Ok(q)
+                        } else {
+                            Err(domain(word, key, p.summary(WIDTH)))
+                        }
+                    })
+                    .collect::<Result<_, _>>()?;
+            }
+            _ => return Err(unknown(word, key)),
+        }
+    }
+    Ok(probs)
+}
+
+/// `mcmc.summary` (`chains opts -- summary`): `coda`'s `summary`, a MAP of
+/// `mean`, `sd`, `naive.se` and `ts.se` (a LIST per variable, `ts.se` NONE
+/// where `spectrum0` refuses), `quantiles` (a LIST per variable), `probs`,
+/// `draws` and `chains` (RFC-0023 §S4).
+fn mcmc_summary(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "mcmc.summary";
+    let v = operands(vm, W, 2)?;
+    let probs = summary_opts(W, &v[1])?;
+    let chains = read_chains(W, &v[0])?;
+    let s = summary::summary(W, &chains, &probs)?;
+    let mut m = BTreeMap::new();
+    m.insert("mean".to_string(), list(s.mean));
+    m.insert("sd".to_string(), list(s.sd));
+    m.insert("naive.se".to_string(), list(s.naive_se));
+    m.insert(
+        "ts.se".to_string(),
+        BundValue::list(
+            s.ts_se
+                .into_iter()
+                .map(|t| t.map_or_else(BundValue::none, BundValue::float))
+                .collect(),
+        ),
+    );
+    m.insert(
+        "quantiles".to_string(),
+        BundValue::list(s.quantiles.into_iter().map(list).collect()),
+    );
+    m.insert("probs".to_string(), list(probs));
+    m.insert("draws".to_string(), int(s.draws as u64));
+    m.insert("chains".to_string(), int(s.chains as u64));
+    vm.push(BundValue::map(m));
+    Ok(())
+}
+
+/// `mcmc.hpd`'s options: `prob`, a number in (0, 1] (RFC-0023 §S5,
+/// [author 4]).
+fn hpd_opts(word: &str, v: &BundValue) -> Result<f64, Error> {
+    let mut prob = 0.95;
+    for (key, x) in opts_map(word, v)? {
+        match key.as_str() {
+            "prob" => {
+                let p = real(word, key, x)?;
+                if !(p > 0.0 && p <= 1.0) {
+                    return Err(domain(word, key, x.summary(WIDTH)));
+                }
+                prob = p;
+            }
+            _ => return Err(unknown(word, key)),
+        }
+    }
+    Ok(prob)
+}
+
+/// One answer per chain: a MAP for one chain, a LIST of MAPs for a LIST of
+/// chains, even of one (RFC-0023 §S5, §S6, Y8).
+fn per_chain(
+    v: &BundValue,
+    chains: &[Vec<Vec<f64>>],
+    mut one: impl FnMut(&[Vec<f64>]) -> Result<BundValue, Error>,
+) -> Result<BundValue, Error> {
+    let maps = chains
+        .iter()
+        .map(|c| one(c))
+        .collect::<Result<Vec<_>, _>>()?;
+    if several(v) {
+        return Ok(BundValue::list(maps));
+    }
+    let mut maps = maps.into_iter();
+    match (maps.next(), maps.next()) {
+        (Some(m), None) => Ok(m),
+        _ => Err(Error::internal(
+            "read_chains answers exactly one chain for an operand that is not a LIST of chains",
+        )),
+    }
+}
+
+/// `mcmc.hpd` (`chains opts -- intervals`): `coda`'s `HPDinterval`, per
+/// chain a MAP of `lower` and `upper` (a LIST per variable) and `prob`,
+/// gap/n (RFC-0023 §S5).
+fn mcmc_hpd(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "mcmc.hpd";
+    let v = operands(vm, W, 2)?;
+    let prob = hpd_opts(W, &v[1])?;
+    let chains = read_chains(W, &v[0])?;
+    let answer = per_chain(&v[0], &chains, |c| {
+        let h = hpd::hpd(W, c, prob)?;
+        let mut m = BTreeMap::new();
+        m.insert("lower".to_string(), list(h.lower));
+        m.insert("upper".to_string(), list(h.upper));
+        m.insert("prob".to_string(), BundValue::float(h.prob));
+        Ok(BundValue::map(m))
+    })?;
+    vm.push(answer);
+    Ok(())
+}
+
+/// `mcmc.geweke`'s options: `frac1` and `frac2`, each in [0, 1], their sum
+/// at most 1 (RFC-0023 §S6, `geweke.R:3-11`).
+fn geweke_opts(word: &str, v: &BundValue) -> Result<(f64, f64), Error> {
+    let (mut f1, mut f2) = (geweke::FRAC1, geweke::FRAC2);
+    for (key, x) in opts_map(word, v)? {
+        let slot = match key.as_str() {
+            "frac1" => &mut f1,
+            "frac2" => &mut f2,
+            _ => return Err(unknown(word, key)),
+        };
+        let f = real(word, key, x)?;
+        if !(0.0..=1.0).contains(&f) {
+            return Err(domain(word, key, x.summary(WIDTH)));
+        }
+        *slot = f;
+    }
+    if f1 + f2 > 1.0 {
+        return Err(domain(
+            word,
+            "frac1 and frac2",
+            format!("{f1} and {f2}, whose windows overlap"),
+        ));
+    }
+    Ok((f1, f2))
+}
+
+/// `mcmc.geweke` (`chains opts -- diagnostic`): `coda`'s `geweke.diag`, per
+/// chain a MAP of `z` (a LIST per variable) and `frac`, `[frac1 frac2]`
+/// (RFC-0023 §S6).
+fn mcmc_geweke(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "mcmc.geweke";
+    let v = operands(vm, W, 2)?;
+    let (f1, f2) = geweke_opts(W, &v[1])?;
+    let chains = read_chains(W, &v[0])?;
+    let answer = per_chain(&v[0], &chains, |c| {
+        let z = geweke::geweke(W, c, f1, f2)?;
+        let mut m = BTreeMap::new();
+        m.insert("z".to_string(), list(z));
+        m.insert("frac".to_string(), list(vec![f1, f2]));
+        Ok(BundValue::map(m))
+    })?;
+    vm.push(answer);
+    Ok(())
+}
+
 /// Register the `mcmc.` words: the samplers opaque and plain only (§S1).
 pub fn register(r: &mut Registry) {
     r.register_native(
@@ -675,11 +858,43 @@ pub fn register(r: &mut Registry) {
         WordKind::Sync,
     );
     crate::wb::bench!(r, "mcmc.rhat", mcmc_rhat, 2, 0);
+    r.register_native(
+        "mcmc.summary",
+        mcmc_summary,
+        StackEffect::fixed(2, 1),
+        WordKind::Sync,
+    );
+    crate::wb::bench!(r, "mcmc.summary", mcmc_summary, 2, 0);
+    r.register_native(
+        "mcmc.hpd",
+        mcmc_hpd,
+        StackEffect::fixed(2, 1),
+        WordKind::Sync,
+    );
+    crate::wb::bench!(r, "mcmc.hpd", mcmc_hpd, 2, 0);
+    r.register_native(
+        "mcmc.geweke",
+        mcmc_geweke,
+        StackEffect::fixed(2, 1),
+        WordKind::Sync,
+    );
+    crate::wb::bench!(r, "mcmc.geweke", mcmc_geweke, 2, 0);
 }
 
 /// The `mcmc.` words: the samplers, then the diagnostics, whose `.` forms
 /// are registered beside them.
-pub const WORDS: [&str; 4] = ["mcmc.metropolis", "mcmc.slice", "mcmc.ess", "mcmc.rhat"];
+pub const WORDS: [&str; 7] = [
+    "mcmc.metropolis",
+    "mcmc.slice",
+    "mcmc.ess",
+    "mcmc.rhat",
+    "mcmc.summary",
+    "mcmc.hpd",
+    "mcmc.geweke",
+];
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod testkit;

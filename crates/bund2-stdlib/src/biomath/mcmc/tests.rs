@@ -313,7 +313,7 @@ fn the_samplers_are_opaque_and_plain_only_and_the_diagnostics_have_dot_forms() {
     // The diagnostics: plain and `.`, the `.` form taking the plain word's
     // top operand from the workbench (D111).
     let mut dotted = 0;
-    for (w, n) in WORDS[2..].iter().zip([1, 2]) {
+    for (w, n) in WORDS[2..].iter().zip([1, 2, 2, 2, 2]) {
         let e = i.registry.effect_of(w).unwrap_or_else(|| panic!("{w}"));
         assert!(!e.opaque, "{w}");
         assert_eq!((e.consumes, e.produces), (n, 1), "{w}");
@@ -324,7 +324,7 @@ fn the_samplers_are_opaque_and_plain_only_and_the_diagnostics_have_dot_forms() {
         assert_eq!((d.consumes, d.produces), (n - 1, 0), "{w}.");
         dotted += 1;
     }
-    assert_eq!(dotted, 2);
+    assert_eq!(dotted, 5);
     let ours: Vec<String> = i
         .registry
         .word_names()
@@ -679,8 +679,10 @@ fn an_exact_aic_tie_and_a_divisor_of_zero_are_e101() {
     assert_eq!(select("mcmc.ess", &[3.0, 1.25, 2.0]).unwrap(), 1);
     let m = select("mcmc.ess", &[3.0, f64::NAN]).unwrap_err().0;
     assert!(m.contains("E101") && m.contains("AIC at order 1"), "{m}");
-    // D291: order n − 1 divides by n − (order + 1) = 0. No chain of n ≤ 11
-    // found by search selects that order, so the guard is checked here.
+    // D291: order n − 1 divides by n − (order + 1) = 0. The guard is
+    // checked here; RFC-0023's `mcmc_summary_r.txt` holds a chain of six
+    // draws whose AIC selects order 5, reached through `spectrum0` in
+    // `summary/tests.rs`.
     let m = scaled("mcmc.ess", 0.5, 6, 5).unwrap_err().0;
     assert!(m.contains("E101") && m.contains("var.pred"), "{m}");
     assert_eq!(scaled("mcmc.ess", 0.5, 6, 1).unwrap(), 0.5 * 6.0 / 4.0);

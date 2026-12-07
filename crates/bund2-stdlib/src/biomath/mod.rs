@@ -131,7 +131,11 @@
 //!
 //! RFC-0023 adds generalised linear mixed models and chain summaries. Its
 //! M2 adds §S2 and §S3's `fit.glmm` to [`fit`], MASS's `glmmPQL` over
-//! `fit.glm`'s IRLS and `fit.lme`'s fixed-weights path.
+//! `fit.glm`'s IRLS and `fit.lme`'s fixed-weights path. Its M3 adds §S4's
+//! `mcmc.summary` to [`mcmc`], `coda`'s `summary` by R's mean, variance
+//! and type-7 quantile. Its M4 adds §S5's `mcmc.hpd` and §S6's
+//! `mcmc.geweke`, `coda`'s `HPDinterval` and `geweke.diag`, one answer per
+//! chain.
 
 pub mod align;
 pub mod boot;

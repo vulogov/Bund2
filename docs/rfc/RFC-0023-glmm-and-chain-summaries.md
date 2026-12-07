@@ -115,10 +115,10 @@ each plain and `.`, so eight names (§S1) [Y1].
 ## Motivation
 
 - **Counts and binary outcomes are grouped too.** RFC-0022's `fit.lme`
-  fits `nlme`'s `lme` (`crates/bund2-stdlib/src/biomath/fit/lme.rs:9-11`),
+  fits `nlme`'s `lme` (`crates/bund2-stdlib/src/biomath/fit/lme.rs`'s module doc),
   whose model is a normal response given the random effects. RFC-0018's
   `fit.glm` takes a binomial or Poisson response, among others
-  (`crates/bund2-stdlib/src/biomath/model/glm.rs:243-250`), by
+  (`crates/bund2-stdlib/src/biomath/model/glm.rs`, `Family`), by
   `glm.fit`'s IRLS (`model/glm.rs:1-11`), whose one
   weighted least-squares problem treats the rows as independent. Data
   such as MASS's `epil`, seizures counted per patient per visit, are
@@ -128,7 +128,7 @@ each plain and `.`, so eight names (§S1) [Y1].
   clustered designs as why mixed models are (`:128`); `fit.glmm` is
   where the two meet.
 - **A chain needs more than ESS and R̂.** `mcmc.ess` and `mcmc.rhat`
-  say whether chains have mixed (`crates/bund2-stdlib/src/biomath/mcmc.rs:57-63`).
+  say whether chains have mixed (`crates/bund2-stdlib/src/biomath/mcmc.rs`'s module doc).
   What a user then reports is the posterior: its means and their Monte
   Carlo error, its quantiles, and a credible interval. Today that takes
   `stat.mean`, `stat.sd`, `stat.quantile` and a hand-written interval
@@ -139,7 +139,7 @@ each plain and `.`, so eight names (§S1) [Y1].
 - **The pieces are ported.** PQL is `glm` once and `lme` a few times;
   `fit.glm` ports `glm.fit` and `fit.lme` ports `lme`. The three chain
   words are `coda`'s, over `spectrum0.ar`, which `mcmc/ess.rs` ports
-  (`crates/bund2-stdlib/src/biomath/mcmc/ess.rs:171`).
+  (`crates/bund2-stdlib/src/biomath/mcmc/ess.rs`, `spectrum0`).
 
 ## Current behaviour
 
@@ -227,14 +227,14 @@ four new words shadow nothing, and no golden can hold them (D21).
   non-finite intermediate on finite chains (D291,
   `mcmc/ess.rs:27-30`).
 - **`stat.mean`** is a sum over a count, one pass
-  (`crates/bund2-stdlib/src/biomath/describe.rs:29-32`).
+  (`crates/bund2-stdlib/src/biomath/describe.rs`, `mean`).
   **`stat.quantile`** is Hyndman and Fan's type 7, R's default, by
   x₍⌊h⌋₎ + (h − ⌊h⌋)(x₍⌊h⌋+1₎ − x₍⌊h⌋₎) (`describe.rs:16-17`).
 - **The families' word lists**: `fit::WORDS` holds plain and `.` names
   (`fit.rs:392`); `mcmc::WORDS` holds plain names only, the `.` forms
   registered beside them (`mcmc.rs:680-682`).
 - **The unvaried-operand audit** varies at most two operands of a plain
-  word and one of a `.` form (`crates/bund2-stdlib/src/lib.rs:1004-1006`);
+  word and one of a `.` form (`crates/bund2-stdlib/src/lib.rs`, `varied_of`);
   a fixed-effect native that consumes more is on `UNVARIED`
   (`lib.rs:885`), as `fit.lme` and `fit.lme.` are (`lib.rs:898-899`).
 - **`tests/golden/PROMOTABLE.txt`** counts every fixed-effect native,
@@ -245,7 +245,8 @@ four new words shadow nothing, and no golden can hold them (D21).
   since 2cc0881 (`mcmc.rs:674`), are in no section, and the `promotable`
   test compares only the non-comment lines, so CI passes. The binary has
   933 such natives, counted as the test counts them
-  (`crates/bund2-stdlib/src/lib.rs:1164-1173`): `bund2 effects`' rows
+  (`crates/bund2-stdlib/src/lib.rs`,
+  `every_fixed_effect_native_keeps_its_pair_over_the_promotable_palette`): `bund2 effects`' rows
   not marked opaque, less `ACTS_ON_HOST` and `FEATURE_GATED`
   (`lib.rs:650`, `:709`): 946 such rows in the default build, 13 of them on those lists.
 - **`mcmc.ess`'s variance** is `describe::variance`, Bund2's one-pass
@@ -771,6 +772,12 @@ plain and `.` forms only, as `mcmc.ess` and `mcmc.rhat`.
     `fmadd`, identifies `cov_na_1`'s loop among them, and fuses as it
     finds, or leaves it unfused if it cannot be told apart, criterion
     6's tolerance the only claim **[author 12]**;
+    **read at M3 (2026-12-06):** `otool -tV` of the owner's R 4.6.2
+    `stats.so` shows `_corcov`, `cov_na_1` inlined, with 24 `fmadd`s,
+    each accumulating a product, and no `fmul` feeding an `fadd`: every
+    sum of products in it is fused, `cov_na_1`'s among them, so the port
+    fuses it (`mcmc/summary.rs`, `r_var`); its `MEAN_` is plain adds and
+    divisions;
   - `glm.fit` is R code over `Cdqrls` (`glm.R:247-248`); `fit.glm` fuses
     nothing (`model/glm.rs` has no `mul_add`), and `fit.glmm`'s start and
     updates do not either. `make.link`'s `logit` is `family.c`'s C, a
@@ -998,11 +1005,28 @@ In each tolerance below, a value a is within ε of R's b when
    chains with one such chain among them, where the variable's `ts.se`
    is NONE and every other cell answered [Y9]. Its refusals, pinned: n·m
    < 2, and draws near 10³⁰⁸ whose variance overflows (E114).
+   **Measured at M3 (2026-12-06)** (`fixtures/mcmc_summary.R`,
+   `mcmc_summary_r.txt`; `mcmc/summary/tests.rs`): every key of every case
+   equals R's, ε 0, `ts.se` included. The cases: one chain of one
+   variable by the default and given quantiles, one of three, four of
+   three and four of one; four chains of one draw (R's NA); a chain of six
+   draws whose AIC selects order 5 (R's Inf); and four chains of six draws
+   with that chain among them, the variable's `ts.se` NONE and the other's
+   answered. For one chain the script checks `summary.mcmc`'s answer
+   identical to `summary.mcmc.list`'s.
 7. **`mcmc.hpd` against `HPDinterval`**, exactly in the bounds and
    `prob`: one chain and several; `prob` 0.95, 0.5 and 1; an n with
    n·prob exactly half-way, so that ties to even decides gap; equal
    widths, so that the first minimum decides; a LIST holding one chain,
    answering a LIST of one MAP; and `prob` 0, refused.
+   **Measured at M4 (2026-12-07)** (`fixtures/mcmc_hpd_geweke.R`,
+   `mcmc_hpd_geweke_r.txt`; `mcmc/hpd/tests.rs`): every bound and `prob`
+   of every case equals R's double. The cases: one chain of three
+   variables at `prob` 0.95, 0.5 and 1 (gap n − 1); four chains of two
+   at 0.8; n·prob half-way at 10·0.25, 10·0.75 and 6·0.25, gap 2, 8 and
+   2; the least width at i = 2 and i = 5, the first taken, and a run of
+   equal widths; and a LIST holding one chain. R answers `prob` 0 by gap
+   1 and stops at one draw; both are refused, their texts pinned.
 8. **`mcmc.geweke` against `geweke.diag`**: `z` within 10⁻⁹, `frac`
    exactly; default and given fractions, an n where the windows' bounds
    round, one chain and several, and a LIST holding one chain, answering
@@ -1013,6 +1037,21 @@ In each tolerance below, a value a is within ε of R's b when
    where R answers z = 0 (D291); and windows near +10³⁰⁸ and −10³⁰⁸
    whose m₁ − m₂ overflows (E114), or, if `spectrum0` refuses such
    draws first, that refusal, pinned, with the criterion saying which.
+   **Measured at M4 (2026-12-07)** (`fixtures/mcmc_hpd_geweke.R`,
+   `mcmc_hpd_geweke_r.txt`; `mcmc/geweke/tests.rs`): `z` equals R's in
+   every case, ε 0, and `frac` exactly. The cases: one chain of three
+   variables by the default fractions at n = 500, whose bounds 50.9 and
+   250.5 round to 51 and 250; one of three by 0.2 and 0.45 at n = 203;
+   four chains of two; and a LIST holding one chain of one. **Which
+   refusal:** `spectrum0` refuses windows near ±1.5·10³⁰⁸ first, its
+   residual sd not finite (E101 naming `chains`), and R stops there too,
+   in `spectrum0.ar`'s constant test. No chain reaches the E114 on
+   m₁ − m₂ through `spectrum0`: a constant window of at least two draws
+   whose sum is finite has a mean below half the largest double, so two
+   such means cannot overflow their difference, and a larger one's sum
+   overflows in the constant test first; a window that is not constant
+   near 10³⁰⁸ has deviations whose squares overflow there. `zscore`'s E114 for m₁ − m₂ and for z is pinned by a
+   unit test on its inputs.
 9. **Forms and registration.** The eight names are registered with
    their effects; each `.` form takes its options from the workbench
    (D111); `UNVARIED` gains `fit.glmm` and `fit.glmm.`; `bund2 effects`
