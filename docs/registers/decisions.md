@@ -19243,7 +19243,7 @@ without the "As written / Alternative" columns D288 carries. They are:
 
 Choice 10 is reworded by the revision: the counter `fit.lme` shares
 already ticks for EM iterations as well as objective calls
-(`crates/bund2-stdlib/src/biomath/fit/lme.rs:649-664`). Choices 2 and 9
+(`crates/bund2-stdlib/src/biomath/fit/lme.rs`, `Fit::run`'s `calls`). Choices 2 and 9
 are extended by D295 14 and by K11. Recommended: **every choice as
 written.**
 
@@ -19257,8 +19257,8 @@ Findings:
   (R 4.6.2 `src/library/stats/src/family.c:31-32`, `:84-86`), and μ′ is
   e^η/(1 + e^η)², ε beyond ±30 (`:103`).
 - **`fit.glm`'s `logit` is K15's**: g⁻¹ clamps η at ±36.04 and μ′ is
-  μ(1 − μ) with no floor (`crates/bund2-stdlib/src/biomath/model/glm.rs:43-44`,
-  `:124-126`, `:146-150`); on a 0/1 response with unit weights and no
+  μ(1 − μ) with no floor (`crates/bund2-stdlib/src/biomath/model/glm.rs`,
+  `ETA_LIMIT`, `Link::inverse` and `Link::mu_eta`); on a 0/1 response with unit weights and no
   offset it runs `fit.logistic`'s arithmetic (`:13-17`, `:473-476`).
 - **`bacteria`, RFC-0023's first `glmmPQL` case, is exactly that case**,
   so under K15 its PQL start is not R's; past |η| ≈ 36 W underflows to
@@ -19322,9 +19322,10 @@ refused with E114 any W ≤ 0 in `fit.glmm`'s updates. R does not stop:
   `R/glmmPQL.R:103-104`), and `varFixed`'s weight is 1/√|invwt|
   (`nlme` `R/varFunc.R:238`), finite and positive for a finite negative W.
 - Under the binomial's `log` link, which Y3 A admits
-  (`crates/bund2-stdlib/src/biomath/model/glm.rs:243-249`), η > 0 gives
-  μ > 1 and V(μ) = μ(1 − μ) < 0 (`:270`); under the Poisson's
-  `identity`, μ = η can be negative and V(μ) = μ < 0 (`:136`, `:271`).
+  (`crates/bund2-stdlib/src/biomath/model/glm.rs`, `Family::links`), η > 0 gives
+  μ > 1 and V(μ) = μ(1 − μ) < 0 (`Family::variance`); under the Poisson's
+  `identity`, μ = η can be negative and V(μ) = μ < 0 (`Link::inverse`,
+  `Family::variance`).
 - §S1's rule, under D292's rulings, is that where R is silent Bund2
   answers what R answers; B12 is not engaged, as the weight is finite.
 
@@ -19361,10 +19362,11 @@ choice 11's citations; the ruling does not change.
 names R's `var` as `stats.so`'s `C_cov`, its fused sites to be read at
 M4 (`docs/rfc/RFC-0022-mixed-models-and-mcmc.md:585-593`). `mcmc.ess`,
 shipped in 0.60.0, computes n·var/S(0) with `describe::variance`
-(`crates/bund2-stdlib/src/biomath/mcmc/ess.rs:40`, `:224`), Bund2's
+(`crates/bund2-stdlib/src/biomath/mcmc/ess.rs`, `ess1`), Bund2's
 one-pass mean and an unfused sum of squares
-(`crates/bund2-stdlib/src/biomath/describe.rs:36-39`), and `spectrum0`'s
-constant test takes the residuals' sd the same way (`mcmc/ess.rs:166`).
+(`crates/bund2-stdlib/src/biomath/describe.rs`, `variance`), and `spectrum0`'s
+constant test takes the residuals' sd the same way (`mcmc/ess.rs`,
+`trend_residual_sd`).
 R's `var` is `cov_na_1`: a two-pass mean (`cov.c:221-240`) and its own
 loop (`:332-333`). The two agree to rounding, not bit for bit;
 RFC-0022's criteria passed within their tolerances. RFC-0023 ports R's
@@ -19386,3 +19388,27 @@ RFC or work item, not in RFC-0023, which still leaves `mcmc.ess` as it
 is; that change re-runs RFC-0022's `mcmc.ess` criteria and states the
 last-bit change in its release notes. Until it lands, the family
 computes both variances, and RFC-0023 §S11 7's A4 stands.
+
+## D298 — Feature CI and release CI
+
+**Raised 2026-12-06** by the repository owner: every push to
+`development/0.61.0` ran the whole of `.github/workflows/ci.yml` (the
+suite, the feature matrix, the tier's tests, the SMYSL suites,
+conformance three times and `deny`), 1h09m at the last green run before
+any queueing, and a feature push should not wait on a release's checks.
+
+- Blocks: nothing
+- Depends on: D150 (`ci` on the development branch), F141 (bounded jobs)
+- Status: **RESOLVED** by the repository owner, 2026-12-06, as
+  recommended: **A**
+
+| | Question | Options | Recommended |
+|---|---|---|---|
+| **1** | What a push runs | **A** feature CI on every `development/**` push and pull request: fmt, clippy, the workspace suite under nextest, the doc tests, `cite`, `lint`, conformance once and the goldens unmodified; release CI, everything `ci.yml` ran before, on `main`, a `v*` tag and by hand. **B** as A, release CI by hand and on `main` only. **C** unchanged | **A** |
+
+**Ruled: A.** `.github/workflows/ci.yml` is feature CI;
+`.github/workflows/release.yml` is release CI, `ci.yml`'s former jobs
+unchanged. A criterion an RFC says `ci.yml` holds (RFC-0005's tier
+steps, RFC-0014's SMYSL steps, `deny`) is held by `release.yml` from
+this date: checked at a release, on `main` and on request, not on every
+feature push.
