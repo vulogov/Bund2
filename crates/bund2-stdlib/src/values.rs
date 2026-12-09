@@ -179,6 +179,54 @@ fn has_key(vm: &mut dyn Vm) -> Result<(), Error> {
     Ok(())
 }
 
+/// The MAP `dict.keys` and `dict.entries` read, kept on the stack beneath
+/// their answer, or the house refusal: `#1 parameter must be MAP, found
+/// <type>` (RFC-0024 §S8). A VALUEMAP is refused: its payload is a
+/// `HashMap`, with no order to answer in.
+fn dict_operand(
+    vm: &mut dyn Vm,
+    word: &str,
+) -> Result<(BundValue, std::collections::BTreeMap<String, BundValue>), Error> {
+    if vm.depth() < 1 {
+        return Err(Error(format!("Stack is too shallow for inline {word}")));
+    }
+    let up = word.to_uppercase();
+    let v = crate::pull::operand(vm, &up, 1)?;
+    match v.as_map().filter(|_| v.dt() == bund2_value::MAP) {
+        Some(m) => {
+            let m = m.clone();
+            Ok((v, m))
+        }
+        None => Err(Error(format!(
+            "{up}: #1 parameter must be MAP, found {}",
+            v.type_name()
+        ))),
+    }
+}
+
+/// `dict.keys` — the MAP's keys, as STRINGs, in its key order (byte order),
+/// beside the MAP (RFC-0024 §S8, `eff(1, 2)`).
+fn dict_keys(vm: &mut dyn Vm) -> Result<(), Error> {
+    let (map, m) = dict_operand(vm, "dict.keys")?;
+    let keys = m.keys().map(|k| BundValue::str(k.clone())).collect();
+    vm.push(map);
+    vm.push(BundValue::list(keys));
+    Ok(())
+}
+
+/// `dict.entries` — the MAP's `[ key value ]` pairs, in its key order, beside
+/// the MAP (RFC-0024 §S8, `eff(1, 2)`).
+fn dict_entries(vm: &mut dyn Vm) -> Result<(), Error> {
+    let (map, m) = dict_operand(vm, "dict.entries")?;
+    let pairs = m
+        .into_iter()
+        .map(|(k, v)| BundValue::list(vec![BundValue::str(k), v]))
+        .collect();
+    vm.push(map);
+    vm.push(BundValue::list(pairs));
+    Ok(())
+}
+
 /// What `register` and `bund2 check` say when a program binds a lambda to
 /// `endcontext` — F62.
 pub const ENDCONTEXT_SHADOWED: &str = "`endcontext` is now a lambda: every `( … )` after this closes through it, and a context the lambda does not end stays open (F62)";
@@ -713,6 +761,12 @@ pub fn register_words(r: &mut Registry) {
     crate::wb::bench!(r, "get", get, 2, 1);
     r.register_native("?key", has_key, eff(2, 2), WordKind::Sync);
     crate::wb::bench!(r, "?key", has_key, 2, 1);
+    // RFC-0024 §S8: Bund2's own, keeping the MAP as `len` and `?key` do. Their
+    // `.` forms' workbench halves are `(1,2)`, declared in `bench.rs`.
+    r.register_native("dict.keys", dict_keys, eff(1, 2), WordKind::Sync);
+    crate::wb::bench!(r, "dict.keys", dict_keys);
+    r.register_native("dict.entries", dict_entries, eff(1, 2), WordKind::Sync);
+    crate::wb::bench!(r, "dict.entries", dict_entries);
     r.register_native("register", register, eff(2, 0), WordKind::Sync);
     r.register_native("unregister", unregister, eff(1, 0), WordKind::Sync);
     r.register_native(
@@ -856,6 +910,125 @@ mod tests {
         let mut i = Interp::new();
         crate::register_all(&mut i.registry);
         i
+    }
+
+    /// The STRINGs of a LIST of STRINGs.
+    fn strings(v: &BundValue) -> Vec<String> {
+        v.as_list()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(BundValue::as_str)
+            .collect()
+    }
+
+    /// RFC-0024 criterion 9: `dict.keys` keeps the MAP and answers its keys in
+    /// key order (byte order), on an empty MAP, a KB's `preds` and a decoded
+    /// JSON object.
+    #[test]
+    fn dict_keys_answers_the_keys_in_map_order_beside_the_map() {
+        use bund2_api::Vm as _;
+        let i = run("dict \"b\" 2 set \"a\" 1 set \"B\" 3 set dict.keys").expect("runs");
+        let s = i.snapshot();
+        assert_eq!(s.len(), 2, "the MAP is kept beneath the LIST");
+        assert_eq!(s[0].dt(), bund2_value::MAP);
+        assert_eq!(strings(&s[1]), ["B", "a", "b"], "byte order");
+
+        let i = run("dict dict.keys").expect("runs");
+        assert_eq!(i.snapshot()[1].as_list().map(<[_]>::len), Some(0));
+
+        let i = run("[ [ q a ] [ p b ] [ p c ] ] kb! \"preds\" get dict.keys").expect("runs");
+        assert_eq!(strings(&i.snapshot()[1]), ["p/1", "q/1"]);
+
+        let i = run("'{\"z\":1,\"a\":[1,2]}' json json.to_value dict.keys").expect("runs");
+        assert_eq!(strings(&i.snapshot()[1]), ["a", "z"]);
+    }
+
+    /// RFC-0024 criterion 9: `dict.entries` answers `[ key value ]` pairs in
+    /// the same order, beside the MAP.
+    #[test]
+    fn dict_entries_answers_pairs_in_map_order_beside_the_map() {
+        use bund2_api::Vm as _;
+        let i = run("dict \"b\" 2 set \"a\" 1 set dict.entries").expect("runs");
+        let s = i.snapshot();
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[0].dt(), bund2_value::MAP);
+        let pairs: Vec<(String, i64)> = s[1]
+            .as_list()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|p| {
+                let p = p.as_list()?;
+                Some((p.first()?.as_str()?, p.get(1)?.as_int()?))
+            })
+            .collect();
+        assert_eq!(pairs, [("a".to_string(), 1), ("b".to_string(), 2)]);
+    }
+
+    /// RFC-0024 criterion 9 and §S5: a non-MAP, a VALUEMAP among them, is
+    /// refused in the house style, naming the kind found; a shallow stack is
+    /// E00's text.
+    #[test]
+    fn dict_keys_and_entries_refuse_what_is_not_a_map() {
+        let e = run("42 dict.keys").err().unwrap_or_default();
+        assert!(
+            e.ends_with("DICT.KEYS: #1 parameter must be MAP, found Integer"),
+            "{e}"
+        );
+        let e = run("valuemap dict.entries").err().unwrap_or_default();
+        assert!(
+            e.ends_with("DICT.ENTRIES: #1 parameter must be MAP, found ValueMap"),
+            "{e}"
+        );
+        let e = run("dict.keys").err().unwrap_or_default();
+        assert!(
+            e.ends_with("Stack is too shallow for inline dict.keys"),
+            "{e}"
+        );
+    }
+
+    /// RFC-0024 criteria 9 and 11: the `.` forms take the MAP from the
+    /// workbench and leave the MAP and the LIST there, so they are declared
+    /// `(1,2)` on the workbench and take nothing from the stack.
+    #[test]
+    fn the_dict_forms_work_on_the_workbench_and_are_declared_one_to_two() {
+        use bund2_api::Vm as _;
+        let mut i = run("7 dict \"a\" 1 set . dict.keys.").expect("runs");
+        assert_eq!(
+            i.snapshot()
+                .iter()
+                .filter_map(BundValue::as_int)
+                .collect::<Vec<_>>(),
+            [7]
+        );
+        let list = i.pull_workbench().unwrap_or_else(BundValue::nodata);
+        let map = i.pull_workbench().unwrap_or_else(BundValue::nodata);
+        assert_eq!(strings(&list), ["a"]);
+        assert_eq!(map.dt(), bund2_value::MAP);
+        assert!(i.pull_workbench().is_none());
+
+        let mut i = run("dict \"a\" 1 set . dict.entries.").expect("runs");
+        assert!(i.snapshot().is_empty());
+        let list = i.pull_workbench().unwrap_or_else(BundValue::nodata);
+        assert_eq!(list.as_list().map(<[_]>::len), Some(1));
+
+        for w in ["dict.keys.", "dict.entries."] {
+            let e = i.registry.effect_of(w);
+            assert_eq!(
+                e.map(|e| e.bench),
+                Some(bund2_api::Bench::Fixed {
+                    consumes: 1,
+                    produces: 2
+                }),
+                "{w}"
+            );
+        }
+        for w in ["dict.keys", "dict.entries"] {
+            assert_eq!(
+                i.registry.effect_of(w).map(|e| (e.consumes, e.produces)),
+                Some((1, 2)),
+                "{w}"
+            );
+        }
     }
 
     fn run(src: &str) -> Result<Interp, String> {

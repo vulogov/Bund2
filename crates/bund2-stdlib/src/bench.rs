@@ -140,6 +140,11 @@ const BUILT: &[&str] = &[
     "kb.table.",
 ];
 
+/// RFC-0024 §S1's two forms whose plain word keeps its MAP: `bench_form`
+/// moves both the MAP and the LIST to the workbench, so each takes one and
+/// leaves two there (criterion 11).
+const KEPT: &[&str] = &["dict.keys.", "dict.entries."];
+
 /// Two `.` words that read the main stack and never the workbench, from
 /// their source: `for.` pulls its body and its condition with
 /// `vm.stack.pull()` (`reference/rust_multistackvm/src/stdlib/logic/for_fun.rs:56,62`),
@@ -159,6 +164,15 @@ pub fn declare(r: &mut Registry) {
             Bench::Fixed {
                 consumes: 1,
                 produces: 1,
+            },
+        );
+    }
+    for word in KEPT {
+        r.set_bench(
+            word,
+            Bench::Fixed {
+                consumes: 1,
+                produces: 2,
             },
         );
     }
