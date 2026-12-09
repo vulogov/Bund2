@@ -19412,3 +19412,108 @@ unchanged. A criterion an RFC says `ci.yml` holds (RFC-0005's tier
 steps, RFC-0014's SMYSL steps, `deny`) is held by `release.yml` from
 this date: checked at a release, on `main` and on request, not on every
 feature push.
+
+## D299 — RFC-0024's owner questions Z0–Z14: provenance and explanation over knowledge bases
+
+**Raised 2026-12-07** by `docs/rfc/RFC-0024-provenance-and-explanation.md`
+(§Open questions), the grounded redraft of the owner's outside draft
+`RFC-BUND-0001: Provenance-Aware & Explainable Reasoning Engine`, handed
+in with "take for implementation"; the owner chose to ground and redraft
+it before any code, and to hold the 0.61.0 cut for it. Findings that bear
+on the rulings:
+
+- **Half the draft exists.** `not`, `findall`, proof trees (`kb.prove`),
+  semi-naive saturation (`kb.saturate`) and JSON in and out (`json`,
+  `json.to_value`, `json.from_value`) are built (RFC-0013 §S3, §S15,
+  §S19; `reference/rust_multistackvm/src/stdlib/json/conversion.rs:6-61`).
+  The draft's in-rule total is `findall` plus an `is` bridge today (Z12,
+  Z13).
+- **The draft's tag syntax does not parse.** `@` alone is refused,
+  "`@` needs a name after it" (`sigil_word`,
+  `crates/bund2-syntax/src/lib.rs`; `reference/bund_language_parser/bund.pest:27`)
+  (Z4).
+- **`~p`, `defeats` and `agg` are ordinary names today.** `RESERVED`
+  (`crates/bund2-stdlib/src/kb/store.rs`) is fixed and "Every phase's
+  pairs are reserved now" (RFC-0013 §S3); reserving more makes a
+  program's own predicate E03 (Z9, Z12).
+- **Old words ignore new KB keys** (RFC-0013 §S2), and answers already
+  carry engine keys under `_` (`_residual`, `_aliases`), which no
+  variable can make (§S8) (Z4, Z6).
+- **Certainty was deferred** by L11 **C** (D226), and `q` is D32's, kept
+  inert by its amendment (Z1).
+- **A MAP's keys cannot be listed**: the reference has only `set`, `get`
+  and `?key` (`reference/rust_multistackvm/src/stdlib/values/value_dict.rs:120-123`)
+  (Z11).
+- **`--noio`/`--noeval` are not a sandbox** (D78, D79), and errors are
+  text in `?try`'s reference-shaped `error` value
+  (`reference/Bund/src/stdlib/functions/conditional/conditional_tryexcept.rs:34-39`)
+  (Z14).
+
+- Blocks: RFC-0024's acceptance
+- Depends on: D226 (L11, as the question Z1 takes up), D32, D72, D78,
+  D79, D36, D238 (as precedent for `_` answer keys)
+- Status: **RESOLVED** by the repository owner, 2026-12-07, every
+  question as recommended (Z1–Z14 each **A**): "Z1–Z14: ас рецоммендед",
+  "as recommended" typed on a Cyrillic layout. **Z0** was ruled first,
+  the same day: "не переопределяй и не удаляй то что есть. Расширь если
+  что пропущено" — do not redefine or delete what exists; extend where
+  something is missing. Ruling these does not accept the RFC; that is the
+  owner's separate step. *(Was: OPEN for Z1–Z14.)*
+
+| | Question | Options | Recommended |
+|---|---|---|---|
+| **Z0** | Redefine or extend | **A** extend only: no existing word, goal, answer, text or KB key changes meaning. **B** adopt the draft's semantics where they differ | **ruled A** |
+| **Z1** | Certainty (L11) | **A** take it up here by an explicit tag, `q` untouched. **B** through `q` (L11 A). **C** keep deferring | **A** |
+| **Z2** | Built-in rings | **A** `boolean`, `prob` (⊕ noisy-or), `certainty` (min/max, `one` +∞), `minplus`, `lineage` (`one` `[ [] ]`). **B** the draft's table as written (`prob` ⊕ clamped sum; `provenance` `one` `[]`, `certainty` `one` 5). **C** `boolean` and `prob` only | **A** |
+| **Z3** | A custom ring | **A** a MAP of `zero`, `one`, `and`, `or` (lambdas run as bridges). **B** the draft's `semiring … !` builder, a new conditional type. **C** none | **A** |
+| **Z4** | Where a tag lives | **A** the KB key `tags`, `[ clause tag ]` pairs matched by variant; set by `kb.tag`. **B** a LIST beside each predicate's clauses, which `kb.assert`/`kb.retract` must keep in step. **C** a wrapper term | **A** |
+| **Z5** | A `test` that fails, a bridge that errs, under a ring | **A** as today: fail; E24. **B** the draft's `zero` | **A** |
+| **Z6** | Answers under a ring | **A** equal bindings merge by ⊕ at the first's place; `_tag` added; `kb.call` and `kb.word` untagged. **B** one answer per derivation, each tagged. **C** B, and `kb.word` appends the tag | **A** |
+| **Z7** | What `kb.explain`'s `missing` lists | **A** calls to defined predicates that no clause head unified, outside `not` and `findall`, one per variant. **B** every failed goal, built-ins included. **C** the furthest failure only | **A** |
+| **Z8** | When `kb.explain` records | **A** a second solve, only when the first finds nothing. **B** always, in one solve | **A** |
+| **Z9** | Contraries | **A** declared by `kb.contrary`, stored under `contrary`. **B** the draft's `~p` naming and `defeats` heads | **A** |
+| **Z10** | `uncertain`, the well-founded semantics | **A** deferred. **B** in this RFC | **A** |
+| **Z11** | Key iteration names | **A** `dict.keys`, `dict.entries`, `eff(1,2)`. **B** `keys`, `entries` | **A** |
+| **Z12** | `agg` | **A** not reserved; `findall` with `is` documented. **B** reserved as `agg/4` | **A** |
+| **Z13** | `json.encode`, `json.decode` | **A** not added (`json.from_value convert.to_string`, `json json.to_value`). **B** added as two words over those | **A** |
+| **Z14** | Structured error codes, `--pure` | **A** their own RFCs. **B** in this RFC | **A** |
+
+## D300 — RFC-0024: where a knowledge base's provenance state lives
+
+**Raised 2026-12-08** by RFC-0024 revision 2, on the first review's B1
+(`docs/rfc/reviews/RFC-0024-review-2026-12-08.md`). D299 Z4 and Z9 ruled
+*how* tags and contraries are kept (pairs matched by variant; contraries
+declared by `kb.contrary`), and revision 1 stored them, with the ring,
+under the top-level KB keys `ring`, `tags` and `contrary`. Finding:
+
+- **Every KB word ignores unknown keys** (RFC-0013 §S2, "unknown keys are
+  ignored"), and a KB is a MAP that `set` writes to. So a program may hold
+  its own `ring`, `tags` or `contrary` key today. Under revision 1 such a
+  KB's queries would become E70 or E71, or be silently re-weighted. That
+  is a redefinition, the same one RFC-0024 refuses for reserving `agg/4`
+  (Z0, Z12).
+- **`kb.merge` keeps only kb₁'s other keys** (`Kb::merge` in
+  `crates/bund2-stdlib/src/kb/store.rs`), so wherever the state lives,
+  `kb.merge` must be extended for it (RFC-0024 S3a). The fewer keys, the
+  narrower that extension.
+- **No key name is collision-free.** A `_` prefix follows the answer keys
+  `_residual` and `_aliases` (D238), but a KB key has no such guarantee:
+  a program can hold `_provenance` today. Each option leaves some
+  residual name.
+
+- Blocks: RFC-0024's acceptance; its M3 and M4
+- Depends on: D299 (Z0, Z4, Z9), D238 (as precedent for `_` names),
+  RFC-0013 §S2
+- Status: **RESOLVED** by the repository owner, 2026-12-08: "D300: B".
+  One key, `_provenance`. *(Was: OPEN; RFC-0024 revision 2 was written
+  against B, each dependent passage marked **[D300]**.)*
+
+| | Option | Effect |
+|---|---|---|
+| **A** | three keys `_ring`, `_tags`, `_contrary` | a program's `ring`/`tags`/`contrary` untouched; three residual names; `kb.merge` extended for three keys |
+| **B** | one key `_provenance`, a MAP holding `ring`, `tags`, `contrary` | one residual name; one key for `kb.merge` to extend and for `dict.keys` to show; disappears when the KB is set back to `boolean` with no tags or contraries |
+| **C** | revision 1's top-level `ring`, `tags`, `contrary` | a program's own key of those names changes meaning; recorded as accepted |
+| **D** | revision 1's names, read only when the value carries a marker (`{ type: "kb.ring" … }`) and ignored otherwise | no refusal from a program's key, at the price of silently ignoring a malformed one |
+
+**Recommended: B.** It leaves one residual name instead of three, and
+keeps the new state in one place for `kb.merge`, saving and display.
