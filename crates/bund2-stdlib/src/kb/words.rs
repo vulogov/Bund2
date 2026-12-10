@@ -292,6 +292,51 @@ fn ask(vm: &mut dyn Vm, word: &str, asking: Asking) -> Result<(), Error> {
     Ok(())
 }
 
+/// `kb goal kb.explain` (RFC-0024 §S6): `kb.prove`'s LIST when the goal has
+/// answers; otherwise one `{ status: "unfounded", goal, missing }`, from a
+/// second solve that records the calls no clause head unified. Every
+/// refusal stops it as it stops `kb.prove`, and `kb.inferences` caps each
+/// solve on its own.
+fn kb_explain(vm: &mut dyn Vm) -> Result<(), Error> {
+    let up = "KB.EXPLAIN";
+    let stop = |s: Stop| match s {
+        Stop::Code(text) => Error(format!("{up}: {text}")),
+        Stop::Raw(e) => e,
+    };
+    let (kb, goal) = kb_and(vm, "kb.explain")?;
+    if goal.dt() == NODATA {
+        return Err(Error(format!("{up}: the query has no goal")));
+    }
+    let mut solver = Solver::new(&kb, &goal).map_err(stop)?.proving();
+    let mut proved = Vec::new();
+    {
+        let mut bridge = VmBridge::new(vm, up);
+        while let Some(a) = solver.next(&mut bridge).map_err(stop)? {
+            proved.push(a);
+        }
+    }
+    if !proved.is_empty() {
+        vm.push(BundValue::list(proved));
+        return Ok(());
+    }
+    let mut recording = Solver::new(&kb, &goal).map_err(stop)?.explaining();
+    {
+        let mut bridge = VmBridge::new(vm, up);
+        while recording.next(&mut bridge).map_err(stop)?.is_some() {}
+    }
+    let unfounded = BundValue::map(
+        [
+            ("status".to_string(), BundValue::str("unfounded")),
+            ("goal".to_string(), goal),
+            ("missing".to_string(), BundValue::list(recording.missing())),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    vm.push(BundValue::list(vec![unfounded]));
+    Ok(())
+}
+
 /// The functor and arity of `kb.call` and `kb.word`, `#2` and `#1`: a STRING
 /// (or PTR, as `:name` lowers) and a non-negative INT, or E09.
 fn functor_arity(word: &str, functor: &BundValue, n: &BundValue) -> Result<(String, usize), Error> {
@@ -490,6 +535,8 @@ pub fn register(r: &mut Registry) {
         ("kb.once", kb_once),
         ("kb.holds", kb_holds),
         ("kb.prove", kb_prove),
+        // RFC-0024 §S6.
+        ("kb.explain", kb_explain),
     ] {
         r.register_native(name, f, StackEffect::opaque(2), WordKind::Sync);
     }
@@ -993,5 +1040,184 @@ mod tests {
             err("kb.new :tabled 3 set :p 1 kb.table"),
             "KB.TABLE: malformed knowledge base: tabled is not a LIST"
         );
+    }
+
+    /// A term as a reader writes it: a LIST in brackets, a name (CALL,
+    /// STRING or PTR) bare, NODATA `∅`; so the engine's read-back, whose
+    /// atoms are STRINGs, compares with a literal, whose atoms are CALLs.
+    fn plain(v: &BundValue) -> String {
+        match v.dt() {
+            bund2_value::LIST => {
+                let items: Vec<String> = v.as_list().unwrap_or(&[]).iter().map(plain).collect();
+                format!("[ {} ]", items.join(" ")).replace("[  ]", "[]")
+            }
+            bund2_value::CALL | bund2_value::STRING | bund2_value::PTR => v.as_str().unwrap(),
+            bund2_value::NODATA => "∅".into(),
+            _ => v.display(),
+        }
+    }
+
+    /// The draft's §5 ledger (RFC-0024 §S6): the heron's wool has no rate.
+    const LEDGER: &str = "[ [ ship marta salt 40 ] [ ship gull wax 12 ] \
+        [ ship osprey herring 25 ] [ ship heron wool 8 ] \
+        [ rate salt 3 ] [ rate wax 5 ] [ rate herring 2 ] [ mooring 20 ] \
+        [ [ due S D ] ← [ ship S C U ] [ rate C R ] [ mooring M ] \
+          [ is D { U R * M + } ] ] ] kb!";
+
+    /// `kb.explain`'s one `unfounded` MAP: its `goal` and `missing`, as
+    /// displayed, after checking the shape.
+    fn unfounded(src: &str) -> (String, String) {
+        let list = top(src);
+        let items = list
+            .as_list()
+            .unwrap_or_else(|| panic!("{src}: not a LIST"));
+        assert_eq!(items.len(), 1, "{src}: {}", list.display());
+        let m = items[0].as_map().unwrap();
+        assert_eq!(m.len(), 3, "{src}: {}", list.display());
+        assert_eq!(m["status"].as_str().as_deref(), Some("unfounded"));
+        (plain(&m["goal"]), plain(&m["missing"]))
+    }
+
+    fn missing(src: &str) -> String {
+        unfounded(src).1
+    }
+
+    /// **RFC-0024 criterion 7**: the heron's missing premise, read back with
+    /// NODATA for R, and the goal as it was given.
+    #[test]
+    fn explain_names_the_herons_missing_rate() {
+        let (goal, miss) = unfounded(&format!("{LEDGER} [ due heron D ] kb.explain"));
+        assert_eq!(goal, "[ due heron D ]");
+        assert_eq!(miss, "[ [ rate wool ∅ ] ]");
+    }
+
+    /// Criterion 7: a goal with answers answers `kb.prove`'s LIST exactly.
+    #[test]
+    fn explain_of_a_goal_with_answers_is_kb_proves_list() {
+        for goal in ["[ due marta D ]", "[ due S D ]", "[ mooring M ]"] {
+            assert_eq!(
+                top(&format!("{LEDGER} {goal} kb.explain")).display(),
+                top(&format!("{LEDGER} {goal} kb.prove")).display(),
+                "{goal}"
+            );
+        }
+    }
+
+    /// Criterion 7: failure under `not`, a `findall` goal and an `if`
+    /// condition is no gap, transitively; outside them the same call is.
+    #[test]
+    fn explain_does_not_count_what_not_findall_and_if_test() {
+        let kb = "[ [ x 1 ] [ y 1 ] [ [ via ] ← [ y 2 ] ] ] kb!";
+        let none = "[]";
+        for goal in [
+            "[ [ not [ x 2 ] ] [ fail ] ]",
+            "[ [ not [ via ] ] [ fail ] ]",
+            "[ [ findall Z [ via ] L ] [ fail ] ]",
+            "[ [ findall Z [ x 2 ] L ] [ fail ] ]",
+            "[ if [ via ] [ true ] [ fail ] ]",
+            "[ if [ [ x 2 ] ] [ true ] [ fail ] ]",
+        ] {
+            assert_eq!(missing(&format!("{kb} {goal} kb.explain")), none, "{goal}");
+        }
+        assert_eq!(missing(&format!("{kb} [ via ] kb.explain")), "[ [ y 2 ] ]");
+        // An `if`'s branches are outside its condition.
+        assert_eq!(
+            missing(&format!("{kb} [ if [ x 1 ] [ x 3 ] [ fail ] ] kb.explain")),
+            "[ [ x 3 ] ]"
+        );
+        // In the order first met, one per variant.
+        assert_eq!(
+            missing(&format!(
+                "{kb} [ or [ [ x 4 ] ] [ [ y 5 ] ] [ [ x 4 ] ] [ [ x A ] [ y 9 ] ] ] kb.explain"
+            )),
+            "[ [ x 4 ] [ y 5 ] [ y 9 ] ]"
+        );
+    }
+
+    /// Criterion 7: a goal failing only on a `test` has no missing premise.
+    #[test]
+    fn explain_of_a_failing_test_lists_nothing() {
+        assert_eq!(
+            missing(&format!(
+                "{LEDGER} [ [ ship S C U ] [ test {{ false }} ] ] kb.explain"
+            )),
+            "[]"
+        );
+    }
+
+    /// Criterion 7: an undefined predicate is E12, and an askable goal no
+    /// clause answers E50, as under `kb.prove`.
+    #[test]
+    fn explain_stops_on_e12_and_e50() {
+        let e = err(&format!(
+            "{LEDGER} [ [ ship heron C U ] [ tariff C R ] ] kb.explain"
+        ));
+        assert!(
+            e.starts_with("KB.EXPLAIN: existence error: unknown predicate tariff/2"),
+            "{e}"
+        );
+        let e = err("[ [ x 1 ] ] kb! :w 1 kb.askable [ w 3 ] kb.explain");
+        assert!(
+            e.starts_with("KB.EXPLAIN: ")
+                && e.contains("is askable, and this query has no ask lambda"),
+            "{e}"
+        );
+    }
+
+    /// Criterion 7: a tabled call is missing iff its variant is headless and
+    /// the call is counted, leader or consumer.
+    #[test]
+    fn explain_lists_a_headless_tabled_call_once_when_counted() {
+        let kb = "[ [ t b ] ] kb! :t 1 kb.table";
+        let ta = "[ [ t a ] ]";
+        assert_eq!(
+            missing(&format!(
+                "{kb} [ or [ [ t a ] [ fail ] ] [ [ t a ] ] ] kb.explain"
+            )),
+            ta
+        );
+        assert_eq!(
+            missing(&format!("{kb} [ [ not [ t a ] ] [ t a ] ] kb.explain")),
+            ta
+        );
+        assert_eq!(
+            missing(&format!(
+                "{kb} [ [ not [ t a ] ] [ test {{ false }} ] ] kb.explain"
+            )),
+            "[]"
+        );
+        // Empty because its body failed: not headless.
+        assert_eq!(
+            missing("[ [ [ s X ] ← [ = X 1 ] ] ] kb! :s 1 kb.table [ s 2 ] kb.explain"),
+            "[]"
+        );
+    }
+
+    /// **RFC-0024 criterion 11**: `bund2 check` tracks `kb.explain` as an
+    /// asking word, 2 → LIST, and reports it short of an operand.
+    #[test]
+    fn check_tracks_explain_as_an_asking_word() {
+        let i = run("1");
+        let check = |src: &str| {
+            let stream = bund2_syntax::compile(src).unwrap();
+            crate::check::check(&stream, &i.registry, 0)
+        };
+        let r = check("kb.new [ p ] kb.explain len 1 +");
+        assert!(r.findings.is_empty() && r.abandoned == 0, "{r:?}");
+        let r = check("[ p ] kb.explain");
+        assert_eq!(r.findings.len(), 1, "{r:?}");
+        assert_eq!(r.findings[0].word, "kb.explain");
+    }
+
+    /// RFC-0024 §S1: opaque, two operands, no `.` form.
+    #[test]
+    fn explain_is_opaque_over_two_and_has_no_form() {
+        let i = run("1");
+        let e = i.registry.effect_of("kb.explain").unwrap();
+        assert_eq!(
+            format!("{e:?}"),
+            format!("{:?}", bund2_api::StackEffect::opaque(2))
+        );
+        assert!(i.registry.effect_of("kb.explain.").is_none());
     }
 }

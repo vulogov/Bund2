@@ -389,6 +389,17 @@ pub struct Solver {
     halt: Option<Stop>,
     started: bool,
     done: bool,
+    /// `kb.explain`'s second solve (RFC-0024 §S6): the missing premises.
+    explain: Option<Explain>,
+}
+
+/// The calls of a recording solve for which no clause head unified, read
+/// back as they stood when called, in the order first met, one per variant
+/// (RFC-0024 §S6, Z7).
+#[derive(Default)]
+struct Explain {
+    seen: std::collections::HashSet<String>,
+    missing: Vec<BundValue>,
 }
 
 impl Solver {
@@ -479,7 +490,23 @@ impl Solver {
             halt: None,
             started: false,
             done: false,
+            explain: None,
         })
+    }
+
+    /// Record the missing premises (RFC-0024 §S6): `kb.explain`'s second
+    /// solve. Called before the first [`Solver::next`].
+    pub fn explaining(mut self) -> Solver {
+        self.explain = Some(Explain::default());
+        self
+    }
+
+    /// The missing premises recorded so far, in the order first met.
+    pub fn missing(&self) -> Vec<BundValue> {
+        self.explain
+            .as_ref()
+            .map(|e| e.missing.clone())
+            .unwrap_or_default()
     }
 
     /// Keep proofs (§S15): each answer becomes `{ answer, proof }`. Called
@@ -1489,7 +1516,10 @@ impl Solver {
             (f, _) => {
                 let n = args.len();
                 match self.lookup(f, n)? {
-                    Known::User(p) => self.resolve(d, p, proof, None),
+                    Known::User(p) => {
+                        self.note(d, Some(p));
+                        self.resolve(d, p, proof, None)
+                    }
                     Known::Askable(p) => {
                         // `Ask` first, then `Clauses` above it: the question
                         // comes only once every clause has been tried.
@@ -1505,7 +1535,10 @@ impl Solver {
                             None => Ok(false),
                         }
                     }
-                    Known::Tabled(p) => self.tabled(d, f, n, p, proof),
+                    Known::Tabled(p) => {
+                        self.note(d, p);
+                        self.tabled(d, f, n, p, proof)
+                    }
                     Known::Fd => self.constraint(f, &args, d, proof),
                     Known::Unbuilt(phase) => Err(Stop::Code(format!(
                         "{}/{n} belongs to Phase {phase}, which is not built",
@@ -2124,6 +2157,73 @@ impl Solver {
             }
         }
         Ok(false)
+    }
+
+    /// Record `call` as a missing premise (RFC-0024 §S6), while recording:
+    /// when it is counted, made outside every `not`, `findall` goal and `if`
+    /// condition at any depth, and no head of `pred`'s unifies with it. For
+    /// a tabled call that is whether its variant is headless, which is a
+    /// property of the variant, so leader and consumer answer alike.
+    fn note(&mut self, call: Term, pred: Option<usize>) {
+        if self.explain.is_none() || self.construct().is_some() {
+            return;
+        }
+        let key = self.tables.variant(&self.arena, call, &[]);
+        if self.explain.as_ref().is_some_and(|e| e.seen.contains(&key)) {
+            return;
+        }
+        if let Some(p) = pred
+            && self.headed(call, p)
+        {
+            return;
+        }
+        let value = self.arena.to_value(call);
+        if let Some(e) = self.explain.as_mut() {
+            e.seen.insert(key);
+            e.missing.push(value);
+        }
+    }
+
+    /// Whether some clause head of `p` unifies with `call`, as `try_clause`
+    /// would unify it, everything it binds undone. A clause the engine
+    /// refuses to compile answers `true`: it is no evidence of a gap, and
+    /// the refusal is the search's to raise. The inferences a wake-up
+    /// spends are given back, so the recording solve reaches E30 only where
+    /// the first did (§S6).
+    fn headed(&mut self, call: Term, p: usize) -> bool {
+        let (count, halt) = (self.count, self.halt.take());
+        let cands = self.candidates(p, call);
+        let mut found = false;
+        for ci in cands.iter().copied() {
+            let (trail, mark, difs, fd) = (
+                self.trail.mark(),
+                self.arena.mark(),
+                self.difs.mark(),
+                self.fd.mark(),
+            );
+            let head = match self.clause(p, ci) {
+                Ok(Some(c)) => c.head,
+                Ok(None) => continue,
+                Err(_) => {
+                    found = true;
+                    break;
+                }
+            };
+            self.vars.clear();
+            let h = self.arena.copy(head, &mut self.vars, false);
+            let unified = self.unify_head(call, h, &[]);
+            self.trail.undo_to(&mut self.arena, trail);
+            self.difs.undo_to(difs);
+            self.fd.undo_to(fd);
+            self.arena.reset(mark);
+            if unified {
+                found = true;
+                break;
+            }
+        }
+        self.count = count;
+        self.halt = halt;
+        found
     }
 
     /// The innermost `not`, `if` whose condition is running, or `findall`
