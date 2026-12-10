@@ -263,6 +263,19 @@ impl Ring {
         })
     }
 
+    /// §S2's "preferred tag" column, as S7 decides by it: `Greater` when
+    /// `a` is preferred to `b`, `Less` when `b` is, `Equal` on a tie.
+    /// `None` for `lineage` and a custom ring, which have no direction, and
+    /// for tags that are not numbers.
+    pub fn prefer(&self, a: &BundValue, b: &BundValue) -> Option<std::cmp::Ordering> {
+        let (x, y) = (num(a)?, num(b)?);
+        match self {
+            Ring::Prob | Ring::Certainty => x.partial_cmp(&y),
+            Ring::MinPlus => y.partial_cmp(&x),
+            Ring::Lineage | Ring::Custom { .. } => None,
+        }
+    }
+
     /// A derivation's tag: `one` ⊗ each factor in turn.
     pub fn product(
         &self,

@@ -6,7 +6,7 @@ use bund2_interp::Interp;
 use bund2_value::{BundValue, FLOAT, INTEGER, LIST, MAP, NODATA, STRING};
 
 /// Push `before`, then run `src`.
-fn run_on(i: &mut Interp, src: &str) -> Result<(), String> {
+pub(super) fn run_on(i: &mut Interp, src: &str) -> Result<(), String> {
     let stream = bund2_syntax::compile(src).map_err(|e| e.render(src))?;
     i.eval(&stream).map_err(|e| {
         e.0.rsplit_once(" returned error: ")
@@ -14,19 +14,19 @@ fn run_on(i: &mut Interp, src: &str) -> Result<(), String> {
     })
 }
 
-fn interp() -> Interp {
+pub(super) fn interp() -> Interp {
     let mut i = Interp::new();
     crate::register_all(&mut i.registry);
     i
 }
 
-fn top(src: &str) -> BundValue {
+pub(super) fn top(src: &str) -> BundValue {
     let mut i = interp();
     run_on(&mut i, src).unwrap_or_else(|e| panic!("{src} failed: {e}"));
     i.peek().unwrap_or_else(|| panic!("{src}: empty"))
 }
 
-fn err(src: &str) -> String {
+pub(super) fn err(src: &str) -> String {
     let mut i = interp();
     match run_on(&mut i, src) {
         Ok(()) => panic!("{src} was expected to fail"),
@@ -36,7 +36,7 @@ fn err(src: &str) -> String {
 
 /// A value as a reader writes it, a name bare and NODATA `∅`; a tag's kind
 /// shown: `i5` for an INT, `f0.25` for a FLOAT.
-fn plain(v: &BundValue) -> String {
+pub(super) fn plain(v: &BundValue) -> String {
     match v.dt() {
         LIST => {
             let items: Vec<String> = v.as_list().unwrap_or(&[]).iter().map(plain).collect();

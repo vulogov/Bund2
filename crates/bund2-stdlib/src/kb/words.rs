@@ -204,6 +204,30 @@ fn kb_tags(vm: &mut dyn Vm) -> Result<(), Error> {
     Ok(())
 }
 
+/// `kb p q n kb.contrary` (RFC-0024 §S7) — the KB with `p/n` and `q/n`
+/// declared contrary, the pair stored once, sorted. `p` and `q` are read as
+/// `kb.table`'s functor is (E09); a reserved pair is E03, `p` equal to `q`
+/// E75.
+fn kb_contrary(vm: &mut dyn Vm) -> Result<(), Error> {
+    let word = "kb.contrary";
+    let mut ops = operands(vm, word, 4)?.into_iter();
+    let (Some(n), Some(q), Some(p), Some(kb)) = (ops.next(), ops.next(), ops.next(), ops.next())
+    else {
+        return Err(Error::internal(
+            "kb.contrary: four operands were guarded and not four pulled",
+        ));
+    };
+    let (p, arity) = functor_arity(word, &p, &n)?;
+    let (q, _) = functor_arity(word, &q, &n)?;
+    let kb = Kb::read(&kb, 4).map_err(|r| refused(word, &r))?;
+    if p == q {
+        return Err(Error(format!(
+            "KB.CONTRARY: contrary: {p}/{arity} and {q}/{arity} must be two different predicates"
+        )));
+    }
+    answer(vm, word, kb.contrary(&p, &q, arity))
+}
+
 /// `kb.askable` and `kb.table`: name `functor/n` in `key`, once.
 fn name_in(vm: &mut dyn Vm, word: &str, key: &'static str) -> Result<(), Error> {
     let mut ops = operands(vm, word, 3)?.into_iter();
@@ -386,6 +410,175 @@ fn kb_explain(vm: &mut dyn Vm) -> Result<(), Error> {
         .collect(),
     );
     vm.push(BundValue::list(vec![unfounded]));
+    Ok(())
+}
+
+/// Every answer of `solver`, merged under its ring as `kb.query`'s are
+/// (RFC-0024 §S4).
+fn merged(
+    solver: &mut Solver,
+    bridge: &mut VmBridge,
+    stop: &dyn Fn(Stop) -> Error,
+) -> Result<Vec<BundValue>, Error> {
+    let mut all = Vec::new();
+    while let Some(a) = solver.next(bridge).map_err(stop)? {
+        all.push(a);
+    }
+    match solver.ring() {
+        Some(ring) => ring.merge(all, bridge).map_err(stop),
+        None => Ok(all),
+    }
+}
+
+/// How one contrary, or one answer's contraries, came out (RFC-0024 §S7),
+/// worst last.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Outcome {
+    Supported,
+    Contention,
+    Defeated,
+}
+
+impl Outcome {
+    fn text(self) -> &'static str {
+        match self {
+            Outcome::Supported => "supported",
+            Outcome::Contention => "contention",
+            Outcome::Defeated => "defeated",
+        }
+    }
+}
+
+/// `kb goal kb.verdict` (RFC-0024 §S7): `{ status, solutions,
+/// contradictions, missing }`. The goal is one call to a predicate that is
+/// not reserved (E76). Each answer's goal is rewritten with each declared
+/// contrary's functor and solved on its own; a contrary that holds is
+/// judged by the ring's preferred tag, or is `contention` with no order.
+/// `missing` is `kb.explain`'s when there are no answers.
+fn kb_verdict(vm: &mut dyn Vm) -> Result<(), Error> {
+    use std::cmp::Ordering;
+    let up = "KB.VERDICT";
+    let stop = |s: Stop| match s {
+        Stop::Code(text) => Error(format!("{up}: {text}")),
+        Stop::Raw(e) => e,
+    };
+    let (kb, goal) = kb_and(vm, "kb.verdict")?;
+    if goal.dt() == NODATA {
+        return Err(Error(format!("{up}: the query has no goal")));
+    }
+    let mut solver = Solver::new(&kb, &goal).map_err(stop)?;
+    let Some((functor, args)) =
+        super::term::one_call(&goal).filter(|(f, a)| super::store::reserved(f, a.len()).is_none())
+    else {
+        return Err(Error(format!(
+            "{up}: verdict: the goal must be one call to a predicate, found {}",
+            goal.summary(super::term::SHOWN)
+        )));
+    };
+    let key = format!("{functor}/{}", args.len());
+    let provenance = kb.provenance().map_err(|r| refused("kb.verdict", &r))?;
+    let contraries: Vec<String> = provenance
+        .contrary
+        .iter()
+        .filter_map(|(a, b)| {
+            let (a, b) = (a.str_ref()?, b.str_ref()?);
+            let other = if a == key {
+                b
+            } else if b == key {
+                a
+            } else {
+                return None;
+            };
+            other.rsplit_once('/').map(|(f, _)| f.to_string())
+        })
+        .collect();
+    let mut bridge = VmBridge::new(vm, up);
+    let solutions = merged(&mut solver, &mut bridge, &stop)?;
+    let map = |pairs: Vec<(&str, BundValue)>| {
+        BundValue::map(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+    };
+    if solutions.is_empty() {
+        let mut recording = Solver::new(&kb, &goal).map_err(stop)?.explaining();
+        while recording.next(&mut bridge).map_err(stop)?.is_some() {}
+        let verdict = map(vec![
+            ("status", BundValue::str("unfounded")),
+            ("solutions", BundValue::list(Vec::new())),
+            ("contradictions", BundValue::list(Vec::new())),
+            ("missing", BundValue::list(recording.missing())),
+        ]);
+        bridge.vm.push(verdict);
+        return Ok(());
+    }
+    let ring = solver.ring();
+    let mut contradictions = Vec::new();
+    let mut best = Outcome::Defeated;
+    for answer in &solutions {
+        let m = answer.as_map().cloned().unwrap_or_default();
+        // Bound variables are replaced; an unbound or `_`-named one stays a
+        // variable in the contrary's goal, and reads as NODATA when shown.
+        let bound = |n: &str| {
+            m.get(n)
+                .filter(|v| !n.starts_with('_') && v.dt() != NODATA)
+                .cloned()
+        };
+        let shown = |n: &str| Some(bound(n).unwrap_or_else(BundValue::nodata));
+        let held: Vec<BundValue> = args
+            .iter()
+            .map(|a| super::term::instantiate(a, &bound))
+            .collect();
+        let tag = m.get("_tag").cloned();
+        let mut worst = Outcome::Supported;
+        for q in &contraries {
+            let mut c = Solver::of_call(&kb, q, &held).map_err(stop)?;
+            let found = merged(&mut c, &mut bridge, &stop)?;
+            let Some(first) = found.first() else {
+                continue;
+            };
+            let tag_of = |a: &BundValue| a.as_map().and_then(|m| m.get("_tag").cloned());
+            let contrary_tag = ring.map(|r| {
+                found
+                    .iter()
+                    .filter_map(tag_of)
+                    .reduce(|a, b| match r.prefer(&b, &a) {
+                        Some(Ordering::Greater) => b,
+                        _ => a,
+                    })
+                    .or_else(|| tag_of(first))
+                    .unwrap_or_else(BundValue::nodata)
+            });
+            let outcome = match (ring, &tag, &contrary_tag) {
+                (Some(r), Some(t), Some(ct)) => match r.prefer(t, ct) {
+                    Some(Ordering::Greater) => Outcome::Supported,
+                    Some(Ordering::Less) => Outcome::Defeated,
+                    _ => Outcome::Contention,
+                },
+                _ => Outcome::Contention,
+            };
+            worst = worst.max(outcome);
+            let mut entry = vec![
+                ("goal", super::term::instantiate(&goal, &shown)),
+                ("contrary", {
+                    let mut items = vec![BundValue::call(q.as_str())];
+                    items.extend(args.iter().map(|a| super::term::instantiate(a, &shown)));
+                    BundValue::list(items)
+                }),
+                ("verdict", BundValue::str(outcome.text())),
+            ];
+            if let (Some(t), Some(ct)) = (&tag, contrary_tag) {
+                entry.push(("tag", t.clone()));
+                entry.push(("contrary_tag", ct));
+            }
+            contradictions.push(map(entry));
+        }
+        best = best.min(worst);
+    }
+    let verdict = map(vec![
+        ("status", BundValue::str(best.text())),
+        ("solutions", BundValue::list(solutions)),
+        ("contradictions", BundValue::list(contradictions)),
+        ("missing", BundValue::list(Vec::new())),
+    ]);
+    bridge.vm.push(verdict);
     Ok(())
 }
 
@@ -598,6 +791,9 @@ pub fn register(r: &mut Registry) {
         WordKind::Sync,
     );
     crate::wb::bench!(r, "kb.tags", kb_tags);
+    // RFC-0024 §S7: the KB is beneath `p q n`, so its form's slot is 3.
+    r.register_native("kb.contrary", kb_contrary, map(4), WordKind::Sync);
+    crate::wb::bench!(r, "kb.contrary", kb_contrary, 4, 3);
     // Opaque: a bridge may re-enter evaluation, and no `.` form (D111).
     for (name, f) in [
         ("kb.query", kb_query as bund2_api::NativeFn),
@@ -606,6 +802,8 @@ pub fn register(r: &mut Registry) {
         ("kb.prove", kb_prove),
         // RFC-0024 §S6.
         ("kb.explain", kb_explain),
+        // RFC-0024 §S7.
+        ("kb.verdict", kb_verdict),
     ] {
         r.register_native(name, f, StackEffect::opaque(2), WordKind::Sync);
     }

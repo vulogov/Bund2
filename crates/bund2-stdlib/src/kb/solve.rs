@@ -436,6 +436,21 @@ impl Solver {
         })
     }
 
+    /// An activation of `functor(args…)` over `kb` whose answers are MAPs,
+    /// as [`Solver::new`]'s are, the variables named in `args` shared:
+    /// `kb.verdict`'s contrary goal (RFC-0024 §S7), whose functor need not
+    /// read as an atom when written as a LIST's first item.
+    pub fn of_call(kb: &Kb, functor: &str, args: &[BundValue]) -> Result<Solver, Stop> {
+        Solver::build(kb, |arena, scope| {
+            let ts = args
+                .iter()
+                .map(|a| arena.to_term(a, scope))
+                .collect::<Result<Vec<_>, _>>()?;
+            let f = arena.atoms.intern(functor);
+            Ok((arena.structure(f, &ts), None))
+        })
+    }
+
     fn build(
         kb: &Kb,
         goal: impl FnOnce(&mut Arena, &mut Scope) -> Result<(Term, Option<Vec<Term>>), Refusal>,

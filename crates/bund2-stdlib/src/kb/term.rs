@@ -789,6 +789,40 @@ fn atom_call(v: &BundValue) -> Option<&str> {
     (name != "nil" && !is_variable_name(name)).then_some(name)
 }
 
+/// A goal that is one call, as `kb.verdict` asks (RFC-0024 §S7): its
+/// functor and arguments. A compound `[ f a … ]` or an atom written as a
+/// STRING or PTR; anything else (a conjunction, a variable, `nil`) is not.
+pub(crate) fn one_call(v: &BundValue) -> Option<(&str, &[BundValue])> {
+    let dt = v.dt();
+    if dt == bund2_value::STRING || dt == bund2_value::PTR {
+        return Some((v.str_ref()?, &[]));
+    }
+    if dt != LIST {
+        return None;
+    }
+    let items = v.as_list()?;
+    let functor = atom_call(items.first()?)?;
+    Some((functor, items.get(1..).unwrap_or(&[])))
+}
+
+/// `v` with each variable named in `bound` replaced by its value, every
+/// other part as it was (RFC-0024 §S7's instantiated goal).
+pub(crate) fn instantiate(v: &BundValue, bound: &dyn Fn(&str) -> Option<BundValue>) -> BundValue {
+    if v.dt() == bund2_value::CALL {
+        let name = v.str_ref().unwrap_or_default();
+        if is_variable_name(name)
+            && let Some(x) = bound(name)
+        {
+            return x;
+        }
+        return v.clone();
+    }
+    match v.as_list().filter(|_| v.dt() == LIST) {
+        Some(items) => BundValue::list(items.iter().map(|i| instantiate(i, bound)).collect()),
+        None => v.clone(),
+    }
+}
+
 /// An atom reads back as a STRING, and `true` and `false` as BOOL (§S1).
 fn atom_value(text: &str) -> BundValue {
     match text {

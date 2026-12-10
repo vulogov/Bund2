@@ -831,7 +831,10 @@ mod honesty_tests {
         // RFC-0024 §S3: `kb.tag`'s third operand is the KB it tags a clause
         // in, refused unless a KB (E01); its form's operands are the clause,
         // read as `kb.assert` reads one (E04–E06), and the tag, stored as a
-        // value: none is a stack's name.
+        // value: none is a stack's name. §S7: `kb.contrary`'s fourth operand
+        // is the KB it declares a contrary in (E01), and its others the two
+        // predicates' functors, read as `kb.table`'s is, and their arity
+        // (E09): none is a stack's name.
         // `math.betainc`'s first operand is x, a number its domain check
         // refuses unless it lies in [0, 1] (RFC-0015 §S4); its form's is too.
         // `dist.hypergeometric`'s first operand is N, a count its check
@@ -888,7 +891,7 @@ mod honesty_tests {
         // unless it passes the frame check (§S2), and its form's is too.
         // RFC-0023 §S9: `fit.glmm`'s first operand is a frame, read as
         // `fit.lme` reads it (§S2), and its form's is too.
-        const UNVARIED: [&str; 109] = [
+        const UNVARIED: [&str; 111] = [
             "bio.align",
             "bio.align.",
             "bio.align.score",
@@ -924,6 +927,8 @@ mod honesty_tests {
             "graph.path.",
             "kb.askable",
             "kb.askable.",
+            "kb.contrary",
+            "kb.contrary.",
             "kb.table",
             "kb.table.",
             "kb.tag",

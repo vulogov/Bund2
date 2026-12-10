@@ -142,6 +142,7 @@ const BUILT: &[&str] = &[
     "kb.ring.",
     "kb.tag.",
     "kb.tags.",
+    "kb.contrary.",
 ];
 
 /// RFC-0024 §S1's two forms whose plain word keeps its MAP: `bench_form`

@@ -493,6 +493,29 @@ impl Kb {
         Ok(self)
     }
 
+    /// The KB with `p/n` and `q/n` declared contrary (RFC-0024 §S7), stored
+    /// once as STRINGs sorted by byte order. Refuses a reserved pair (E03)
+    /// and E02; E75 is the word's, which sees `p` equal to `q` first.
+    pub fn contrary(self, p: &str, q: &str, n: usize) -> Result<Kb, Refused> {
+        for f in [p, q] {
+            if reserved(f, n).is_some() {
+                return Err(Refused::Reserved(format!("{f}/{n}")));
+            }
+        }
+        let mut prov = self.provenance()?;
+        let (a, b) = (format!("{p}/{n}"), format!("{q}/{n}"));
+        let (a, b) = if a <= b { (a, b) } else { (b, a) };
+        let held = prov.contrary.iter().any(|(x, y)| {
+            let (x, y) = (x.str_ref(), y.str_ref());
+            let (a, b) = (Some(a.as_str()), Some(b.as_str()));
+            (x == a && y == b) || (x == b && y == a)
+        });
+        if !held {
+            prov.contrary.push((BundValue::str(a), BundValue::str(b)));
+        }
+        Ok(self.with_provenance(prov))
+    }
+
     /// The inference cap, if one is set: `inferences` above 0 (§S7). E02
     /// if it is not an INT.
     pub fn inferences(&self) -> Result<Option<u64>, Refused> {

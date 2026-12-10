@@ -60,3 +60,5 @@ pub fn register(r: &mut bund2_api::Registry) {
 
 #[cfg(test)]
 mod ring_tests;
+#[cfg(test)]
+mod verdict_tests;
