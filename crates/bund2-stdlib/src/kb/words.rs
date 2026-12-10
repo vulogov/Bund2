@@ -162,6 +162,48 @@ fn kb_table(vm: &mut dyn Vm) -> Result<(), Error> {
     name_in(vm, "kb.table", "tabled")
 }
 
+/// `kb ring kb.ring` (RFC-0024 §S2) — the KB with its ring in
+/// `_provenance`: a built-in's name or a custom ring's MAP (E70 otherwise).
+/// `"boolean"` removes the entry, and `_provenance` once it is empty.
+fn kb_ring(vm: &mut dyn Vm) -> Result<(), Error> {
+    let (kb, r) = kb_and(vm, "kb.ring")?;
+    let ring = super::ring::read(&r).map_err(|e| Error(format!("KB.RING: {e}")))?;
+    let mut p = kb.provenance().map_err(|e| refused("kb.ring", &e))?;
+    p.ring = ring.map(|_| r);
+    vm.push(kb.with_provenance(p).into_value());
+    Ok(())
+}
+
+/// `kb clause tag kb.tag` (RFC-0024 §S3) — the KB with `clause` tagged,
+/// added only when no variant of it is held. `kb.assert`'s refusals, and
+/// E02; the tag's kind is checked when a query uses the clause.
+fn kb_tag(vm: &mut dyn Vm) -> Result<(), Error> {
+    let mut ops = operands(vm, "kb.tag", 3)?.into_iter();
+    let (Some(tag), Some(clause), Some(kb)) = (ops.next(), ops.next(), ops.next()) else {
+        return Err(Error::internal(
+            "kb.tag: three operands were guarded and not three pulled",
+        ));
+    };
+    let kb = Kb::read(&kb, 3).map_err(|r| refused("kb.tag", &r))?;
+    answer(vm, "kb.tag", kb.tag(&clause, tag))
+}
+
+/// `kb kb.tags` (RFC-0024 §S3) — `_provenance`'s `[ clause tag ]` pairs,
+/// `[]` if none.
+fn kb_tags(vm: &mut dyn Vm) -> Result<(), Error> {
+    let kb = operand(vm, "kb.tags")?;
+    let tags = Kb::read(&kb, 1)
+        .and_then(|kb| kb.provenance())
+        .map_err(|r| refused("kb.tags", &r))?
+        .tags;
+    vm.push(BundValue::list(
+        tags.into_iter()
+            .map(|(c, t)| BundValue::list(vec![c, t]))
+            .collect(),
+    ));
+    Ok(())
+}
+
 /// `kb.askable` and `kb.table`: name `functor/n` in `key`, once.
 fn name_in(vm: &mut dyn Vm, word: &str, key: &'static str) -> Result<(), Error> {
     let mut ops = operands(vm, word, 3)?.into_iter();
@@ -274,14 +316,24 @@ fn ask(vm: &mut dyn Vm, word: &str, asking: Asking) -> Result<(), Error> {
         solver = solver.proving();
     }
     let mut bridge = VmBridge::new(vm, &up);
-    let answer = match asking {
-        Asking::All | Asking::Prove => {
-            let mut all = Vec::new();
-            while let Some(a) = solver.next(&mut bridge).map_err(stop)? {
-                all.push(a);
-            }
-            BundValue::list(all)
+    // RFC-0024 §S4: under a ring, `kb.query` and `kb.once` merge equal
+    // answers; `kb.prove` keeps one per derivation.
+    let drain = |solver: &mut Solver, bridge: &mut VmBridge| -> Result<Vec<BundValue>, Error> {
+        let mut all = Vec::new();
+        while let Some(a) = solver.next(bridge).map_err(stop)? {
+            all.push(a);
         }
+        match solver.ring() {
+            Some(ring) if !matches!(asking, Asking::Prove) => ring.merge(all, bridge).map_err(stop),
+            _ => Ok(all),
+        }
+    };
+    let answer = match asking {
+        Asking::All | Asking::Prove => BundValue::list(drain(&mut solver, &mut bridge)?),
+        Asking::Once if solver.ring().is_some() => drain(&mut solver, &mut bridge)?
+            .into_iter()
+            .next()
+            .unwrap_or_else(BundValue::nodata),
         Asking::Once => solver
             .next(&mut bridge)
             .map_err(stop)?
@@ -485,6 +537,11 @@ fn kb_saturate(vm: &mut dyn Vm) -> Result<(), Error> {
     };
     let kb = operand(vm, "kb.saturate")?;
     let kb = Kb::read(&kb, 1).map_err(|r| refused("kb.saturate", &r))?;
+    // RFC-0024 §S3, §S4: E74 under a ring, or while any tag is recorded.
+    let p = kb.provenance().map_err(|r| refused("kb.saturate", &r))?;
+    if p.ring.is_some() || !p.tags.is_empty() {
+        return Err(Error(format!("{up}: saturate: a ring or tags are set")));
+    }
     let mut bridge = VmBridge::new(vm, up);
     let saturated = super::chain::saturate(&kb, &mut bridge).map_err(stop)?;
     bridge.vm.push(saturated.into_value());
@@ -529,6 +586,18 @@ pub fn register(r: &mut Registry) {
     crate::wb::bench!(r, "kb.askable", kb_askable, 3, 2);
     r.register_native("kb.table", kb_table, eff(3, 1), WordKind::Sync);
     crate::wb::bench!(r, "kb.table", kb_table, 3, 2);
+    // RFC-0024 §S1: the ring and the tags, sync, each with its `.` form.
+    r.register_native("kb.ring", kb_ring, map(2), WordKind::Sync);
+    crate::wb::bench!(r, "kb.ring", kb_ring, 2, 1);
+    r.register_native("kb.tag", kb_tag, map(3), WordKind::Sync);
+    crate::wb::bench!(r, "kb.tag", kb_tag, 3, 2);
+    r.register_native(
+        "kb.tags",
+        kb_tags,
+        eff(1, 1).leaving(Leaves::Tag(LIST)),
+        WordKind::Sync,
+    );
+    crate::wb::bench!(r, "kb.tags", kb_tags);
     // Opaque: a bridge may re-enter evaluation, and no `.` form (D111).
     for (name, f) in [
         ("kb.query", kb_query as bund2_api::NativeFn),

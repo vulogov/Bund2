@@ -828,6 +828,10 @@ mod honesty_tests {
         // (RFC-0013 §S10): a variable's name, not a stack's. `kb.askable`'s
         // and `kb.table`'s third operand is the KB they name a predicate in
         // (§S9), and their forms' is the functor: none is a stack's name.
+        // RFC-0024 §S3: `kb.tag`'s third operand is the KB it tags a clause
+        // in, refused unless a KB (E01); its form's operands are the clause,
+        // read as `kb.assert` reads one (E04–E06), and the tag, stored as a
+        // value: none is a stack's name.
         // `math.betainc`'s first operand is x, a number its domain check
         // refuses unless it lies in [0, 1] (RFC-0015 §S4); its form's is too.
         // `dist.hypergeometric`'s first operand is N, a count its check
@@ -884,7 +888,7 @@ mod honesty_tests {
         // unless it passes the frame check (§S2), and its form's is too.
         // RFC-0023 §S9: `fit.glmm`'s first operand is a frame, read as
         // `fit.lme` reads it (§S2), and its form's is too.
-        const UNVARIED: [&str; 107] = [
+        const UNVARIED: [&str; 109] = [
             "bio.align",
             "bio.align.",
             "bio.align.score",
@@ -922,6 +926,8 @@ mod honesty_tests {
             "kb.askable.",
             "kb.table",
             "kb.table.",
+            "kb.tag",
+            "kb.tag.",
             "kb.word",
             "math.betainc",
             "math.betainc.",

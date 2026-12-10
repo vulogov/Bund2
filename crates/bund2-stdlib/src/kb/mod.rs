@@ -44,6 +44,7 @@ pub mod dif;
 pub mod fd;
 pub mod proof;
 pub mod query;
+pub mod ring;
 pub mod solve;
 pub mod store;
 pub mod table;
@@ -56,3 +57,6 @@ pub fn register(r: &mut bund2_api::Registry) {
     words::register(r);
     query::register(r);
 }
+
+#[cfg(test)]
+mod ring_tests;

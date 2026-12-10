@@ -195,6 +195,55 @@ pub fn clause(v: &BundValue) -> Result<(String, BundValue), Refused> {
     Ok((key, p.stored))
 }
 
+/// A clause's variant, as the tables write one (§S18): two clauses write
+/// alike exactly when one is the other renamed. `None` for a value that does
+/// not read as a clause, which is then a variant of nothing (RFC-0024 §S3).
+pub(crate) fn variant(v: &BundValue) -> Option<String> {
+    let mut arena = Arena::default();
+    let (_, t) = read(&mut arena, &parts(v)).ok()?;
+    Some(super::table::Tables::default().variant(&arena, t, &[]))
+}
+
+/// The key every RFC-0024 state lives under (D300).
+const PROVENANCE: &str = "_provenance";
+
+/// `_provenance`'s LISTs of two-item LISTs, `tags` and `contrary`.
+fn pairs(
+    p: &BTreeMap<String, BundValue>,
+    key: &str,
+) -> Result<Vec<(BundValue, BundValue)>, Refused> {
+    let Some(v) = p.get(key) else {
+        return Ok(Vec::new());
+    };
+    let bad = || Refused::Malformed(format!("{PROVENANCE} {key}"), "LIST of pairs");
+    let items = v.as_list().filter(|_| v.dt() == LIST).ok_or_else(bad)?;
+    items
+        .iter()
+        .map(|i| match i.as_list().filter(|_| i.dt() == LIST) {
+            Some([a, b]) => Ok((a.clone(), b.clone())),
+            _ => Err(bad()),
+        })
+        .collect()
+}
+
+fn pairs_value(pairs: Vec<(BundValue, BundValue)>) -> BundValue {
+    BundValue::list(
+        pairs
+            .into_iter()
+            .map(|(a, b)| BundValue::list(vec![a, b]))
+            .collect(),
+    )
+}
+
+/// What `_provenance` holds, read and checked (RFC-0024 §S1, §S5's E02).
+#[derive(Default)]
+pub struct Provenance {
+    /// The `ring` entry as stored; E70 is the reader's, at query time.
+    pub ring: Option<BundValue>,
+    pub tags: Vec<(BundValue, BundValue)>,
+    pub contrary: Vec<(BundValue, BundValue)>,
+}
+
 /// A KB read off an operand: its MAP, checked only for `type`.
 #[derive(Debug, Clone)]
 pub struct Kb {
@@ -394,6 +443,28 @@ impl Kb {
             }
         }
         self.set_preds(preds);
+        if self.has_provenance() || other.has_provenance() {
+            // RFC-0024 §S3a: kb₂'s tags and contraries kept where new, kb₁'s
+            // ring kept; read before anything is written, for E02.
+            let mut mine = self.provenance()?;
+            let theirs = other.provenance()?;
+            for (c, t) in theirs.tags {
+                let v = variant(&c);
+                if v.is_none() || !mine.tags.iter().any(|(m, _)| variant(m) == v) {
+                    mine.tags.push((c, t));
+                }
+            }
+            for (a, b) in theirs.contrary {
+                let held = mine
+                    .contrary
+                    .iter()
+                    .any(|(x, y)| (*x == a && *y == b) || (*x == b && *y == a));
+                if !held {
+                    mine.contrary.push((a, b));
+                }
+            }
+            return Ok(self.with_provenance(mine));
+        }
         Ok(self)
     }
 
@@ -433,6 +504,72 @@ impl Kb {
                 .filter(|n| *n > 0)),
             Some(_) => Err(Refused::Malformed("inferences".into(), "INT")),
         }
+    }
+
+    /// `_provenance` (RFC-0024 §S1): missing means none of its state. E02
+    /// when it is not a MAP, or `tags` or `contrary` is not a LIST of pairs.
+    pub fn provenance(&self) -> Result<Provenance, Refused> {
+        let Some(v) = self.map.get(PROVENANCE) else {
+            return Ok(Provenance::default());
+        };
+        let p = v
+            .as_map()
+            .filter(|_| v.dt() == MAP)
+            .ok_or_else(|| Refused::Malformed(PROVENANCE.into(), "MAP"))?;
+        Ok(Provenance {
+            ring: p.get("ring").cloned(),
+            tags: pairs(p, "tags")?,
+            contrary: pairs(p, "contrary")?,
+        })
+    }
+
+    /// The KB with `_provenance` written from `p`: an entry that is empty is
+    /// left out, and `_provenance` with it once nothing is left, so a KB set
+    /// back to `boolean` is the KB it was (§S2).
+    pub fn with_provenance(mut self, p: Provenance) -> Kb {
+        let mut m = BTreeMap::new();
+        if let Some(r) = p.ring {
+            m.insert("ring".to_string(), r);
+        }
+        if !p.tags.is_empty() {
+            m.insert("tags".to_string(), pairs_value(p.tags));
+        }
+        if !p.contrary.is_empty() {
+            m.insert("contrary".to_string(), pairs_value(p.contrary));
+        }
+        if m.is_empty() {
+            self.map.remove(PROVENANCE);
+        } else {
+            self.map.insert(PROVENANCE.into(), BundValue::map(m));
+        }
+        self
+    }
+
+    /// Whether the KB holds `_provenance` at all.
+    pub fn has_provenance(&self) -> bool {
+        self.map.contains_key(PROVENANCE)
+    }
+
+    /// `kb.tag` (RFC-0024 §S3): `clause` added as `kb.assert` adds it unless
+    /// `preds` holds a variant of it, and its tag recorded, replacing the
+    /// pair of a variant in place. Refuses `kb.assert`'s codes, and E02.
+    pub fn tag(self, clause_value: &BundValue, tag: BundValue) -> Result<Kb, Refused> {
+        let (key, stored) = clause(clause_value)?;
+        let mut p = self.provenance()?;
+        let want = variant(&stored);
+        let held = Kb::clauses_of(&self.preds()?, &key)?
+            .iter()
+            .any(|c| variant(c) == want);
+        let kb = if held {
+            self
+        } else {
+            self.assert(clause_value, false)?
+        };
+        match p.tags.iter_mut().find(|(c, _)| variant(c) == want) {
+            Some(pair) => pair.1 = tag,
+            None => p.tags.push((stored, tag)),
+        }
+        Ok(kb.with_provenance(p))
     }
 
     /// The KB with its inference cap set; ≤ 0 means none (§S7).

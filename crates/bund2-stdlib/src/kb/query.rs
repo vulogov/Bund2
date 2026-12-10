@@ -125,12 +125,33 @@ pub fn run_query(vm: &mut dyn Vm, c: BundValue) -> Result<(), Error> {
     if prove {
         solver = solver.proving();
     }
+    // RFC-0024 §S4: under a ring, every answer is found and merged before
+    // `lambda` first runs, and `limit` and `skip_first` count merged
+    // answers; with none, answers stream as L6 says.
+    let mut merged = match solver.ring().is_some() {
+        false => None,
+        true => {
+            let mut bridge = VmBridge::new(vm, UP).asking(ask.clone(), known.clone());
+            let mut all = Vec::new();
+            while let Some(a) = solver.next(&mut bridge).map_err(stop)? {
+                all.push(a);
+            }
+            let all = match solver.ring() {
+                Some(ring) => ring.merge(all, &mut bridge).map_err(stop)?,
+                None => all,
+            };
+            Some(all.into_iter())
+        }
+    };
     let mut seen = 0usize;
     let mut run = 0usize;
     loop {
-        let answer = {
-            let mut bridge = VmBridge::new(vm, UP).asking(ask.clone(), known.clone());
-            solver.next(&mut bridge).map_err(stop)?
+        let answer = match merged.as_mut() {
+            Some(all) => all.next(),
+            None => {
+                let mut bridge = VmBridge::new(vm, UP).asking(ask.clone(), known.clone());
+                solver.next(&mut bridge).map_err(stop)?
+            }
         };
         let Some(answer) = answer else {
             return Ok(());

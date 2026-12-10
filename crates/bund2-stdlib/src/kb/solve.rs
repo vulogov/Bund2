@@ -41,6 +41,7 @@ use super::fd::dom::{Bound, INF, SUP};
 use super::fd::post::{self, Bad};
 use super::fd::{Fd, FdMark, Prop};
 use super::proof::Proofs;
+use super::ring::{self, Ring};
 use super::store::{self, Kb, Refused};
 use super::table::{Instance, Neg, Status, Tables};
 use super::term::{Arena, Atom, Cell, Mark, Refusal, SHOWN, Scope, Shape, Term};
@@ -268,6 +269,8 @@ struct Choicepoint {
     /// How many clause-instance scopes there were, and which was current.
     scopes: usize,
     scope: usize,
+    /// How many tag factors the derivation had (RFC-0024 §S4).
+    factors: usize,
     kind: Kind,
 }
 
@@ -291,6 +294,9 @@ struct Clause {
     /// Its variables that occur once in its head, whose binding there needs
     /// no occurs check (D237).
     once: Rc<[Term]>,
+    /// Its tag, when a `_provenance` pair's clause is a variant of it and a
+    /// ring is set (RFC-0024 §S3).
+    tag: Option<BundValue>,
 }
 
 /// A predicate's clauses, each compiled when a call first tries it (D242):
@@ -391,6 +397,13 @@ pub struct Solver {
     done: bool,
     /// `kb.explain`'s second solve (RFC-0024 §S6): the missing premises.
     explain: Option<Explain>,
+    /// The KB's ring, `None` for `boolean` (RFC-0024 §S2).
+    ring: Option<Ring>,
+    /// Each tagged clause's tag by its variant, read only under a ring.
+    tag_of: HashMap<String, BundValue>,
+    /// The tags of the tagged clauses the derivation has used, in order;
+    /// cut back on backtrack with the choicepoint's count (§S4).
+    factors: Vec<BundValue>,
 }
 
 /// The calls of a recording solve for which no clause head unified, read
@@ -434,6 +447,22 @@ impl Solver {
             return Err(Refused::Both(both.clone()).into());
         }
         let cap = kb.inferences()?;
+        // RFC-0024 §S1: `_provenance` read by every asking word (E02), its
+        // ring at query time (E70), its tags only under a ring.
+        let provenance = kb.provenance()?;
+        let ring = match &provenance.ring {
+            None => None,
+            Some(v) => ring::read(v).map_err(Stop::Code)?,
+        };
+        let tag_of: HashMap<String, BundValue> = if ring.is_some() {
+            provenance
+                .tags
+                .into_iter()
+                .filter_map(|(c, t)| Some((store::variant(&c)?, t)))
+                .collect()
+        } else {
+            HashMap::new()
+        };
         let mut arena = Arena::default();
         let mut scope = Scope::default();
         let (t, args) = goal(&mut arena, &mut scope).map_err(Refused::from)?;
@@ -491,6 +520,9 @@ impl Solver {
             started: false,
             done: false,
             explain: None,
+            ring,
+            tag_of,
+            factors: Vec::new(),
         })
     }
 
@@ -614,7 +646,7 @@ impl Solver {
         if !self.started && !self.done && bridge.counting() {
             self.counts = Some(HashMap::new());
         }
-        let answer = self.next_answer(bridge);
+        let answer = self.next_kept(bridge);
         if let Some(counts) = self.counts.as_mut().filter(|c| !c.is_empty()) {
             let atoms = &self.arena.atoms;
             let counted: Vec<(String, u64, u64)> = counts
@@ -645,6 +677,49 @@ impl Solver {
         }
         if let Some(c) = counts.entry(key).or_default().get_mut(which) {
             *c += 1;
+        }
+    }
+
+    /// The KB's ring, `None` for `boolean`: what an asking word merges its
+    /// answers by (RFC-0024 §S4).
+    pub fn ring(&self) -> Option<&Ring> {
+        self.ring.as_ref()
+    }
+
+    /// The next answer whose derivation is not dropped (RFC-0024 §S4): under
+    /// a ring, its tag is `one` ⊗ each factor, a `zero` one is dropped, and
+    /// any other is the answer's `_tag`, inside `answer` when proofs are
+    /// kept. `kb.call`'s argument LISTs carry no tag.
+    fn next_kept(&mut self, bridge: &mut dyn Bridge) -> Result<Option<BundValue>, Stop> {
+        loop {
+            let Some(a) = self.next_answer(bridge)? else {
+                return Ok(None);
+            };
+            let Some(ring) = &self.ring else {
+                return Ok(Some(a));
+            };
+            let tag = ring.product(&self.factors, bridge)?;
+            if ring.is_zero(&tag) {
+                continue;
+            }
+            if self.args.is_some() {
+                return Ok(Some(a));
+            }
+            let with = |m: &BundValue, tag: BundValue| {
+                let mut m = m.as_map().cloned().unwrap_or_default();
+                m.insert("_tag".into(), tag);
+                BundValue::map(m)
+            };
+            return Ok(Some(if self.proofs.is_some() {
+                let mut whole = a.as_map().cloned().unwrap_or_default();
+                let inner = whole.get("answer").map(|m| with(m, tag));
+                if let Some(inner) = inner {
+                    whole.insert("answer".into(), inner);
+                }
+                BundValue::map(whole)
+            } else {
+                with(&a, tag)
+            }));
         }
     }
 
@@ -1003,6 +1078,7 @@ impl Solver {
             goals: self.goals.len(),
             scopes: self.scopes.len(),
             scope: self.scope,
+            factors: self.factors.len(),
             kind,
         });
     }
@@ -1024,6 +1100,7 @@ impl Solver {
             self.goals.truncate(cp.goals);
             self.scopes.truncate(cp.scopes);
             self.scope = cp.scope;
+            self.factors.truncate(cp.factors);
             match &mut cp.kind {
                 Kind::Clauses {
                     call,
@@ -1536,6 +1613,12 @@ impl Solver {
                         }
                     }
                     Known::Tabled(p) => {
+                        if self.ring.is_some() {
+                            return Err(Stop::Code(format!(
+                                "{}/{n} is tabled, and a ring is set",
+                                self.arena.atoms.text(f)
+                            )));
+                        }
                         self.note(d, p);
                         self.tabled(d, f, n, p, proof)
                     }
@@ -2002,12 +2085,18 @@ impl Solver {
                 .map_err(Refused::from)?;
             let names = holds_lambda(goals_v).then(|| scope.names().into());
             let once = singletons(&self.arena, head).into();
+            let tag = if self.tag_of.is_empty() {
+                None
+            } else {
+                store::variant(&v).and_then(|k| self.tag_of.get(&k).cloned())
+            };
             if let Some(slot) = self.preds.get_mut(p).and_then(|pr| pr.clauses.get_mut(ci)) {
                 *slot = Some(Clause {
                     head,
                     body: body.into(),
                     names,
                     once,
+                    tag,
                 });
             }
         }
@@ -2201,14 +2290,20 @@ impl Solver {
                 self.difs.mark(),
                 self.fd.mark(),
             );
-            let head = match self.clause(p, ci) {
-                Ok(Some(c)) => c.head,
+            let (head, tag) = match self.clause(p, ci) {
+                Ok(Some(c)) => (c.head, c.tag.clone()),
                 Ok(None) => continue,
                 Err(_) => {
                     found = true;
                     break;
                 }
             };
+            // A clause tagged `zero` counts as not unifying (§S6).
+            if let (Some(ring), Some(t)) = (&self.ring, &tag)
+                && ring.is_zero(t)
+            {
+                continue;
+            }
             self.vars.clear();
             let h = self.arena.copy(head, &mut self.vars, false);
             let unified = self.unify_head(call, h, &[]);
@@ -2330,6 +2425,26 @@ impl Solver {
         };
         let (head, body, names) = (clause.head, clause.body.clone(), clause.names.clone());
         let once_tpl = clause.once.clone();
+        let tag = clause.tag.clone();
+        if let (Some(ring), Some(t)) = (&self.ring, &tag) {
+            // RFC-0024 §S3: a tag's kind is checked when a query uses its
+            // clause (E71), and a clause tagged `zero` never matches.
+            if !ring.admits(t) {
+                let written = self
+                    .preds
+                    .get(p)
+                    .and_then(|pr| pr.values.get(ci))
+                    .map_or_else(String::new, |v| v.summary(SHOWN));
+                return Err(Stop::Code(format!(
+                    "{} is not a {} tag, on {written}",
+                    t.summary(SHOWN),
+                    ring.name()
+                )));
+            }
+            if ring.is_zero(t) {
+                return Ok(false);
+            }
+        }
         self.vars.clear();
         let h = self.arena.copy(head, &mut self.vars, false);
         let mut once = std::mem::take(&mut self.once);
@@ -2339,6 +2454,9 @@ impl Solver {
         self.once = once;
         if !unified {
             return Ok(false);
+        }
+        if let Some(t) = tag.filter(|_| self.ring.is_some()) {
+            self.factors.push(t);
         }
         let mut goals: Vec<Slotted> = body
             .iter()

@@ -138,6 +138,10 @@ const BUILT: &[&str] = &[
     // Phase 2's (M8, M10), built the same way.
     "kb.askable.",
     "kb.table.",
+    // RFC-0024 §S1's, built the same way.
+    "kb.ring.",
+    "kb.tag.",
+    "kb.tags.",
 ];
 
 /// RFC-0024 §S1's two forms whose plain word keeps its MAP: `bench_form`
