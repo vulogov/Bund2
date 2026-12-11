@@ -19517,3 +19517,78 @@ under the top-level KB keys `ring`, `tags` and `contrary`. Finding:
 
 **Recommended: B.** It leaves one residual name instead of three, and
 keeps the new state in one place for `kb.merge`, saving and display.
+
+## D301 — Research 08's questions Q1–Q9: Bund as an operating-system shell
+
+**Raised 2026-12-10** by `docs/research/08-os-shell.md` §7, on the owner's
+request "Add OS shell capabilities for Bund and full-featured
+./bund_examples/bundsh". Findings that bear on the rulings:
+
+- **The loop exists and one command runs.** `input*` with `bund.eval` is
+  the reference's own shell (`reference/Bund/examples/code_snippets/bund_shell.bund:21-30`),
+  and `system.shell` runs a string through `/bin/sh -c`. It answers
+  standard output alone and fails on a non-zero exit
+  (`crates/bund2-stdlib/src/host.rs:583-622`;
+  `reference/Bund/src/stdlib/functions/system/shell.rs:42-52`).
+- **No word changes directory or reads the environment**, and every `sh`
+  is its own `/bin/sh`, so `"cd /tmp" sh` changes nothing (measured on
+  0.61.0).
+- **A stack pipe reverses order**, and `ensure_stack_with_capacity`'s
+  bound drops the newest value without a word
+  (`crates/bund2-stdlib/src/stack.rs:378-391`;
+  `reference/rust_multistack/src/ts_push.rs:52-57`).
+- **The console words colour a pipe.** The reporter does not (D173).
+
+- Blocks: RFC-0025
+- Depends on: D72, D78, D79, D173, D249 (R7), D299 (Z0)
+- Status: **RESOLVED** by the repository owner, 2026-12-10, every
+  question as recommended: "accept all recommendations and draft the
+  RFC". Ruling these does not accept RFC-0025.
+
+| | Question | Options | Ruled |
+|---|---|---|---|
+| **Q1** | Names | **A** new `proc.*`, `env.*`, `term.*`; `fs.*`, `file.*`, `system.*` extended; nothing renamed. **B** one `os.*`. **C** all inside `system.*` and `fs.*` | **A** |
+| **Q2** | What a `bundsh` line is | **A** Bund, with `!cmd` sent to the shell. **B** a command, with a prefix for Bund. **C** Bund, falling back to a command on an unknown word | **A** |
+| **Q3** | Pipe order | **A** stages take one LIST and leave one LIST. **B** producers push in reverse. **C** revive the FIFO stack (F27, D29) | **A** |
+| **Q4** | Bounding | **A** the existing bound, dropping the newest. **B** blocking bounded channels between VMs. **C** a bound that fails when hit | **C now, B later** |
+| **Q5** | `sh` and failure | **A** `system.shell` kept exactly; `proc.run` takes argv and answers `{status, stdout, stderr}` without raising on an exit. **B** change `system.shell` | **A** |
+| **Q6** | The gate | **A** every new word under `--noio`. **B** as A, and a new `--noexec` gating processes too. **C** read-only words ungated | **B, with A inside it** |
+| **Q7** | The working directory and threads | **A** process-wide `cd`. **B** a per-VM directory and environment, which every path word resolves against and every child inherits | **B** |
+| **Q8** | Colour on a pipe | **A** a switch makes `console.text.*` and `display` follow the reporter's rule. **B** those unchanged; new `string.style` and `console.table` follow it | **B** |
+| **Q9** | Operating systems | **A** macOS and Linux, each word saying where it was measured. **B** Windows too | **A** |
+
+**The order of work, ruled with them:** `bundsh` on today's words first;
+then `proc.run`, `fs.cd`, `env.*` and `--noexec`; then the filesystem
+words; then list stages with the failing bound; then decoration. Job
+control is out of scope.
+
+## D302 — RFC-0025's readings R1–R17
+
+**Raised 2026-12-10** by `docs/rfc/RFC-0025-os-shell.md` ("Open
+questions"): the choices its draft made that D301 did not rule, each put
+to the owner with options and a recommendation.
+
+- Blocks: RFC-0025
+- Depends on: D301, D299 (Z0, Z14), D78, D249 R7
+- Status: **RESOLVED** by the repository owner, 2026-12-10: "all as
+  recommended", each **A**. Ruling these does not accept RFC-0025.
+
+| | Question | Options | Ruled |
+|---|---|---|---|
+| **R1** | `.` forms | **A** none for now. **B** one per operand-taking word | **A** |
+| **R2** | Failure texts | **A** `<NAME> returns: <reason>`. **B** `<NAME>: <reason>`. **C** coded errors | **A** |
+| **R3** | `debug.break.if`'s condition VM | **A** inherits the context. **B** the process's | **A** |
+| **R4** | `fs.cd` | **A** canonical and physical; sets `PWD` and `OLDPWD`. **B** logical. **C** A without `PWD`/`OLDPWD` | **A** |
+| **R5** | Non-UTF-8 environment values | **A** `env.get` refuses, `env.all` omits, children receive unchanged. **B** lossy. **C** refuse everywhere | **A** |
+| **R6** | `proc.run`'s output and failures | **A** exact output, lossy decoding, signal as 128 + N plus `signal`, fails only when a program cannot start. **B** trimmed. **C** a signal raises | **A** |
+| **R7** | Text under `--noio` and `--noexec` together | **A** `--noio`'s. **B** `--noexec`'s | **A** |
+| **R8** | Lexical path words | **A** `system.path.join`, `.parent`, `.ext` ungated; `.expand` gated. **B** all gated | **A** |
+| **R9** | `--noexec` and SMYSL | **A** stubs what `--noio` stubs. **B** only words reaching a provider. **C** none, named as ungated | **A** |
+| **R10** | A `pipe` stage | **A** a LAMBDA or a STRING naming a word. **B** LAMBDA only | **A** |
+| **R11** | `pipe.bound`'s default | **A** 1 048 576 values. **B** no default. **C** unbounded | **A** |
+| **R12** | `fs.list` and `fs.glob` | **A** names in byte order; always case-sensitive, the `glob` crate. **B** full paths. **C** case per filesystem | **A** |
+| **R13** | `fs.stat` and `fs.chmod` | **A** epoch seconds, INTEGER mode; INTEGER or octal STRING. **B** TIME values. **C** INTEGER only | **A** |
+| **R14** | Where the colour rule's variables are read | **A** the VM's `env`. **B** the process at start | **A** |
+| **R15** | `console.table` | **A** answers a STRING. **B** prints | **A** |
+| **R16** | Standard error | **A** `eprint`, `eprintln`, ungated as `print`. **B** `io.eprint`, gated | **A** |
+| **R17** | Interactive programs in `bundsh` | **A** `!!cmd` through `proc.exec`. **B** an `exec` builtin. **C** by program name | **A** |
