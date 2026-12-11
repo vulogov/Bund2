@@ -387,3 +387,18 @@ Format: `<document> §<section> -> superseded by <RFC> §<section> (<reason>)`
   - `mcmc.ess` keeps Bund2's variance where RFC-0022 §S3 8 named R's
     `var`; D297 rules a later change aligns it.
 
+- `08-os-shell.md:98,238-241,287` -> corrected by RFC-0025, recorded here on
+  2026-12-11 at its revision 3 (D301, D302, D303, D304, D305):
+  - `:98` cites `seq.rs:178-181` for `*loop`. Those lines are a doc
+    comment. The function is `crates/bund2-stdlib/src/seq.rs:186-236`.
+  - `:287` says `bund_examples/epistemic_ledger` and the CLI's example
+    tests set `NO_COLOR`. Neither does: no file in
+    `bund_examples/epistemic_ledger` or `crates/bund2-cli/tests` names it
+    (searched 2026-12-11). RFC-0025 §S8 sets it in `bundsh`'s own tests.
+  - `:238-241` gives the reporter's colour rule as D173 words it: off on
+    a pipe, and under `--nocolor`, `NO_COLOR` or `BUND2_NOCOLOR`. The
+    `console` crate's own detection is wider than a pipe
+    (`console-0.15.11/src/unix_term.rs:24-37`, `src/utils.rs:19-23`):
+    it is also off when `NO_COLOR` is set to any value, when `TERM` is
+    unset or `dumb`, and when `CLICOLOR` is `0`, and `CLICOLOR_FORCE`
+    turns it on. RFC-0025 §"Output" states the whole rule.

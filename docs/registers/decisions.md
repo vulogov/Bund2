@@ -19646,3 +19646,64 @@ RFC's "Open questions", with option **A** the most conservative.
 | **R25** | `fs.chmod` operand order | **A** path beneath, mode on top. **B** path on top | **A** |
 | **R26** | How `--nocolor` reaches the new words | **A** through the context. **B** a no-colour variant chosen at registration | **A** |
 | **R27** | Bund2's own environment reads | **A** stay on the process. **B** move proxy and SMYSL key reads to the VM's `env` | **A** |
+
+## D305 — RFC-0025: R18's lookup order corrected; R23 narrowed for `filename`
+
+**Raised 2026-12-11** by RFC-0025's second review
+(`docs/rfc/reviews/RFC-0025-review-2026-12-11.md`, M3 and M4).
+
+- **R18's gloss was wrong.** D304 R18 says a STRING `pipe` stage "is looked
+  up as a CALL: lambda, alias, native". A CALL is not resolved in that
+  order. RFC-0002 §"Resolution order" (`docs/rfc/RFC-0002-symbols-and-words.md:206-221`,
+  from `reference/rust_multistackvm/src/multistackvm_apply.rs:9-62`) and
+  Bund2's dispatch (`crates/bund2-interp/src/lib.rs:826-841`) resolve
+  command, then the `autoadd` branch, then `$`, then the alias chain, then
+  lambda, then native. Taken literally, R18 would be a deviation from
+  RFC-0002 that nobody ruled.
+- **R23 cannot hold for `filename`.** That word makes no system call. Its
+  answer *is* the joined path (`crates/bund2-stdlib/src/host.rs:361-364`,
+  `absolutize()`), so it cannot both resolve against the VM's directory
+  (D301 Q7) and echo the operand as given.
+
+- Blocks: RFC-0025
+- Depends on: D301 Q7, D304 R18 and R23, RFC-0002
+- Amends: D304 R18 and R23. D304's table is left as written.
+- Status: **RESOLVED** by the repository owner, 2026-12-11 ("yes", to the
+  correction of R18 and to revision 3 answering the second review).
+
+| | Question | Ruled |
+|---|---|---|
+| **R18** | A STRING `pipe` stage | **Dispatched exactly as a CALL of that name is**, through `Vm::apply`, in RFC-0002's order: command, `autoadd`, `$`, alias, lambda, native. An unknown name is refused. Replaces D304 R18's gloss |
+| **R23** | Answers after `fs.cd` | As D304, **except `filename`**: once the directory has moved, `filename` joins the VM's directory lexically (`absolutize_from`), and its answer is that joined path. It is the one existing word whose answer is the resolved path |
+
+## D306 — RFC-0025: R23's exceptions are `filename`, `smysl.open` and `smysl.create`
+
+**Raised 2026-12-11** by RFC-0025's third review
+(`docs/rfc/reviews/RFC-0025-review-2026-12-11-r3.md`, M4). D305 says
+`filename` "is the one existing word whose answer is the resolved path".
+That is false. `smysl.open` answers a handle whose `root` is the canonical
+path (`crates/bund2-stdlib/src/smysl/words.rs:69-71`;
+`smysl/handle.rs:81-82`), and so does `smysl.create`, after `canonical(root)`
+(`words.rs:111-114`). Every SMYSL word refuses a handle whose `root` is not
+absolute (`handle.rs:43-46`). So after `fs.cd` neither word can echo a
+relative operand. They already answer a canonical root today, so ruling
+them exceptions changes no program's answer. The root is then resolved
+against the VM's directory instead of the process's.
+
+D305's premise that `filename` "makes no system call" is also slightly
+wrong: `absolutize()` calls `current_dir()`
+(`path-absolutize-3.1.1/src/macros.rs:6-10`). The ruling does not depend on
+it.
+
+- Blocks: RFC-0025
+- Depends on: D301 Q7, D304 R23, D305, Z0
+- Amends: D305 R23. D305's table is left as written.
+- Status: **RESOLVED** by the repository owner, 2026-12-11: **A**.
+
+| | Question | Options | Ruled |
+|---|---|---|---|
+| **1** | Words whose answer is a path, after `fs.cd` | **A** name the three exceptions, `filename`, `smysl.open` and `smysl.create`, which answer the resolved path; every other word echoes the operand as given. **B** a rule: a word whose answer *is* a path answers the resolved path. **C** the SMYSL words echo the operand in another field. **D** the SMYSL words keep the process's directory | **A** |
+
+R23 governs echoes of an operand. New words whose nature is to answer a
+resolved path (`fs.realpath`, `fs.tempdir`, `fs.cwd`, `proc.which` for a
+bare name) are defined by their own rows and are not exceptions to it.
