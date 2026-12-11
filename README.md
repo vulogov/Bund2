@@ -5,19 +5,22 @@ dynamically typed, metaprogramming, with a tiered execution model.
 
 Bund syntax and logic are preserved 100%.
 
-## Latest release: 0.60.0
+## Latest release: 0.61.0
 
-The release of mixed models and MCMC (RFC-0022): linear mixed-effects
-fits as nlme's `lme`, a random-walk Metropolis sampler and a slice
-sampler over a log-density lambda, and the effective sample size and R̂
-as coda's `effectiveSize` and `gelman.diag`, each checked against R
-4.6.2 with nlme 3.1-171 and coda 0.19-4.1. Every word is Bund2's own and
-new; no existing word changes what it answers.
+The release of generalised linear mixed models and chain summaries
+(RFC-0023), and of provenance and explanation over knowledge bases
+(RFC-0024). `fit.glmm` is MASS's `glmmPQL`, and `mcmc.summary`,
+`mcmc.hpd` and `mcmc.geweke` are coda's, each checked against R 4.6.2.
+Rings and clause tags (`kb.ring`, `kb.tag`) carry how far an answer can
+be trusted, `kb.explain` says why a goal failed, and `kb.contrary` and
+`kb.verdict` judge an answer against its contraries. Every word is
+Bund2's own and new; no existing word changes what it answers. SMYSL
+moves to 1.22.0.
 
 conform 143/159, CEILING 143/159; IMPLEMENTED 597/602, COVERAGE 577/602.
 
-The notes are in `docs/release_notes/0.60.0.md`; the examples are in
-`bund_examples/`, `mixed_mcmc` among them.
+The notes are in `docs/release_notes/0.61.0.md`; the examples are in
+`bund_examples/`, `glmm_mcmc` and `epistemic_ledger` among them.
 
 ## Layout
 
