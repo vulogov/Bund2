@@ -4355,9 +4355,9 @@ checksum = "e8e2fb0f499abb4d162f2bedad68f5ef91a1682b5a03596ddb67efd37768d100"
 
 [[package]]
 name = "smysl-check"
-version = "1.15.0"
+version = "1.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "24058e82b29a0daf1f06790b1d8ed5eb78bed55803501efa4996dcc3c353f797"
+checksum = "42cd834f14d56948ba13bb929db1c324ad645cea40c637e545c6e3cdd7c8cd09"
 dependencies = [
  "smysl-core",
  "smysl-graph",
@@ -4365,9 +4365,9 @@ dependencies = [
 
 [[package]]
 name = "smysl-core"
-version = "1.15.0"
+version = "1.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d9a672d597a22f1f15da414f572f186030eb4556f07c27fa3db7eda0758df9d"
+checksum = "9b398a2b860020432db2ab9aca77660a14a50d83113abef5f45c587d03fbbdb2"
 dependencies = [
  "blake3",
  "unicode-normalization",
@@ -4375,18 +4375,18 @@ dependencies = [
 
 [[package]]
 name = "smysl-graph"
-version = "1.15.0"
+version = "1.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9088dd5797276b8dacb790adea9eb7ba816a13373dc33e82587d223f2466cb7d"
+checksum = "60434dffd8128c364081285e2fe8e9675f3ed1f8e11c9f2eced519cbdca0e5cd"
 dependencies = [
  "smysl-core",
 ]
 
 [[package]]
 name = "smysl-ingest"
-version = "1.15.0"
+version = "1.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6ada848ed5a73894d49bbb7da725c0b342297fe643b8b8acd1c023fe62f1f63"
+checksum = "40578b14f4566c9110269d578501d1210d00072175682f8fa03d676a9a4221a3"
 dependencies = [
  "smysl-check",
  "smysl-core",
@@ -4398,9 +4398,9 @@ dependencies = [
 
 [[package]]
 name = "smysl-measure"
-version = "1.15.0"
+version = "1.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ccf8a154b8d128d1f31892ae1633635945ac75909ebfd2ea9f5c2f678f83dc9"
+checksum = "ec242362808848245de700cc78b307ffaeeb6b85cc46f7c82d08147fb207ab14"
 dependencies = [
  "brotli",
  "libm",
@@ -4416,9 +4416,9 @@ dependencies = [
 
 [[package]]
 name = "smysl-pack"
-version = "1.15.0"
+version = "1.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79feb0f71e397f85536f4b764863ac8cba6ecbedaf967e94b54c4f34bb68b25e"
+checksum = "92b0c6cccea3bccd337542f79dd5e6cf0f48094158121a886f531c4aa2e41793"
 dependencies = [
  "smysl-core",
  "smysl-graph",
@@ -4426,9 +4426,9 @@ dependencies = [
 
 [[package]]
 name = "smysl-provider"
-version = "1.15.0"
+version = "1.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c57c36733ca88bfcef7cb08061e0bc31cc66c511a2a0b1340771b2b82632ff7"
+checksum = "b9844ce7d313925028002b9458fb28fe3ade76e16ef10dda38f03da858948b9b"
 dependencies = [
  "serde",
  "serde_json",
@@ -4439,9 +4439,9 @@ dependencies = [
 
 [[package]]
 name = "smysl-query"
-version = "1.15.0"
+version = "1.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad08f7f49f1f9672ac83eb0cde9a509344f824b8db31d56d06abd6ce38797937"
+checksum = "4f35b4ed8b5d469779862191ab38d4a14172291041f6b29acbb359b1afde0ae8"
 dependencies = [
  "smysl-core",
  "smysl-graph",
@@ -4452,9 +4452,9 @@ dependencies = [
 
 [[package]]
 name = "smysl-retrieve"
-version = "1.15.0"
+version = "1.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6cd6f26414d33cd693b8c7db51fe8805da89849128ba062ae4d069de822b32b3"
+checksum = "3e309b5b5e5297071e479ff09e2ec4a610b3562f1449781a7390ead271aab293"
 dependencies = [
  "bm25",
  "smysl-core",
@@ -4463,9 +4463,9 @@ dependencies = [
 
 [[package]]
 name = "smysl-text"
-version = "1.15.0"
+version = "1.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "39ceacb46e469ff18ebbdb9512a7c3e42d409641790efbafbe3e4f69d3af6581"
+checksum = "8b5b7372afe0cb3e4f8a63244f669b8a7ba8612a2e52f04a2e4d46f21bc53cc4"
 dependencies = [
  "blake3",
  "caseless",
