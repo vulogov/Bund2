@@ -1,0 +1,85 @@
+//
+// The epistemic harbour ledger: RFC-0024's worked example, the outside
+// draft's §5 program written in this RFC's words. Run it:
+//
+//   bund2 demo.bund
+//
+// Wendhaven's harbour charges each ship its cargo's rate per unit and a
+// mooring fee. The heron has come in with wool before the council has set
+// a wool rate, so no due can be derived for it. A plain `[ due S D ]
+// kb.query` answers the other three and says nothing of the heron; here
+// each ship is audited by `kb.verdict`, which answers `unfounded` for the
+// heron and names the premise it lacks.
+//
+// Every fact carries a certainty, 0 to 5, put on it by `kb.tag` under the
+// `certainty` ring: a due is as certain as its least certain premise, so
+// the gull's, resting on a log entry rated 4, is 4.
+//
+// Nothing is random, so `expected.txt` beside this file is what a run
+// must print.
+//
+
+//
+// 1. The ledger. The rule for a due is the one in "Bund, Four Ways"; the
+//    day's total is a `findall` over every due and an `is` bridge that sums
+//    them, so it is computed inside the KB.
+//
+:harbour [
+  [ ship marta  salt    40 ]
+  [ ship gull   wax     12 ]
+  [ ship osprey herring 25 ]
+  [ ship heron  wool     8 ]
+  [ rate salt    3 ]
+  [ rate wax     5 ]
+  [ rate herring 2 ]
+  [ mooring 20 ]
+  [ [ due S D ] ← [ ship S C U ] [ rate C R ] [ mooring M ]
+                  [ is D { U R * M + } ] ]
+  [ [ day_total T ] ← [ findall D [ [ due S D ] ] L ]
+                      [ is T { 0 L { + } loop } ] ]
+] kb!
+
+//
+// 2. The certainties. `kb.tag` tags a clause the KB already holds, so no
+//    fact is written twice; `kb.ring` says how tags combine.
+//
+[ ship marta  salt    40 ] 5 kb.tag
+[ ship gull   wax     12 ] 4 kb.tag
+[ ship osprey herring 25 ] 5 kb.tag
+[ ship heron  wool     8 ] 5 kb.tag
+[ rate salt    3 ] 5 kb.tag
+[ rate wax     5 ] 5 kb.tag
+[ rate herring 2 ] 5 kb.tag
+[ mooring 20 ] 5 kb.tag
+"certainty" kb.ring var
+
+//
+// 3. The audit. For a ship's name on the stack, `[ due <ship> D ]` is
+//    built with `++` and asked by `kb.verdict`. A supported due prints its
+//    pennies and its `_tag`. An unfounded one has `missing`, here
+//    `[ [ rate wool ∅ ] ]`, NODATA standing for the rate nothing gave; the
+//    audit prints its cargo, the call's second item, with R in NODATA's
+//    place.
+//
+:audit {
+  :ship swap var
+  :harbour var? [ D ] :ship var? [ due ] ++ ++ kb.verdict
+  :verdict swap var
+  :verdict var? :status get "supported" == {
+    :verdict var? :solutions get car
+    dup :_tag get swap :D get :ship var?
+    "{0}: {1} pennies (certainty {2}/5)" format println
+  } if
+  :verdict var? :status get "unfounded" == {
+    :verdict var? :missing get car cdr car :ship var?
+    "{0}: unreckoned, for want of [ rate {1} R ]" format println
+  } if
+} register
+
+:harbour var? [ ship S C U ] kb.query { :S get audit } loop
+
+//
+// 4. The total, asked of the KB.
+//
+:harbour var? [ day_total T ] kb.once :T get
+"total: {0} pennies" format println

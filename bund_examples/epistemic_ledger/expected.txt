@@ -1,0 +1,5 @@
+marta: 140 pennies (certainty 5/5)
+gull: 80 pennies (certainty 4/5)
+osprey: 70 pennies (certainty 5/5)
+heron: unreckoned, for want of [ rate wool R ]
+total: 290 pennies
