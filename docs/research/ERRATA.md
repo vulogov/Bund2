@@ -402,3 +402,13 @@ Format: `<document> §<section> -> superseded by <RFC> §<section> (<reason>)`
     it is also off when `NO_COLOR` is set to any value, when `TERM` is
     unset or `dumb`, and when `CLICOLOR` is `0`, and `CLICOLOR_FORCE`
     turns it on. RFC-0025 §"Output" states the whole rule.
+
+- `08-os-shell.md:46` -> corrected by RFC-0025 revision 7, recorded here
+  on 2026-12-11 (D309):
+  - `:46` says the crate "reads three [environment variables] for itself":
+    proxies, `BUND_LOG_LEVEL` and `COLUMNS`. Bund2 reads more. They
+    include `BUND2_JIT_THRESHOLD`, the history file's `XDG_CONFIG_HOME`,
+    `HOME` and `APPDATA`, SMYSL's `api_key_env`, the reporter's colour
+    variables, the locale through `sys-locale`, and the CLI's start-up
+    variables. RFC-0025 §S2, "What reads which environment", lists them
+    under R27.

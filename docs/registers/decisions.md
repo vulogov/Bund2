@@ -19562,6 +19562,13 @@ then `proc.run`, `fs.cd`, `env.*` and `--noexec`; then the filesystem
 words; then list stages with the failing bound; then decoration. Job
 control is out of scope.
 
+**Citations corrected 2026-12-11 (Q30).** RFC-0025's sixth review found
+two line numbers into live code above, which `cargo xtask cite` refuses.
+Read them by symbol. The `crates/bund2-stdlib/src/host.rs` citation is
+`system_shell`.
+The `crates/bund2-stdlib/src/stack.rs` one is `ensure_stack`, the word
+whose bound drops a value. The text above is left as written.
+
 ## D302 — RFC-0025's readings R1–R17
 
 **Raised 2026-12-10** by `docs/rfc/RFC-0025-os-shell.md` ("Open
@@ -19676,6 +19683,13 @@ RFC's "Open questions", with option **A** the most conservative.
 | **R18** | A STRING `pipe` stage | **Dispatched exactly as a CALL of that name is**, through `Vm::apply`, in RFC-0002's order: command, `autoadd`, `$`, alias, lambda, native. An unknown name is refused. Replaces D304 R18's gloss |
 | **R23** | Answers after `fs.cd` | As D304, **except `filename`**: once the directory has moved, `filename` joins the VM's directory lexically (`absolutize_from`), and its answer is that joined path. It is the one existing word whose answer is the resolved path |
 
+**Citations corrected 2026-12-11 (Q30).** RFC-0025's sixth review found
+two line numbers into live code above, which `cargo xtask cite` refuses.
+Read them by symbol: the `crates/bund2-interp/src/lib.rs` citation is
+`Interp::dispatch` and its doc comment, and the
+`crates/bund2-stdlib/src/host.rs` one is `filename_word`'s
+`absolutize()` call. The text above is left as written.
+
 ## D306 — RFC-0025: R23's exceptions are `filename`, `smysl.open` and `smysl.create`
 
 **Raised 2026-12-11** by RFC-0025's third review
@@ -19707,6 +19721,11 @@ it.
 R23 governs echoes of an operand. New words whose nature is to answer a
 resolved path (`fs.realpath`, `fs.tempdir`, `fs.cwd`, `proc.which` for a
 bare name) are defined by their own rows and are not exceptions to it.
+
+**Citations corrected 2026-12-11 (Q30).** RFC-0025's sixth review found
+a line number into live code above, which `cargo xtask cite` refuses.
+Read it by symbol: the `crates/bund2-stdlib/src/smysl/words.rs` citation is
+`smysl_open`'s answer. The text above is left as written.
 
 ## D307 — RFC-0025: messages another component composes may name the resolved path
 
@@ -19747,3 +19766,69 @@ The rule, as ruled:
   (`place_text` for `debug.profile`).
 - No message changes for a program that runs today, because no such
   program can move its context.
+
+**Citations corrected 2026-12-11 (Q30).** RFC-0025's sixth review found
+two line numbers into live code in D307 above, which `cargo xtask cite`
+refuses. Read them by symbol: the `crates/bund2-cli/src/profile.rs` citation is
+`write_both`, which appends `.profile.dot`, and the
+`crates/bund2-stdlib/src/data.rs` one is `run_sqlite`'s `is_file`
+check before the open. D307's text is left as written.
+
+## D308 — RFC-0025: D307 covers answers a component composes from the path it is handed
+
+**Raised 2026-12-11** by RFC-0025's fifth review
+(`docs/rfc/reviews/RFC-0025-review-2026-12-11-r5.md`, M1). D307 rules on
+*error text* only. Some *answers* are composed by the component a word
+hands its path to. `graphitesql` keeps the path it was opened with as
+`main_file` (`graphitesql-0.1.7/src/exec/mod.rs:796`), and returns it as
+the `file` column of `PRAGMA database_list` (`:4178`, `:4568-4573`). The
+fifth review measured that `"s.db" sqlite` with that query prints
+`file=s.db` today. After `fs.cd`, `sqlite` hands the crate `cwd.join("s.db")`,
+so the answer would be the joined path. R23 says an answer echoes the
+operand, and D307 does not except this case. Keeping the operand would
+need the string rewriting that D307 removed.
+
+- Blocks: RFC-0025
+- Depends on: D304 R23, D305, D306, D307, Z0
+- Amends: D307. Its table is left as written.
+- Status: **RESOLVED** by the repository owner, 2026-12-11: **A**.
+
+| | Question | Options | Ruled |
+|---|---|---|---|
+| **1** | An answer composed by code a word hands a path to, after `fs.cd` | **A** extend D307 to any text that code composes from the path it is handed, answers included. **B** keep R23 for answers, and have `run_sqlite` rewrite the `file` column of `PRAGMA database_list`. **C** open with the operand after a real `cd`, which D301 Q7 rules out | **A** |
+
+The rule, as ruled: R23 governs the answers and messages a **word itself**
+composes. D305 and D306 except three of those answers. Any text, an
+answer or an error, that is composed by code the word hands the path to
+names the path it was handed. After `fs.cd` that path is `cwd.join(p)`. No
+program that runs today sees a change.
+
+## D309 — RFC-0025: an answer whose structure the word knows is re-rooted at the operand
+
+**Raised 2026-12-11** by RFC-0025's sixth review
+(`docs/rfc/reviews/RFC-0025-review-2026-12-11-r6.md`, M1). Read as written,
+D308 also covers `fs.ls` and `fs.glob`. A walk (`scan_dir`, through
+`read_dir`) and a glob build their answers from the path the word hands
+them, so after `fs.cd` both would answer joined paths. RFC-0025 says
+otherwise: in §S2's `"sub" fs.ls` example, in R12 ("a relative pattern
+gives relative paths"), and in criteria 4 and 14.
+
+The owner also confirmed, on 2026-12-11, that D304 R27 ("Bund2's own
+environment reads stay on the process") covers the locale reads (the
+fifth review's N6). These are `system.locale`, and a conditional's
+localised keys through `sys_locale::get_locale`. That is recorded here as
+row 2. It is a reading of R27, not a new choice.
+
+- Blocks: RFC-0025
+- Depends on: D304 R12, R23 and R27, D307, D308, Z0
+- Amends: D308. Its table is left as written.
+- Status: **RESOLVED** by the repository owner, 2026-12-11: row 1
+  **A**; row 2 confirmed.
+
+| | Question | Options | Ruled |
+|---|---|---|---|
+| **1** | Answers built by code a word hands a path to, whose structure the word knows (a walk's entries, a glob's matches) | **A** the word re-roots each path at the operand as given, replacing the resolved operand's prefix structurally (`Path::strip_prefix`), never by string search; text whose structure the word does not know (a crate's message, an SQL cell) names the path it was handed (D307, D308). **B** D308 literally: `fs.ls` and `fs.glob` answer joined paths after `fs.cd` | **A** |
+| **2** | Does R27 cover `system.locale` and the conditional's locale keys? | Yes: they read the process's locale | **Confirmed** |
+
+Re-rooting is done against the resolved operand, not `cwd`, so that
+`"./sub" fs.ls` keeps its `./`.

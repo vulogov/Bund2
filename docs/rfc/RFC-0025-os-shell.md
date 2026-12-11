@@ -1,12 +1,15 @@
 # RFC-0025: Bund as an operating-system shell
 
-- Status: **Draft**, revision 5 (2026-12-11). Revision 1 (`3d9df19`) was
+- Status: **Draft**, revision 7 (2026-12-11). Revision 1 (`3d9df19`) was
   reviewed in `docs/rfc/reviews/RFC-0025-review-2026-12-10.md`, revision 2
   (`d9dc87b`) in `docs/rfc/reviews/RFC-0025-review-2026-12-11.md`,
   revision 3 (uncommitted) in
   `docs/rfc/reviews/RFC-0025-review-2026-12-11-r3.md`, and revision 4
-  (`987b15a`) in `docs/rfc/reviews/RFC-0025-review-2026-12-11-r4.md`.
-  Appendices A, B, C and D map each finding to the passage that answers it.
+  (`987b15a`) in `docs/rfc/reviews/RFC-0025-review-2026-12-11-r4.md`, and
+  revision 5 (`c3b2037`) in
+  `docs/rfc/reviews/RFC-0025-review-2026-12-11-r5.md`, and revision 6
+  (uncommitted) in `docs/rfc/reviews/RFC-0025-review-2026-12-11-r6.md`.
+  Appendices A to F map each finding to the passage that answers it.
 - Depends on: RFC-0004 (effects, `opaque`, `bund2 check`), RFC-0006
   (`--noio`, `--noeval`, the bundle's trailer, §B3a's by-name lists),
   RFC-0007 (VMs on threads, the bus, the process-global row), D249's
@@ -39,8 +42,19 @@
 - **Ruling: D307**, **RESOLVED** by the repository owner on 2026-12-11:
   **A**. After `fs.cd`, error text composed by code a word hands a path to
   (a crate, or the host behind `Vm::debugging`) names the path it was
-  handed. R23 governs answers and the messages a word composes itself (the
-  fourth review's M1). Marked **[D307]**.
+  handed. R23 then governs the answers and messages a word composes
+  itself, as D308 and D309 complete it (the fourth review's M1). Marked
+  **[D307]**.
+- **Ruling: D308**, **RESOLVED** by the repository owner on 2026-12-11:
+  **A**. D307 covers any text that code composes from the path it is
+  handed, answers included (the fifth review's M1). Marked **[D308]**. The
+  owner also confirmed that R27 covers the locale reads (the fifth
+  review's N6), recorded in D309.
+- **Ruling: D309**, **RESOLVED** by the repository owner on 2026-12-11:
+  **A**. An answer whose structure the word knows, a walk's entries or a
+  glob's matches, is re-rooted at the operand by path components. Only
+  text whose structure the word does not know names the path it was
+  handed (the sixth review's M1). Marked **[D309]**.
 - Ruling these does not accept the RFC.
 - Source: `docs/research/08-os-shell.md`. Its measurements were made on
   `target/release/bund2` 0.61.0, macOS, 2026-12-10. So were this
@@ -49,9 +63,12 @@
 - Reference SHA: `reference/Bund` 21b40b0; `reference/rust_multistack`
   9a97675; `reference/rust_multistackvm` 4605832. Crates read in
   `~/.cargo/registry`, at the locked versions: `duct` 0.13.7,
-  `terminal_size` 0.4.4, `smysl-provider` 1.22.0. The Rust standard library
-  is the toolchain's, 1.95.0. `console` 0.15.11, the version `bund2-cli`
-  pins (`crates/bund2-cli/Cargo.toml:37`), and `path-absolutize` 3.1.1.
+  `terminal_size` 0.4.4, `smysl-provider` 1.22.0, `fs_extra` 1.3.0,
+  `graphitesql` 0.1.7, `csv` 1.4.0, `sys-locale` 0.3.2, `scan_dir` 0.3.3,
+  `glob` 0.3.4, `rustyline` 14.0.0 and `crossterm` 0.29.0. The Rust
+  standard library is the toolchain's, 1.95.0. `console` 0.15.11, the version `bund2-cli`
+  pins (the `console` dependency in `crates/bund2-cli/Cargo.toml`), and
+  `path-absolutize` 3.1.1.
 
 ## Summary
 
@@ -84,7 +101,7 @@ Measured on 0.61.0 (research 08 §2, §3):
 
 - **`cd` is impossible.** No word changes directory, and no shipped code in
   the workspace calls `set_current_dir` (§A2). `fs.cwd` only reads the
-  directory (`crates/bund2-stdlib/src/host.rs:143-149`). Each
+  directory (`fs_cwd` in `crates/bund2-stdlib/src/host.rs`). Each
   `system.shell` is its own `/bin/sh`, so `"cd /tmp" sh drop "pwd" sh`
   answers the directory bund2 started in.
 - **A program cannot see its environment.** No word reads or sets a
@@ -92,15 +109,17 @@ Measured on 0.61.0 (research 08 §2, §3):
   reads which environment"), and a program can read none of them.
 - **A command's outcome is an error or a string, nothing more.**
   `system.shell` answers standard output, and a non-zero exit is an error
-  carrying duct's text (`host.rs:583-621`;
+  carrying duct's text (`system_shell` in `host.rs`;
   `reference/Bund/src/stdlib/functions/system/shell.rs:42-52`). Standard
   error goes to the terminal. A program cannot be given standard input.
-  The command string is passed unquoted (`host.rs:587-591`), so any
-  quoting is the program's to do by hand.
+  The command string is passed unquoted (the doc comment of
+  `system_shell`, `host.rs`), so any quoting is the program's to do by
+  hand.
 - **A pipe built on the stack reverses order and loses data under a
   bound.** `| … sh lines { noop } loop { … } *loop` hands the consumer the
   lines last first. `ensure_stack_with_capacity` drops a value without a
-  word when the stack is full (`crates/bund2-stdlib/src/stack.rs:378-391`;
+  word when the stack is full (`crates/bund2-stdlib/src/stack.rs`,
+  `ensure_stack_with_capacity`;
   `reference/rust_multistack/src/ts_push.rs:54-56`).
 - **The console words colour a pipe.** `"ok" console.text.green` writes
   `ESC[38;2;0;255;0m` into a pipe, and so does `display`. The reporter does
@@ -122,7 +141,7 @@ today can tell the difference (§S2).
   until Ctrl-C or Ctrl-D (`input.rs:76-131`). The prompt is read once,
   before the loop (`:95-103`).
 - Bund2 reads through the VM's `Input` (D112,
-  `crates/bund2-stdlib/src/terminal.rs:34-60`). Measured: a piped standard
+  `Terminal` in `crates/bund2-stdlib/src/terminal.rs`). Measured: a piped standard
   input is read line by line, which is how `bund_examples/bund_repl/Makefile`'s
   `try` target drives a session.
 - The reference's own shell is `bund.prompt { ?try … bund.eval … ! } input*`
@@ -130,95 +149,108 @@ today can tell the difference (§S2).
 
 ### Running a command
 
-`system.shell`/`sh` and the `.` forms (`host.rs:583-621`, aliases at
-`:2167-2168`):
+`system.shell`/`sh` and the `.` forms (`system_shell` in `host.rs`, the
+aliases in `register`):
 
 - The string is passed to `/bin/sh -c` unquoted, as the reference does
   (`shell.rs:42`).
 - The word answers standard output with **every trailing `\n` and `\r`
   trimmed**, and leading and trailing spaces kept. That is duct's `read()`
-  (`duct-0.13.7/src/lib.rs:279-287`; `host.rs:593-596` names the newlines
-  only).
+  (`duct-0.13.7/src/lib.rs:279-287`; the doc comment of `system_shell` in
+  `host.rs`, "What `read` does to the output", names the newlines only).
 - **The command's standard output is always a pipe**, whatever bund2's own
   is: `read()` goes through `reader()`, which starts the expression with
   `stdout_capture()` (`duct-0.13.7/src/lib.rs:351-363`). Standard input and
   standard error are inherited. So `vi` or `less` under `system.shell` gets
   a terminal stdin and a pipe stdout. This answers Q72 from the source.
 - A non-zero exit is an error: `SYSTEM.SHELL returns: command ["/bin/sh",
-  "-c", "exit 3"] exited with code 3` (`host.rs:598-600`).
-- Standard error passes through to the terminal (`host.rs:600-602`).
+  "-c", "exit 3"] exited with code 3` (the doc comment of `system_shell`
+  in `host.rs`).
+- Standard error passes through to the terminal (the same doc comment).
 - The child inherits the process's directory and environment. duct is
-  given neither `dir` nor `full_env` (`host.rs:616-618`).
+  given neither `dir` nor `full_env` (the `duct_sh::sh_dangerous` call in
+  `system_shell`, `host.rs`).
 - Measured: after a program removes its own working directory,
   `"echo hi" sh` still answers `hi`, after the shell's `getcwd` warning.
 - Under `--noio` the word is a stub: `bund SYSTEM.SHELL functions disabled
-  with --noio` (`shell.rs:65-67,77-83`; `host.rs:1987-1988`).
+  with --noio` (`shell.rs:65-67,77-83`; the `system.shell` stub in
+  `register`, `host.rs`).
 
 ### The working directory and paths
 
 - `fs.cwd` calls `current_dir()` at each call, and fails with
   `FS.CWD returned: <e>` (`reference/Bund/src/stdlib/functions/filesystem/cwd.rs:10-20`;
-  `host.rs:143-149`). Measured: after a program removes its own directory,
+  `fs_cwd` in `host.rs`). Measured: after a program removes its own directory,
   `fs.cwd` reports `FS.CWD returned: No such file or directory (os error 2)`.
 - **Words that open a relative path against the process's directory.**
   Each passes the operand to the system as it is given:
   - `fs.ls`, `fs.ls.files`, `fs.ls.dir` and their `.` forms. They walk
     recursively and **answer paths rooted at the operand as given**:
     `"sub" fs.ls` answers `[ sub/a.txt ]` (measured), because the answer is
-    `entry.path().display()` (`host.rs:192`;
+    `entry.path().display()` (`fs_ls` in `host.rs`;
     `reference/Bund/src/stdlib/functions/filesystem/ls.rs:51-66`).
-  - `fs.cp`, `fs.mv` and `fs.rm`. Their errors echo the path, for example
-    `Path "d/a.txt" exists` (`host.rs:208-278`, the text quoted at
-    `:218`).
-  - `file.write` (`host.rs:280-326`).
+  - `fs.cp`, `fs.mv` and `fs.rm` (`fs_copy_base` in `host.rs`). `fs.cp`'s
+    and `fs.mv`'s errors can echo the path, for example `Path "d/a.txt"
+    exists` (the text quoted in `fs_copy_base`'s doc comment). `fs.rm`'s
+    never do: `fs_extra`'s
+    `remove_items` returns a bare I/O error
+    (`fs_extra-1.3.0/src/lib.rs:788-802`, `file.rs:327-336`,
+    `dir.rs:1392-1398`). Neither does `fs.mv` on a missing source, which
+    fails first in `get_size` (`lib.rs:511`).
+  - `file.write` (`file_write` in `host.rs`).
   - `filename`, which is lexical and joins a relative path to the working
-    directory (`host.rs:328-366`).
-  - `fs.is_file` (`host.rs:368-390`).
-  - `io.textfile` (`host.rs:402-540`).
+    directory (`filename_word` in `host.rs`).
+  - `fs.is_file` (`fs_is_file` in `host.rs`).
+  - `io.textfile` (`io_textfile` in `host.rs`).
   - `csv` and its workbench form `csv.`, which check `is_file` when they
     make the conditional and store the name as given
-    (`crates/bund2-stdlib/src/data.rs:42-57`, the check at `:52`, the text
-    `CSV: csv file not found: {name}` at `:53`). The file is opened **when
+    (`csv_word` in `crates/bund2-stdlib/src/data.rs`, with the check and
+    the text `CSV: csv file not found: {name}`). The file is opened **when
     the conditional runs**, in `run_csv` → `read_frame` → `from_path`
-    (`:214`, `:156-161`), after a second `is_file` check (`:235`).
-  - `sqlite`, the same shape: a check and the stored name at
-    `data.rs:283-299`, and the open when it runs, in `run_sqlite`, with a
-    second check (`:437-447`).
-  - The world words (`crates/bund2-stdlib/src/world.rs:158-305`), opened
-    by `Database::create` (`world.rs:52`). These are
+    (`data.rs`), after a second `is_file` check in `run_csv`.
+  - `sqlite`, the same shape: a check and the stored name in
+    `sqlite_word` (`data.rs`), and the open when it runs, in `run_sqlite`,
+    with a second check.
+  - The world words (`register` in `crates/bund2-stdlib/src/world.rs`),
+    opened by `Database::create` (`open_world` in `world.rs`). These are
     `save`, `load`, `save.aliases`, `save.lambdas`, `save.stacks`,
     `load.aliases`, `load.lambdas`, `load.stacks`, `save.script`,
     `load.script`, `bootstrap`, `save.model` and `load.model`. `world_file` sanitises the
     name, path separators included, so a world file always lands in the
-    working directory (`world.rs:33-48`).
+    working directory (`world_file` in `world.rs`).
   - `smysl.open` and `smysl.create`, behind the `smysl` feature. They take
     a library root and canonicalise it
-    (`crates/bund2-stdlib/src/smysl/words.rs:63-73,100-115`;
-    `smysl/handle.rs:78-86`).
-  - `smysl.text.add` (`smysl/words.rs:295-300`), behind the same feature.
-    It opens a spec's `path` in `text::spec` (`smysl/text.rs:95-99`), whose
-    refusal `spec path {p} cannot be read` echoes it (`:97`). This is the
-    one other relative path the feature opens. `model.rs:67-73` refuses a
-    relative config path, so nothing changes there.
+    (`smysl_open` and `smysl_create` in
+    `crates/bund2-stdlib/src/smysl/words.rs`; `canonical` in
+    `smysl/handle.rs`).
+  - `smysl.text.add` (`smysl_text_add` in `smysl/words.rs`), behind the
+    same feature. It opens a spec's `path` in `text::spec`
+    (`smysl/text.rs`), whose refusal `spec path {p} cannot be read` echoes
+    it. This is the one other relative path the feature opens.
+    `configuration` in `smysl/model.rs` refuses a relative config path, so
+    nothing changes there.
   - `debug.profile`. It takes a base path from the program
-    (`crates/bund2-stdlib/src/terminal.rs:711-734`) and hands it to the
-    host through `Vm::debugging`. The CLI writes `<base>.profile.md` and
-    `<base>.profile.dot` (`crates/bund2-cli/src/main.rs:1975-1994`;
-    `profile.rs:1131-1132`, D187), staged beside
-    the target and renamed into place, against the **process's** directory
-    (`crates/bund2-cli/src/profile.rs:1097-1123`, `Path::new(".")` for a
-    bare name at `:1103-1106`). `--noio` stubs it
-    (`terminal.rs:1114-1126`).
+    (`debug_profile` in `crates/bund2-stdlib/src/terminal.rs`) and hands
+    it to the host through `Vm::debugging`. The CLI writes
+    `<base>.profile.md` and `<base>.profile.dot` (`run_with_prelude` in
+    `crates/bund2-cli/src/main.rs`; `write_both` in `profile.rs`, D187),
+    staged beside the target and renamed into place, against the
+    **process's** directory (`place_text` in
+    `crates/bund2-cli/src/profile.rs`, `Path::new(".")` for a bare name).
+    `--noio` stubs it (the RFC-0011 §S8 stub in `register`,
+    `terminal.rs`).
 - **Words that never open a relative path:**
-  - `use` takes a URI (`host.rs:1503-1520`; D54).
+  - `use` takes a URI (`use_word` in `host.rs`; D54).
   - `bund.eval-file` builds `file://{path}` and refuses a relative path
-    (`crates/bund2-stdlib/src/singles.rs:369-413`, the reason at `:371-380`).
-  - `file` needs an absolute path for the same reason (`host.rs:1475-1494`).
+    (`bund_eval_file_base` in `crates/bund2-stdlib/src/singles.rs`, the
+    reason in its doc comment).
+  - `file` needs an absolute path for the same reason (`fetch_word` in
+    `host.rs`).
 
   All three are unchanged by this RFC.
 - `system.path.split` and `system.path.filename` are lexical and ungated
   (`reference/Bund/src/stdlib/functions/system/unixpath.rs:99-111`;
-  `host.rs:14-20`).
+  the module comment of `host.rs`, "`bund/system`'s path pair").
 
 This list was made by searching `bund2-stdlib`, `bund2-runtime`,
 `bund2-interp` and `bund2-cli` for file-opening calls, and following each
@@ -235,60 +267,71 @@ gets its own test.
 
 - `--noio` and `--noeval` are the reference's flags
   (`reference/Bund/src/cmd/mod.rs:139-146`). Each swaps its group of words
-  for stubs at registration (`host.rs:4-11,1955-1995`).
+  for stubs at registration (the module comment of `host.rs`, "What
+  `--noio` switches off", and the `stub!` arms of its `register`).
 - Under `--noio`, the fetching words are stubs too: `url`, `url.`, `file`
-  and `file.` (`host.rs:1991-1994`), and `use`, `use.`, `bund.eval-file`
-  and `bund.eval-file.` (`register_noio_fetch_stubs`, `host.rs:1535-1556`;
-  D132).
+  and `file.` (the `stub!` arms of `register`, `host.rs`), and `use`,
+  `use.`, `bund.eval-file` and `bund.eval-file.`
+  (`register_noio_fetch_stubs`, `host.rs`; D132).
 - A bundle records the restrictions as bits, `FLAG_NOIO` and `FLAG_NOEVAL`,
   in `FLAGS_KNOWN`. A runtime refuses a bundle carrying a bit it does not
-  know (`crates/bund2-cli/src/bundle.rs:111-121,417-418`).
+  know (`FLAGS_KNOWN` in `crates/bund2-cli/src/bundle.rs`, checked in
+  `carried`).
 - **`BUND2_NOIO` and `BUND2_NOEVAL` apply to a bundle only.** They are read
-  in `run_carried` (`crates/bund2-cli/src/main.rs:940-950`), where an
+  in `run_carried` (`crates/bund2-cli/src/main.rs`), where an
   environment variable may add a restriction and never remove one (D78).
   `bund2 script` reads its flags from the command line alone
-  (`main.rs:541-545`).
+  (`parse_args` in `main.rs`).
 - The literal that applies the floor is written out field by field, so a
-  new field must be decided there (the comment at `main.rs:942-945`, the
-  literal at `:946-950`).
+  new field must be decided there (the comment "Exhaustive on purpose — no
+  `..Default::default()`" and the `HostOptions` literal after it, in
+  `run_carried`, `main.rs`).
 - D78 rules that these are word-group switches and must not be called a
   sandbox. RFC-0006 §B3a lists what each flag gates and leaves ungated, by
   name (`docs/rfc/RFC-0006-ahead-of-time-output.md:905-1447`).
 - `vm.spawn` is registered as eight instances, one per combination of
   `--noio`, `--noeval` and `--nocolor`, because a native is a plain `fn`
   and cannot read its VM's options. A child inherits all three (D249 R7;
-  `crates/bund2-runtime/src/vms.rs:21-24,293-310`).
+  the module comment "What a child inherits", and
+  `crates/bund2-runtime/src/vms.rs`, `spawn_for`).
 - SMYSL's provider runs `api_key_cmd` with `std::process::Command`, in the
   process's directory and environment, and reads `api_key_env` with
   `std::env::var` (`smysl-provider-1.22.0/src/map/auth.rs:54,72-85`).
   Under `--noio`, every SMYSL word that touches disk is a stub answering
-  SM06 (`crates/bund2-stdlib/src/smysl/words.rs:15-17,26-27`).
+  SM06 (the module comment, and
+  `crates/bund2-stdlib/src/smysl/words.rs`, `NOIO`).
 
 ### Stacks, lists and the marker
 
-- `|` is an alias of `nodata` (`crates/bund2-stdlib/src/values.rs:824`).
+- `|` is an alias of `nodata`
+  (`crates/bund2-stdlib/src/values.rs`, `register_words`).
 - `fold` stops at a NODATA and consumes it
-  (`reference/rust_multistack/src/ts_list.rs:8-24`; `stack.rs:586-605`).
+  (`reference/rust_multistack/src/ts_list.rs:8-24`; `fold` in `stack.rs`).
 - `*loop` walks the current stack down to a NODATA
-  (`crates/bund2-stdlib/src/seq.rs:186-236`).
-- `loop` and `map` take a LIST and a lambda (`seq.rs:156-162,274-280`).
+  (`loop_over_base` in `crates/bund2-stdlib/src/seq.rs`).
+- `loop` and `map` take a LIST and a lambda (`loop_word` and `map_word` in
+  `seq.rs`).
 - **One-operand LIST → LIST words:** `sort` and `unique`. Measured: `len`
   answers an INTEGER, and `head` and `tail` take a count beneath the LIST:
-  `2 [ 3 1 2 ] head` answers `[ 3 1 ]` (`singles.rs:1143-1145`).
+  `2 [ 3 1 2 ] head` answers `[ 3 1 ]` (`head_tail_at` in `singles.rs`,
+  "The list is on top and the count beneath it").
 - There is no `filter` word.
 
 ### Output
 
-- `print`, `println`, `nl` and `space` (`crates/bund2-stdlib/src/console.rs:148-180`).
+- `print`, `println`, `nl` and `space`
+  (`crates/bund2-stdlib/src/console.rs`, `register`).
 - `console.text.*`, `console.box`, `console.title` and `console.clear`
-  write the reference crate's escapes, unconditionally (D214;
-  `crates/bund2-stdlib/src/console_text.rs:1-20`).
+  write the reference crate's escapes, unconditionally (D214; the module
+  comment of `crates/bund2-stdlib/src/console_text.rs`, `bund/console`'s
+  "text and colour half", before `register`).
 - `display` prints a `fmt` conditional through termimad
   (`reference/Bund/src/stdlib/functions/system/display.rs:15-77`;
-  `singles.rs:897-912`). Measured: markdown tables render.
+  `display` in `singles.rs`). Measured: markdown tables render.
 - **The reporter's colour rule** has two layers, judged per stream (D173):
   1. **The `console` crate's own detection**, at the version `bund2-cli`
-     pins (`crates/bund2-cli/Cargo.toml:37`, `console = "=0.15.11"`).
+     pins (the `console` dependency in `crates/bund2-cli/Cargo.toml`,
+     `console = "=0.15.11"`).
      Colour is on when the stream is a terminal, **`NO_COLOR` is not set
      at all** (any value, empty included, turns it off), and **`TERM` is
      set and is not `dumb`** (`console-0.15.11/src/unix_term.rs:24-37`),
@@ -299,17 +342,19 @@ gets its own test.
      turn colour off, and such a `CLICOLOR_FORCE` does not force it on.
   2. **`bund2-cli`'s overrides**, which can only turn it off: `--nocolor`,
      and `NO_COLOR` or `BUND2_NOCOLOR` with a value that is neither empty
-     nor `"0"` (`crates/bund2-cli/src/ui.rs:174-181`, the reading at
-     `:177`). This layer reads with `var_os`, so a value that is not UTF-8
-     counts as set, and turns colour off. Measured by the fourth review: a
+     nor `"0"` (`configure_colors` in `crates/bund2-cli/src/ui.rs`, the
+     `env_off` reading). This layer reads with `var_os`, so a value that
+     is not UTF-8 counts as set, and turns colour off. Measured by the
+     fourth review: a
      non-UTF-8 `NO_COLOR` at a terminal leaves the reporter plain.
 
   **Which report shows it.** The fatal report judges standard output
-  (`crates/bund2-cli/src/trace.rs:112`), and caught reports and warnings
-  judge standard error (`:119`). Under the default `--report auto`, the
+  (`render` in `crates/bund2-cli/src/trace.rs`, `colors_enabled`), and
+  caught reports and warnings judge standard error (`render_caught`,
+  `colors_enabled_stderr`). Under the default `--report auto`, the
   fatal report draws its traceback only on an attended terminal. Anywhere
   else it hands the diagnostic to D173's table, which is never styled
-  (`trace.rs:64-66`; `decisions.md:7555-7557`). So on a pipe,
+  (`Mode::traces` in `trace.rs`; `decisions.md:7555-7557`). So on a pipe,
   `CLICOLOR_FORCE` colours the fatal report only under `--report trace`.
   It colours a warning on standard error in either mode. The fourth review
   measured both.
@@ -319,42 +364,49 @@ gets its own test.
   and an unset `TERM`, and coloured under `BUND2_NOCOLOR=0`. So the
   empty-or-`"0"` reading belongs to `BUND2_NOCOLOR` alone; `NO_COLOR` is
   off at any value through layer 1. The reporter reads the **process's**
-  environment, once, at start (`ui::configure_colors`, called at
-  `crates/bund2-cli/src/main.rs:231,2020`; `console` caches its own answer
+  environment, once, at start (`ui::configure_colors`, called in
+  `run_cli` and `run_with_prelude`, `crates/bund2-cli/src/main.rs`;
+  `console` caches its own answer
   per stream, `console-0.15.11/src/utils.rs:25-28`). The `console` crate is a dependency of
   `bund2-cli` only.
-- Tables in reports are drawn with `comfy-table` (`crates/bund2-stdlib/src/report.rs:5`).
-- Words write through `bund2_api::out`, never `println!`
-  (`crates/bund2-api/src/out.rs:1-17`), and `out::stdout` is line-buffered
-  (`:16-17`).
+- Tables in reports are drawn with `comfy-table` (the module comment of
+  `crates/bund2-stdlib/src/report.rs`, "a `comfy_table` report").
+- Words write through `bund2_api::out`, never `println!` (the module
+  comment of `crates/bund2-api/src/out.rs`, above `stdout`: "Writing to
+  the terminal without aborting"), and `out::stdout` is line-buffered (the
+  same comment, "Buffering is unchanged").
 
 ### The audits a new word meets
 
 In `crates/bund2-stdlib/src/lib.rs`:
 
-- **`ACTS_ON_HOST`** (`:650-680`, rationale `:611-649`) lists the words the
-  palette must never run, because they write to the host or start a
-  process.
-- **The promotable palette** (`:1142-1160`) runs every other fixed-effect
+- **`ACTS_ON_HOST`** (in `honesty_tests`, rationale in the comment above
+  it) lists the words the palette must never run, because they write to
+  the host or start a process.
+- **The promotable palette**
+  (`every_fixed_effect_native_keeps_its_pair_over_the_promotable_palette`)
+  runs every other fixed-effect
   native against its operand palette. It requires the set that reaches
   `Ok` to equal `tests/golden/PROMOTABLE.txt`. That file is written by
   `BUND2_UPDATE_PROMOTABLE=1 cargo test -p bund2-stdlib promotable` and is
   never edited by hand (its header). RFC-0024 M1 regenerated it for its new
   words (`b3ac428`).
-- **`HOST_DECIDED`** (`:1345-1358`) names the natives whose `Ok` depends on
-  the host (`system.ipv6`, `system.locale`). They **are** listed in
-  `PROMOTABLE.txt`, "from a host that has both" (`:1346-1348`;
+- **`HOST_DECIDED`** (in the promotable-palette test) names the natives
+  whose `Ok` depends on the host (`system.ipv6`, `system.locale`). They
+  **are** listed in `PROMOTABLE.txt`, "from a host that has both" (the
+  comment above `HOST_DECIDED`;
   `tests/golden/PROMOTABLE.txt:529-530`), and a host where one fails is not
   shown a stale list. `fs.cwd`, `fs.is_file` and `fs.ls` with its forms are
   in the file too (`PROMOTABLE.txt:211-218`).
-- **`every_reentering_function_is_named`** (`:1831-1870`) names every
-  function that runs a lambda: `seq.rs: map_base` and its siblings.
-- **`no_fixed_effect_native_runs_a_body`** (`:253-298`).
-- **`every_terminal_read_goes_through_the_two_helpers`** (`:315-330`) scans
-  the crate's source for the spellings `.readline(`, `read_password` and
-  `stdin()` (`:317`).
-- **`bund2 check`** has arms for `map` (`check.rs:1298`) and `*loop`
-  (`:1364`). An opaque word without an arm ends its walk.
+- **`every_reentering_function_is_named`** names every function that runs
+  a lambda: `seq.rs: map_base` and its siblings.
+- **`no_fixed_effect_native_runs_a_body`**.
+- **`every_terminal_read_goes_through_the_two_helpers`** scans the crate's
+  source for the spellings `.readline(`, `read_password` and `stdin()`
+  (its `READS_AT`).
+- **`bund2 check`** has arms for `map` and `*loop` (the `"map"` and
+  `"*loop"` arms of `Walker` in `crates/bund2-stdlib/src/check.rs`). An
+  opaque word without an arm ends its walk.
 
 ## Design
 
@@ -371,7 +423,7 @@ them quoted (2026-12-10, and again by the first review). Each new word:
 - **is unit-tested on Linux in CI and on macOS on the owner's machine**, and
   its doc comment says which systems it was measured on **[Q9]**;
 - **reports failures as `<NAME> returns: <reason>`**, with the name in
-  capitals, as `file.write` does (`host.rs:324`) **[R2]**;
+  capitals, as `file.write` does (`file_write` in `host.rs`) **[R2]**;
 - **never panics** (D37).
 
 No existing word is renamed, removed or given a new meaning **[Q1, Z0]**.
@@ -384,14 +436,26 @@ No existing word is renamed, removed or given a new meaning **[Q1, Z0]**.
 - `env`: `Inherited` or `Owned(BTreeMap<OsString, OsString>)`. Ordered by
   bytes, so a child's environment is always given in the same order
   **[R19]**. `env.all`'s order is byte order whatever the context holds,
-  because a MAP is a `BTreeMap` (`crates/bund2-value/src/lib.rs:201`);
+  because a MAP is a `BTreeMap`
+  (`crates/bund2-value/src/lib.rs`, `Payload::Map`);
 - `pipe_bound`: §S5's bound;
 - `nocolor`: the `--nocolor` flag, so §S7's words can read it **[R26]**.
   It always comes from the VM's own `HostOptions`. A `vm.spawn` child takes
-  it from its instance's `HostOptions` (`crates/bund2-runtime/src/vms.rs:21-24,226-229`),
-  which D249 R7 already makes the parent's. `with_options_and_context`
+  it from its instance's `HostOptions` (the module comment, and `spawn`,
+  in `crates/bund2-runtime/src/vms.rs`), which D249 R7 already makes the
+  parent's. `with_options_and_context`
   overwrites the passed context's `nocolor` from the options and keeps its
   `cwd`, `env` and `pipe_bound`. So it has one source per VM.
+
+**`Context::resolve<'a>(&self, p: &'a Path) -> Cow<'a, Path>`** is the one way a
+word turns a path operand into the path it hands the system. It answers
+`p` unchanged when `cwd` is `Inherited`, when `p` is absolute, and when
+`p` is `""`. Otherwise it answers `cwd.join(p)`. A word keeps `p` for
+anything it composes itself (R23), and re-roots an answer it builds from
+the resolved path (D309, below). `filename_word` calls `resolve` for a
+non-empty operand, then `absolutize_from` with `cwd` once moved. For `""`
+in a moved VM it reads `cwd` itself, because D305 joins `""` where
+`resolve` passes it through.
 
 **It is inherited until the program moves it.** A new context is
 `Inherited` on both axes and costs nothing to make: no `current_dir()` and
@@ -401,41 +465,47 @@ is what keeps every existing behaviour exact (review B2, M1):
 
 | | `Inherited` (every program today) | `Moved` / `Owned` (after `fs.cd`, `env.set`, `env.unset`) |
 |---|---|---|
-| A path operand | passed to the system **as given**, as today | **relative and not empty**: the system call gets `cwd.join(p)`. Every answer, and every message the word composes, keeps `p` as given **[R23]**. Text composed by code the word hands the path to names `cwd.join(p)` **[D307]**. **Absolute**: as given. **`""`**: passed through as given, never joined, so it fails as it does today (`"" fs.ls` answers `[]`, `"" io.textfile` fails, measured by the second review). `filename` is the exception: it is not a system call, and its row follows |
+| A path operand | passed to the system **as given**, as today | **relative and not empty**: the system call gets `cwd.join(p)`. Every answer and message the word composes keeps `p` as given **[R23]**. An answer built from the resolved path whose structure the word knows, a walk's entries or a glob's matches, is re-rooted at `p` by path components **[D309]**. Text composed by code the word hands the path to, an answer or an error, names `cwd.join(p)` **[D307, D308]**. **Absolute**: as given. **`""`**: passed through as given, never joined, so it fails as it does today (`"" fs.ls` answers `[]`, `"" io.textfile` fails, measured by the second review). `filename` is the exception: it is not a system call, and its row follows |
 | `filename`, `filename.` | `absolutize()` against the process's directory, as today; `""` answers that directory (measured) | `absolutize_from(cwd)` (`path-absolutize-3.1.1/src/lib.rs:454`): lexical, against the VM's directory, `""` included. Its answer is the joined path, an exception to R23 **[D305, D306]** |
-| `smysl.open`, `smysl.create` | a handle whose `root` is the canonical path, as today (`smysl/words.rs:69-71,111-114`; `smysl/handle.rs:81-82`) | the same, with a relative root canonicalised in the VM's directory. Every SMYSL word refuses a relative root (`handle.rs:43-46`), so the operand cannot be echoed; an exception to R23 **[D306]** |
+| `smysl.open`, `smysl.create` | a handle whose `root` is the canonical path, as today (`smysl_open` and `smysl_create` in `smysl/words.rs`; `canonical` in `smysl/handle.rs`) | the same, with a relative root canonicalised in the VM's directory. Every SMYSL word refuses a relative root (`Handle::from_value` in `handle.rs`), so the operand cannot be echoed; an exception to R23 **[D306]** |
 | `fs.cwd` | `current_dir()` at the call, and its error, as today | the moved path. Once it no longer exists, the reference's text from the system's error, `FS.CWD returned: No such file or directory (os error 2)`, as `current_dir()` reports it |
 | A child process (`system.shell`, `proc.*`) | no `dir`, no `full_env`: duct and `Command` inherit, as today | `dir(cwd)` and/or `full_env(env)` (duct, `duct-0.13.7/src/lib.rs:763,847`; `Command::current_dir`, `std/src/process.rs:953`, its caveat at `:930-938`, and `env_clear().envs()`, `:925`) |
 | The colour rule's variables | the process's | the VM's `env` **[R14]** |
 
 **Answers that echo a path.** R23 governs echoes of an operand. The three
-exceptions above answer a path by nature; so do the new `fs.realpath`,
-`fs.tempdir`, `fs.cwd` and `proc.which` for a bare name, whose rows define
-them (D306). After `fs.cd`, `"sub" fs.ls` walks
+exceptions above answer a path by nature. So do the new `fs.realpath`,
+`fs.tempdir` and `proc.which` for a bare name, and `fs.cwd`, an existing
+word, once moved. Their rows define them (D306). After `fs.cd`, `"sub" fs.ls` walks
 `cwd/sub` and answers `[ sub/a.txt ]`, as it does today in that directory.
-The resolved prefix is replaced by the operand as given. An error the word
+Each entry is the resolved operand joined to a relative part, so the word
+strips the resolved operand with `Path::strip_prefix` and joins the
+operand as given **[D309]**. This works on path components, never on
+strings. It strips the resolved operand, not `cwd`, so `"./sub" fs.ls`
+keeps its `./`. `fs.glob`'s matches are re-rooted the same way. An error the word
 composes quotes the operand. The `csv` and `sqlite` conditionals store the
 name as given **[R23]**.
 
 That includes SMYSL's own refusals, which Bund2 composes. `handle::canonical`
 composes `no SMYSL library at <root>` and `cannot reach <root>: <e>` from
-the path it is handed (`smysl/handle.rs:78-82`). `smysl.create`'s
-`create_dir_all` arm composes `cannot reach <root>` (`smysl/words.rs:108-110`).
+the path it is handed (`canonical` in `smysl/handle.rs`).
+`smysl.create`'s `create_dir_all` arm composes `cannot reach <root>`
+(`smysl_create` in `smysl/words.rs`).
 `smysl.open` and `smysl.create` pass the operand as given beside the
 resolved root, and these texts name the operand. Only the handle's `root`
 answers the resolved path **[D306]**. `text::spec` takes the context and
 resolves the spec's `path` itself, so `spec path {p} cannot be read` keeps
-`p` (`smysl/text.rs:97`).
+`p` (`spec` in `smysl/text.rs`).
 
-**Messages another component composes [D307].** Some error text is
-composed by code the word hands a path to, not by the word. After `fs.cd`
-that text names the path it was handed, `cwd.join(p)`, and nothing is
-rewritten. While `Inherited` it is handed `p` and names `p`, exactly as
+**Text another component composes [D307, D308].** Some error text, and
+one answer, is composed by code the word hands a path to, not by the word,
+and the word does not know its structure.
+After `fs.cd` that text names the path it was handed, `cwd.join(p)`, and
+nothing is rewritten. While `Inherited` it is handed `p` and names `p`, exactly as
 today. The cases are:
 
 - **`fs_extra`**, for `fs.cp`, `fs.mv` and `file.write`. It quotes the
   path it checks: `Path "<path>" exists` and the does-not-exist texts
-  (`fs_extra-1.3.0/src/file.rs:97-123`; `host.rs:218`), and
+  (`fs_extra-1.3.0/src/file.rs:97-123`; `fs_copy_base` in `host.rs`), and
   `Path "<path>" is not a file!` for `file.write` onto a directory
   (`file.rs:402-405`). `fs.mv` reaches these through `move_items`
   (`lib.rs:496`). A file move calls `copy` (`file.rs:245-255`), and a
@@ -446,104 +516,150 @@ today. The cases are:
 - **`graphitesql`**, for `sqlite`. Its `CantOpen(path)`
   (`graphitesql-0.1.7/src/vfs/std_file.rs:215-216`) arises only for
   `NotFound`, and `run_sqlite` checks `is_file` on the same name just
-  before the open (`data.rs:437-447`). So it is reachable only if the file
+  before the open (`run_sqlite` in `data.rs`). So it is reachable only if the file
   is removed between the two. Every other failure is `Error::Io` with no
   path (`std_file.rs:201-203,217`). Measured by the fourth review: an
   unreadable database reports `disk I/O error: Permission denied (os
-  error 13)`.
+  error 13)`. **One answer, too:** `graphitesql` keeps the path it was
+  opened with (`graphitesql-0.1.7/src/exec/mod.rs:796`) and answers it as
+  the `file` column of `PRAGMA database_list` (`:4178`, `:4568-4573`),
+  and of the table-valued `pragma_database_list` (`:30781-30800`;
+  `database_list` is in `TVF_PRAGMAS`, `:40347-40359`). Measured by the
+  fifth and sixth reviews: both queries answer `file=s.db` today. After
+  `fs.cd` they answer the joined path **[D308]**. Nothing else reaches
+  that path: `query` runs only `SELECT`, `PRAGMA` and `EXPLAIN`
+  (`:4063-4079`), so `ATTACH` is refused.
 - **The host behind `Vm::debugging`**, for `debug.profile`. `place_text`
   reports `writing <path>: …` for `<joined base>.profile.dot` or `.md`
-  (`crates/bund2-cli/src/profile.rs:1116,1131-1132`).
+  (`crates/bund2-cli/src/profile.rs`, `place_text`, called by
+  `write_both`).
 
 A `std::io::Error` names no path. So neither do `csv`'s I/O errors, which
 display it (`csv-1.4.0/src/error.rs:132`), nor `redb`'s (4.2.0 in the
 lock), which wrap it. A world file's name is a bare file name in any case
-(`world.rs:33-48`). Criterion 4 tests the `fs_extra` and `debug.profile`
-texts after `fs.cd`.
+(`world_file` in `world.rs`). Criterion 4 tests the `fs_extra`,
+`debug.profile` and `PRAGMA database_list` texts after `fs.cd`.
 
 **When `csv` and `sqlite` resolve.** They resolve when they *run*, against
 the context at that moment, because that is when they open the file today
-(`data.rs:156-161,437-447`). Their `is_file` check at creation uses the
-context at creation, and their second check when they run (`data.rs:235`,
-and `sqlite`'s at `:437-447`) uses the context at run time, as the open
+(`read_frame` and `run_sqlite` in `data.rs`). Their `is_file` check at
+creation uses the context at creation, and their second check when they
+run (in `run_csv`, and `sqlite`'s in `run_sqlite`) uses the context at
+run time, as the open
 does. A program that runs `fs.cd` between making the conditional and
 running it gets the second directory's file. That is the same thing a
 process-wide `cd` would give it.
 
 **The `Vm` trait** gains `fn context(&self) -> &os::Context` and
 `fn context_mut(&mut self) -> &mut os::Context`. Both are **required**, as
-`cells` is (`crates/bund2-api/src/lib.rs:929-936`). A default is
+`cells` is (`Vm::cells` in `crates/bund2-api/src/lib.rs`). A default is
 impossible for `context_mut`, which must hand out a `&mut` the implementor
 owns. `Console` is different: an embedder implements it to attach a
 debugger, so its new method is defaulted. An embedder **calls** `Vm`
 through `Interp` and has no reason to implement it; one that did gains
 two methods that return a field. That break is stated in the release
 notes. The three implementors
-are `Interp` (`crates/bund2-interp/src/lib.rs:2531`), `NoVm`
-(`crates/bund2-api/src/lib.rs:2416`) and `Broken`
-(`crates/bund2-stdlib/src/kb/bridge.rs:368`). Every `Interp`, whether made
-by `Runtime` or by `Interp::new()` (the CLI's `infer` and `check`,
-`main.rs:597,664,691,826`, and the tests), starts `Inherited`. The palette
-audit builds an `Interp` per run (`lib.rs:555`). It copies nothing unless
-the run calls `env.set` or `env.unset`. Those words have fixed effects and
-do not act on the host, so the palette runs them on its strings
-(`lib.rs:604`), and each such run copies `vars_os()` once into that run's
+are `Interp` (`impl Vm for Interp` in `crates/bund2-interp/src/lib.rs`),
+`NoVm` (`impl Vm for NoVm` in `crates/bund2-api/src/lib.rs`) and `Broken`
+(its `Vm` impl in `crates/bund2-stdlib/src/kb/bridge.rs`). Every
+`Interp`, whether made by `Runtime` or by `Interp::new()` (the CLI's
+`infer` and `check`, in `run_infer`, `observe`, `run_check` and
+`underflow_over` in `main.rs`, and the tests), starts `Inherited`. The
+palette audit builds an `Interp` per run (`honesty_tests`,
+`crates/bund2-stdlib/src/lib.rs`, `run_one`). It copies nothing unless
+the run calls `env.set` or `env.unset`. Those words have fixed effects
+and do not act
+on the host, so the palette runs them on its strings (`KINDS` in
+`honesty_tests`), and each such run copies `vars_os()` once into that run's
 own VM. This is harmless and stays inside the run.
 
 **Children of the VM.**
 
 - **`vm.spawn`** reads `vm.context()` at the call and sends it with the
-  program. On Unix, paths and variables cross as bytes, through
-  `OsStrExt`. A child of an `Inherited` parent starts `Inherited`. This
+  program. The child is a thread in the same process (the `vm_thread`
+  call in `spawn`, `vms.rs`),
+  and `PathBuf` and `OsString` are `Send`, so the context is moved into it
+  as it is, with no encoding. A child of an `Inherited` parent starts
+  `Inherited`. This
   extends D249 R7 with "the parent's directory and environment, as they
   are when `vm.spawn` runs". The context needs no instance of its own,
   because it is read at the call. Only `--noexec` doubles the instances
   (§S4).
 - **The condition VM of `debug.break.if` and of a watch [R3].** Its
   child is built by the CLI's console from a process-wide `RESTRICTIONS`
-  (`crates/bund2-cli/src/debugger.rs:284-300`, the child at `:300`,
+  (`RESTRICTIONS`, and `crates/bund2-cli/src/debugger.rs`,
+  `evaluate_in_child`, the child made by
   `Runtime::with_options(&opts)`), through
   `Console::evaluate_condition(source, operands)`, which is given no VM
-  (`crates/bund2-interp/src/debug.rs:193-199`). Its caller,
-  `Debug::condition_holds` (`debug.rs:535`), is a method of `Debug` and
-  holds only the console and its said-once set; it has no context either.
-  Its two callers in the interpreter do: the break condition
-  (`crates/bund2-interp/src/lib.rs:1481`) and the watch condition, D191
-  (`:2563`).
+  (`Console::evaluate_condition` in `crates/bund2-interp/src/debug.rs`).
+  Its caller, `Debug::condition_holds` (`debug.rs`), is a method of `Debug`
+  and holds only the console and its said-once set; it has no context
+  either. Its two callers in the interpreter do: the break condition
+  (`breakpoint_hit` in `crates/bund2-interp/src/lib.rs`) and the watch
+  condition, D191 (`push` in `impl Vm for Interp`, `lib.rs`).
   - `Console` gains a **defaulted** method,
     `evaluate_condition_in(&mut self, source, operands, ctx: &os::Context)`,
     whose default calls `evaluate_condition`.
   - `condition_holds` gains a `ctx: &os::Context` parameter and calls the
     new method. Both callers pass `self.context()`.
   - `Runtime` gains `with_options_and_context(&HostOptions, os::Context)`.
-    The CLI's `evaluate_in_child` (`debugger.rs:298-300`) takes the context
+    The CLI's `evaluate_in_child` (`debugger.rs`) takes the context
     and builds the child with it, and so does `vm.spawn`.
   - The CLI has two consoles, `OverInput` and `Stdio`, each with its own
-    `evaluate_condition` (`debugger.rs:427-428,468-469`). Both override the
+    `evaluate_condition` (`impl Console for OverInput` and
+    `impl Console for Stdio` in `debugger.rs`). Both override the
     new method with the same one line into `evaluate_in_child`, and
     criterion 9 runs the condition test under each, because a console that
     forgot the override would still compile and evaluate in the process's
     directory.
   - The existing signature is untouched, so the test console
-    (`debug.rs:1267`) and any embedder keep compiling.
+    (`impl Console for Watcher` in `watch_tests`, `debug.rs`) and any
+    embedder keep compiling.
 
 **What reads which environment.** These keep reading the **process's**
 environment and directory as they do today. `env.set` does not reach them,
 and their doc comments will say so:
 
-- `url`, `use` and `file`'s proxy variables (`host.rs:846-860`);
-- `BUND_LOG_LEVEL`, read once (`logging.rs:137`);
-- `COLUMNS` (`report.rs:79`);
-- `BUND2_JIT_THRESHOLD` (`crates/bund2-runtime/src/lib.rs:74`);
+- `url`, `use` and `file`'s proxy variables (`fetch_uri` in `host.rs`);
+- `BUND_LOG_LEVEL`, read once (`threshold` in `logging.rs`);
+- `COLUMNS` (`terminal_width` in `report.rs`);
+- `BUND2_JIT_THRESHOLD`
+  (`crates/bund2-runtime/src/lib.rs`, `threshold_from_env`);
 - the history file's `XDG_CONFIG_HOME`, `HOME` and `APPDATA`
-  (`terminal.rs:180-184`; F10);
+  (`history_path` in `terminal.rs`; F10);
 - SMYSL's `api_key_env` and `api_key_cmd`, which run in the process's
   directory (`auth.rs:54,72-85`);
-- the reporter's colour: `NO_COLOR`, `BUND2_NOCOLOR` (`ui.rs:177`), and the
+- the reporter's colour: `NO_COLOR`, `BUND2_NOCOLOR` (`configure_colors`
+  in `ui.rs`), and the
   `console` crate's `NO_COLOR`, `TERM`, `CLICOLOR` and `CLICOLOR_FORCE`
   (§"Output"). So after `"NO_COLOR" "1" env.set`, `string.style` is plain
   and the program's own diagnostics stay coloured. That is R14 and R27
-  together, and the doc comments of `env.set` and `string.style` say so.
+  together, and the doc comments of `env.set` and `string.style` say so;
+- the locale: `system.locale` (`system_locale` in `host.rs`) and the
+  conditional's localised keys (`locale` in `conditional.rs`) call
+  `sys_locale::get_locale`
+  (`sys-locale` 0.3.2 in the lock). On Linux it reads `LANGUAGE`,
+  `LC_ALL`, `LC_MESSAGES` and `LANG` from the process
+  (`sys-locale-0.3.2/src/unix.rs:3-6`). So `"LANG" "de_DE.UTF-8" env.set`
+  reaches a child but not these two. The owner confirmed R27 covers them
+  (2026-12-11).
+
+These are examples of one rule: **Bund2's own environment reads, and
+those of the crates it calls, stay on the process (R27)**. Others follow
+it too: `rustyline`'s `TERM`, read for `input` and `input*`
+(`rustyline-14.0.0/src/tty/unix.rs:80`), and `crossterm`'s `NO_COLOR`,
+`COLORTERM` and `TERM`, read for `display` through `termimad`
+(`crossterm-0.29.0/src/style.rs:174,187`). A word's doc comment names the
+reads it knows of.
+
+The CLI's own variables (`BUND2_VERBOSE`, `level_from_env` in `ui.rs`;
+`BUND2_REPORT`, `Mode::from_env` in `trace.rs`; `BUND2_PROFILE` and
+`BUND2_TRACE`, in `run_carried` in `main.rs`;
+`BUND2_NO_DUMP_STACK`, `BUND2_RAW_VALUES`, `BUND2_STATS` and a bundle's
+`BUND2_NOCOLOR`, in `run_carried`; `BUND2_OOM_GUARD_GB` and
+`BUND2_OOM_GUARD_SUSTAINED`, in
+`crates/bund2-host/src/memwatch.rs`, `Policy::from_env`; the restriction
+variables) are read before any program runs, so no program can set them.
 
 The VM's `env` is read by `env.*`, `system.path.expand`, `proc.which`'s
 `PATH`, `fs.tempdir`'s `TMPDIR`, §S7's colour rule, and every child
@@ -554,7 +670,9 @@ process-wide, and `vm.spawn` puts VMs on threads in one process. RFC-0007's
 process-global row (`docs/rfc/RFC-0007-concurrency-and-the-two-buses.md:686`)
 gains a sentence: the directory and environment a program sees are its
 VM's. Bund2 never calls `set_var`, which Rust 2024 marks `unsafe`
-(the repository says why at `crates/bund2-runtime/src/tier.rs:2490-2493`).
+(the repository says why in a test,
+`the_threshold_takes_the_flag_then_the_environment_then_the_default`,
+whose `SAFETY` comment is in `crates/bund2-runtime/src/tier.rs`).
 
 **At start, `PWD` may disagree with `fs.cwd`.** `PWD` is whatever the
 parent shell exported, often a logical path, while `fs.cwd` answers the
@@ -583,7 +701,7 @@ and the rest are its arguments, each passed as it is.
 | Word | Effect | Does |
 |---|---|---|
 | `proc.run` | 1 → 1 | The operand is a LIST of STRINGs (argv), or a MAP `{argv: LIST, stdin: STRING}`. Runs the program to completion and answers a MAP `{status: INTEGER, stdout: STRING, stderr: STRING}`. A non-zero status is a value, not an error. Standard input is the `stdin` STRING, or empty when none is given. |
-| `proc.exec` | 1 → 1 | argv as for `proc.run`. Standard output and error are **inherited**, so `vi` and `less` can draw. Standard input is inherited **only when it is a terminal**, and is empty otherwise **[R22]**. Answers the status as an INTEGER. Before the child starts, Bund2's standard output is flushed through `out`'s handle (`out.rs:16-17`). |
+| `proc.exec` | 1 → 1 | argv as for `proc.run`. Standard output and error are **inherited**, so `vi` and `less` can draw. Standard input is inherited **only when it is a terminal**, and is empty otherwise **[R22]**. Answers the status as an INTEGER. Before the child starts, Bund2's standard output is flushed with `std::io::stdout().flush()`, the handle `out::stdout` locks (`stdout` in `out.rs`). |
 | `proc.which` | 1 → 1 | `"name" proc.which` answers a LIST of the absolute paths of executables of that name on the VM's `PATH`, in `PATH` order, with `PATH`'s entries read as the details below say. The LIST is empty when there are none, so absence is never an error. A name containing `/` is resolved by §S2's rule, and answers `[ name ]`, the operand as given **[R23]**, if it is executable, else `[ ]`. |
 | `proc.pid` | 0 → 1 | The process's id. Every VM in the process answers the same. |
 
@@ -608,14 +726,23 @@ and the rest are its arguments, each passed as it is.
     from §S2's pass-through for `Inherited`, because the answer must be
     absolute and is not an echo of an operand;
   - an **empty** entry (`::`, or a leading or trailing `:`) is read as `.`,
-    as POSIX reads it, and then joined as a relative entry is. It is not
-    `""`, so §S2's `""` rule does not apply to it;
+    and then joined as a relative entry is. It is not `""`, so §S2's `""`
+    rule does not apply to it. A `PATH` set to the empty string is one
+    empty entry, so it searches the VM's directory;
   - an **unset** `PATH` in the VM's `env` means no search. `proc.which`
     answers `[ ]`, and a bare `argv[0]` is refused as not found. Bund2
-    applies no default path of its own.
+    applies no default path of its own;
+  - a candidate is **executable** when it is a regular file, links
+    followed, with at least one execute bit. A directory of the
+    program's name is skipped. This is not `access(X_OK)`, which shells
+    test: a file whose only execute bit belongs to another class is found
+    by `proc.which`, and `proc.run` then fails to start it rather than
+    searching on. `bund2-stdlib` has no `libc` dependency to make the
+    `access` call.
 
   A bare name found nowhere is `PROC.RUN returns: <name>: not found on
-  PATH` (and `PROC.EXEC returns: …`).
+  PATH` (and `PROC.EXEC returns: …`). An empty program name is refused
+  before any search (below), and `"" proc.which` answers `[ ]`.
 - **A binary's `argv[0]` is the operand as given**, not the resolved path.
   `Command::new(abs)` would pass the absolute path as `argv[0]`;
   `CommandExt::arg0` (`std/src/os/unix/process.rs:167-172`) sets it back,
@@ -634,15 +761,16 @@ and the rest are its arguments, each passed as it is.
 - **Ctrl-C while a child runs** is handled as it is under `system.shell`
   today. No shipped code installs a `SIGINT` handler (searched for
   `ctrlc`, `signal_hook`, `sigaction` and `libc::signal`, 2026-12-11). The
-  child and bund2 share the terminal's foreground process group, so Ctrl-C
-  ends both, and a `bundsh` session with them. A shell ignores `SIGINT`
-  while it waits; doing the same belongs with job control (§S9).
-  `bundsh`'s README states the limit.
+  child and bund2 share the terminal's foreground process group, and
+  Ctrl-C sends `SIGINT` to every process in it
+  (`std/src/os/unix/process.rs:183-185`). So Ctrl-C ends both, and a `bundsh` session with them. Keeping bund2 alive while
+  a child runs belongs with job control (§S9). `bundsh`'s README states
+  the limit.
 - **`stdin` is written from a second thread**, so a program that fills its
   output pipe before it finishes reading cannot deadlock the call.
 - **Refusals:**
   - an operand that is not a LIST or MAP;
-  - an empty argv;
+  - an empty argv, or an empty program name;
   - an element that is not a STRING;
   - a program that cannot be found or started, as
     `PROC.RUN returns: <program>: <io error>`, with the operand as given.
@@ -660,22 +788,26 @@ scope (§S9).
 ### S4. `--noexec` **[Q6]**
 
 - **The flag.** `bund2 script --noexec` and `bund2 build --noexec`
-  (`parse_args`, `main.rs:541-545` and `:1102-1103`). `HostOptions` gains
-  `noexec`, and the floor's literal gains it by name (`main.rs:942-950`).
+  (`parse_args` and `build_request` in `main.rs`). `HostOptions` gains
+  `noexec`, and the floor's literal gains it by name (`run_carried` in
+  `main.rs`).
 - **The bundle.** It gains `FLAG_NOEXEC = 1 << 2`, in `FLAGS_KNOWN`, and
-  `Inspected.noexec` (`bundle.rs:111-121,511-513`). `bund2 build --inspect`
-  prints it in its restrictions line and floor sentence
-  (`main.rs:1674-1684,1729`).
+  `Inspected.noexec` (`FLAGS_KNOWN`, `Inspected` and `inspect` in
+  `bundle.rs`). `bund2 build --inspect` prints it in its restrictions line
+  and floor sentence (`inspect` in `main.rs`).
   - **Compatibility.** A runtime older than this RFC refuses a bundle with
-    the bit set, rather than ignoring it (`bundle.rs:417-418`). A bundle is
-    a copy of the binary that built it (`main.rs:1118-1120`), so a
+    the bit set, rather than ignoring it (`carried` in `bundle.rs`). A
+    bundle is a copy of the binary that built it ("The runtime is this
+    binary", in `build_request`, `main.rs`), so a
     `--noexec` bundle never runs unrestricted.
 - **`BUND2_NOEXEC`** may add the restriction to a **bundle** at start-up
   and never remove it, as `BUND2_NOIO` does, and only there (D78). Under
   `bund2 script` only the flag works.
-- **Help.** Both help texts list the flag (`crates/bund2-cli/src/help.rs:19,30,95,109,122-123`).
-  The help test checks two hand-kept arrays against the text, "kept by
-  hand" (`help.rs:271-302`), so `--noexec` is added to both arrays in M3;
+- **Help.** Both help texts list the flag (`USAGE`, `SCRIPT` and
+  `BUILD` in `crates/bund2-cli/src/help.rs`). The help test checks two hand-kept
+  arrays against the text, "kept by hand"
+  (`the_text_names_the_flags_the_parsers_take` in `help.rs`), so
+  `--noexec` is added to both arrays in M3;
   the test then fails if either text omits it.
 - **What it stubs, and the texts [R24]:**
   - `proc.run`, `proc.exec`, `proc.which` and `proc.pid`:
@@ -724,8 +856,8 @@ answers an INTEGER. Three words are added:
 
 | Word | Effect | Does |
 |---|---|---|
-| `filter` | opaque(2) | `[ … ] { pred } filter` keeps the elements for which the lambda leaves `true`, in order. The same operand shape as `map` (`seq.rs:274-280`). A body that leaves anything other than a BOOL is `FILTER returns: the lambda left <type>, not a BOOL`. |
-| `pipe` | opaque(2) | `<LIST> [ stage₁ stage₂ … ] pipe` runs each stage with the current LIST on top of the **current stack**. Other stacks and the workbench are not counted. A stage must leave exactly one value more than it found beneath it, and that value must be a LIST: `PIPE returns: stage 2 left no LIST`. A LIST longer than the bound **fails**: `PIPE returns: stage 2 left 120000 values, over the bound of 100000` **[Q4 C]**. The input LIST is checked before stage 1. A stage is a LAMBDA, or a STRING naming a word **[R10]**, which is dispatched exactly as a CALL of that name is, through `Vm::apply`, in RFC-0002's order: command, `autoadd`, `$`, alias, lambda, native (`docs/rfc/RFC-0002-symbols-and-words.md:206-221`; `crates/bund2-interp/src/lib.rs:826-841`). An unknown name is `PIPE returns: stage 2: <name> not registered` **[R18, D305]**. Under `autoadd`, a CALL is appended into the value beneath (`crates/bund2-interp/src/lib.rs:859-876`), so a STRING stage appends a CALL to the LIST, which passes the stage check; that follows from "exactly as a CALL", and criterion 13 pins it. |
+| `filter` | opaque(2) | `[ … ] { pred } filter` keeps the elements for which the lambda leaves `true`, in order. The same operand shape as `map` (`map_word` in `seq.rs`). A body that leaves anything other than a BOOL is `FILTER returns: the lambda left <type>, not a BOOL`. |
+| `pipe` | opaque(2) | `<LIST> [ stage₁ stage₂ … ] pipe` runs each stage with the current LIST on top of the **current stack**. Other stacks and the workbench are not counted. A stage must leave exactly one value more than it found beneath it, and that value must be a LIST: `PIPE returns: stage 2 left no LIST`. A LIST longer than the bound **fails**: `PIPE returns: stage 2 left 120000 values, over the bound of 100000` **[Q4 C]**. The input LIST is checked before stage 1. A stage is a LAMBDA, or a STRING naming a word **[R10]**, which is dispatched exactly as a CALL of that name is, through `Vm::apply`, in RFC-0002's order: command, `autoadd`, `$`, alias, lambda, native (`docs/rfc/RFC-0002-symbols-and-words.md:206-221`; `Interp::dispatch` in `crates/bund2-interp/src/lib.rs`). An unknown name is `PIPE returns: stage 2: <name> not registered` **[R18, D305]**. Under `autoadd`, a CALL is appended into the value beneath (the `autoadd` arm of `dispatch`, `crates/bund2-interp/src/lib.rs`), so a STRING stage appends a CALL to the LIST, which passes the stage check; that follows from "exactly as a CALL", and criterion 13 pins it. |
 | `pipe.bound` | 1 → 0 | Sets the VM's bound, a positive INTEGER. Anything else is `PIPE.BOUND returns: the bound must be a positive INTEGER`. The default is 1 048 576 values **[R11]**. It lives in the context, so a `vm.spawn` child inherits it (criterion 13). |
 
 **The order is the LIST's**, so nothing is reversed. A producer is any word
@@ -737,7 +869,7 @@ for the cost of one `len`. A byte measure of a value graph cannot. The
 bound guards the pipe's own growth, not the process's memory, and
 `proc.run`'s output is unbounded (§S3).
 
-**`bund2 check`.** `filter` gets `map`'s arm (`check.rs:1298`): one LIST
+**`bund2 check`.** `filter` gets `map`'s arm (in `Walker`, `check.rs`): one LIST
 and one lambda in, one LIST out. `pipe` stays opaque, and the walk ends at
 it, as at any opaque word whose effect depends on its operands. Both
 functions join `every_reentering_function_is_named`.
@@ -756,15 +888,16 @@ path resolves by §S2's rule and is echoed as given.
 **A name that is not UTF-8**, met in a listing or answered by a link, is a
 refusal naming the path lossily:
 `FS.LIST returns: a name in <dir> is not UTF-8` **[R20]**. `filename`
-stays lossy as it is (`host.rs:344-345`). Such a name cannot be made on
-APFS: creating `bad\xff.txt` fails with `EILSEQ`, "Illegal byte sequence"
+stays lossy as it is (`filename_word`'s doc comment, `host.rs`). Such a
+name cannot be made on APFS: creating `bad\xff.txt` fails with `EILSEQ`,
+"Illegal byte sequence"
 (measured by the second review, 2026-12-11). R20's tests are therefore
 `#[cfg(target_os = "linux")]` and run in CI only.
 
 | Word | Effect | Does |
 |---|---|---|
 | `fs.list` | 1 → 1 | One directory level: a LIST of entry **names** in byte order, hidden entries included **[R12]**. |
-| `fs.glob` | 1 → 1 | A LIST of matching paths, sorted, always case-sensitive. A relative pattern gives relative paths **[R12]**. `glob` becomes a direct dependency of `bund2-stdlib`. It is in the lock at 0.3.4 (`Cargo.lock:2015-2016`) only as a dependency of `grok` (`Cargo.lock:2027-2032`), which is an optional feature, off by default (`crates/bund2-stdlib/Cargo.toml:119-125,317`). So this adds a crate to the default build. It is pure Rust, so D10 and D40 are not touched. |
+| `fs.glob` | 1 → 1 | A LIST of matching paths, sorted, always case-sensitive. A relative pattern gives relative paths, re-rooted at the pattern after `fs.cd` **[R12, D309]**. `glob` becomes a direct dependency of `bund2-stdlib`. It is in the lock at 0.3.4 (`Cargo.lock:2015-2016`) only as a dependency of `grok` (`Cargo.lock:2027-2032`), which is an optional feature, off by default (the `grok` dependency and feature in `crates/bund2-stdlib/Cargo.toml`). So this adds a crate to the default build. It is pure Rust, so D10 and D40 are not touched. |
 | `fs.stat` | 1 → 1 | A MAP `{kind, size, modified, mode}`. `kind` is `"file"`, `"dir"`, `"symlink"` or `"other"`. A link is described, not followed (`symlink_metadata`). `modified` is whole seconds since the Unix epoch. `mode` is the permission bits as an INTEGER **[R13]**. |
 | `fs.exists` | 1 → 1 | BOOL. Follows links. |
 | `fs.is_dir` | 1 → 1 | BOOL. Follows links. |
@@ -772,12 +905,12 @@ APFS: creating `bad\xff.txt` fails with `EILSEQ`, "Illegal byte sequence"
 | `fs.rmdir` | 1 → 0 | Removes an **empty** directory. Recursive removal stays `fs.rm`'s. |
 | `fs.touch` | 1 → 0 | Creates the file if it is missing, else sets its modification time to now. |
 | `file.read` | 1 → 1 | The whole file as a STRING, from a plain path, relative paths included, unlike `file`. A file that is not UTF-8 is a refusal. |
-| `file.append` | 2 → 0 | `"text" "name" file.append`: the operand order of `file.write`, with the name on top (`host.rs:287`). Creates the file if it is missing. |
+| `file.append` | 2 → 0 | `"text" "name" file.append`: the operand order of `file.write`, with the name on top (`file_write`'s doc comment, `host.rs`). Creates the file if it is missing. |
 | `fs.symlink` | 2 → 0 | `"target" "link" fs.symlink`: the link on top, as `file.write`'s name is. |
 | `fs.readlink` | 1 → 1 | The link's target as stored. |
 | `fs.realpath` | 1 → 1 | Canonical and physical, and the path must exist. `filename` stays lexical. |
 | `fs.chmod` | 2 → 0 | `"path" mode fs.chmod`: the mode on top, so that `"path"` reads first. The mode is an INTEGER, or a STRING of octal digits such as `"755"` **[R13, R25]**. |
-| `fs.tempdir` | 0 → 1 | Creates a new directory with an unpredictable name and mode `0700`, under the VM's `TMPDIR`, or the OS default when it is unset. Answers its path. It is not removed automatically **[R21]**. |
+| `fs.tempdir` | 0 → 1 | Creates a new directory with an unpredictable name and mode `0700`, under the VM's `TMPDIR`, or the OS default when it is unset. A relative `TMPDIR` resolves by §S2's rule. The answer is always the created directory's canonical path, so it is absolute. Answers its path. It is not removed automatically **[R21]**. |
 | `system.path.join` | 1 → 1 | A LIST of STRINGs joined as one path. Lexical and ungated. |
 | `system.path.parent` | 1 → 1 | The path without its last component. `""` when there is none. Lexical and ungated. |
 | `system.path.ext` | 1 → 1 | The extension without its dot. `""` when there is none. Lexical and ungated. |
@@ -794,15 +927,17 @@ APFS: creating `bad\xff.txt` fails with `EILSEQ`, "Illegal byte sequence"
 - `TMPDIR`. On the owner's macOS it is a per-user `/var/folders/…` path
   (measured, 2026-12-11). `fs.tempdir`'s tests run with it set and with it
   unset on both systems, rather than assume either.
-- `io.textfile` on a directory already differs (`host.rs:452-456`).
+- `io.textfile` on a directory already differs (`io_textfile`'s doc
+  comment, "`EasyReader::new` seeks to its end", `host.rs`).
 
 ### S7. Decoration **[Q8]**
 
 `console.text.*`, `console.box`, `display` and `io.banner` are unchanged.
 The new words follow the reporter's rule, both layers (§"Output"), judged
 on **standard output**. It is reimplemented in `bund2-api` as one pure
-function, `os::colour(is_tty, nocolor, lookup)`, because `console` is not a
-dependency of `bund2-stdlib`. `lookup` reads the VM's `env` **[R14]** and
+function, `os::colour(is_tty, nocolor, lookup)`. `console` is not a direct
+dependency of `bund2-stdlib`, and its reads go to the process, where R14
+needs the VM's `env`. `lookup` reads the VM's `env` **[R14]** and
 answers `Option<OsString>`, so each layer can read a variable as the
 reporter's does. Colour is on exactly when:
 
@@ -822,10 +957,10 @@ lists, with the reporter's measured answer beside each.
 | Word | Effect | Does |
 |---|---|---|
 | `string.style` | 2 → 1 | `"text" "bold red" string.style` answers the text wrapped in escapes, or unchanged when colour is off. A style is space-separated names: `bold`, `dim`, `italic`, `underline`, the eight colours, `bright-` forms of each, and `on-` forms for backgrounds. An unknown name is `STRING.STYLE returns: unknown style <name>`. Ungated **[D303]**. |
-| `console.table` | 1 → 1 | A LIST of MAPs, or a LIST of LISTs, answered as a STRING **[R15]**, drawn with `comfy-table`. For MAPs the columns are the union of keys in first-seen order. When standard output is a terminal, the table is bounded by its width from `terminal_size_of(stdout)`, as `term.size` reads it, and not by `COLUMNS`, which the reporter uses for its own tables (`report.rs:78-84`); off a terminal it is not bounded. Without colour it keeps its borders and drops its escapes. Ungated **[D303]**. |
+| `console.table` | 1 → 1 | A LIST of MAPs, or a LIST of LISTs, answered as a STRING **[R15]**, drawn with `comfy-table`. For MAPs the columns are the union of keys in first-seen order. When standard output is a terminal, the table is bounded by its width from `terminal_size_of(stdout)`, as `term.size` reads it, and not by `COLUMNS`, which the reporter uses for its own tables (`terminal_width` in `report.rs`); off a terminal it is not bounded. Without colour it keeps its borders and drops its escapes. Ungated **[D303]**. |
 | `term.is_tty` | 0 → 1 | BOOL: is standard output a terminal. Gated. |
 | `term.size` | 0 → 1 | A MAP `{columns, rows}` of **standard output's** terminal, through `terminal_size_of(stdout)`, because the size wanted is that of the stream the program is printing to. Not `terminal_size()`, which falls back to stderr and then stdin (`terminal_size-0.4.4/src/unix.rs:4-19`), and so answers a size when stdout is a pipe. Off a terminal it is `TERM.SIZE returns: standard output is not a terminal`. Gated. |
-| `eprint`, `eprintln` | 1 → 0 | Write a value's text to standard error through `out::stderr`. This is the program's own output, as `print`'s is. Unlike `print`, a failed write is silent: `out::stderr` drops it, "there is no stream left to report it on" (`crates/bund2-api/src/out.rs:39-47`; `print`'s at `:29-36` reports). It is not a diagnostic, which still goes through `Vm::report` (D36). Ungated **[R16]**. |
+| `eprint`, `eprintln` | 1 → 0 | Write a value's text to standard error through `out::stderr`. This is the program's own output, as `print`'s is. Unlike `print`, a failed write is silent: `out::stderr` drops it, "there is no stream left to report it on" (`stderr` in `crates/bund2-api/src/out.rs`; `print`'s, through `stdout`, reports). It is not a diagnostic, which still goes through `Vm::report` (D36). Ungated **[R16]**. |
 
 A prompt that changes per line needs no new word: `bundsh` loops on
 `input`, which takes its prompt each time (`input.rs:30-38`), rather than
@@ -891,9 +1026,9 @@ the test's design does not depend on it, and A7 states it.
 | Behaviour | Disposition |
 |---|---|
 | `system.shell`: `/bin/sh -c`, stdout only, trailing `\n`/`\r` trimmed, its error texts, stderr passed through, its `--noio` stub | **Preserved exactly.** |
-| `system.shell`'s child directory and environment | **Preserved** while the context is `Inherited`, which is always so for a program that runs today. This includes running after the program removed its own directory (measured). After `fs.cd`/`env.set` it runs in the VM's. **Changed for a moved VM only:** after `fs.cd` into a directory that has since been removed, the child cannot start, and the word fails with `SYSTEM.SHELL returns: <duct's error>` (`host.rs:618`'s `map_err`), where an `Inherited` VM still runs the command (A3). Criterion 5 pins the text. |
+| `system.shell`'s child directory and environment | **Preserved** while the context is `Inherited`, which is always so for a program that runs today. This includes running after the program removed its own directory (measured). After `fs.cd`/`env.set` it runs in the VM's. **Changed for a moved VM only:** after `fs.cd` into a directory that has since been removed, the child cannot start, and the word fails with `SYSTEM.SHELL returns: <duct's error>` (the `map_err` in `system_shell`, `host.rs`), where an `Inherited` VM still runs the command (A3). Criterion 5 pins the text. |
 | `system.shell` under `--noexec` | **New**, under a flag the reference does not have. |
-| Relative paths in the path words of "Current behaviour", their answers (`fs.ls`'s rooted paths), the `csv`/`sqlite` stored `name`, and the messages that echo a path | **Preserved exactly** while `Inherited`. After `fs.cd` the system call resolves against the VM's directory. Answers, and the messages the word composes, still show the operand as given **[R23]** (SMYSL's SM01 texts and `smysl.text.add`'s spec refusal included, §S2). |
+| Relative paths in the path words of "Current behaviour", their answers (`fs.ls`'s rooted paths), the `csv`/`sqlite` stored `name`, and the messages that echo a path | **Preserved exactly** while `Inherited`. After `fs.cd` the system call resolves against the VM's directory. Answers and messages the word composes still show the operand as given **[R23]**, and `fs.ls`'s walk is re-rooted at it **[D309]** (SMYSL's SM01 texts and `smysl.text.add`'s spec refusal included, §S2). |
 | `use`, `bund.eval-file`, `file` on a relative path | **Preserved**: refused as today. Not resolved. |
 | `fs.cwd`: its answer, its failure text, and its failure after the program removed its directory | **Preserved exactly** while `Inherited`: `current_dir()` at the call. After `fs.cd`, the same text when the moved directory has gone. |
 | World files landing in the working directory | **Preserved** while `Inherited`. After `fs.cd`, the VM's directory. |
@@ -902,7 +1037,9 @@ the test's design does not depend on it, and A7 states it.
 | `smysl.open`/`smysl.create`'s handle root after `fs.cd` | **Changed for a moved VM only**: the canonical path in the VM's directory, an exception to R23 **[D306]**. While `Inherited`, unchanged. |
 | `debug.profile`'s two files after `fs.cd` | **Changed for a moved VM only**: `debug_profile` resolves its base by §S2's rule before `Vm::debugging`, so the CLI writes `<base>.profile.md` and `.dot` in the VM's directory, and its write error names the joined path **[D307]**. While `Inherited`, unchanged. `--profile <base>`'s end-of-run report is a command-line file and stays in the process's directory, so after `fs.cd` the two can land in different directories. |
 | `""` as a path operand | **Preserved**: passed through, never joined, in both columns of §S2's table. |
-| Messages composed by code a word hands a path to (`fs_extra` for `fs.cp`, `fs.mv` and `file.write`; `graphitesql` for `sqlite`; `place_text` for `debug.profile`) | **Preserved exactly** while `Inherited`, since they are handed the operand. **Changed for a moved VM only**: after `fs.cd` they name the path they were handed, `cwd.join(p)`, or a path the crate built from it, such as `Path "/w/d/a.txt" exists` **[D307]**. |
+| Text composed by code a word hands a path to (`fs_extra` for `fs.cp`, `fs.mv` and `file.write`; `graphitesql` for `sqlite`, its errors and `PRAGMA database_list`'s `file` column; `place_text` for `debug.profile`) | **Preserved exactly** while `Inherited`, since they are handed the operand. **Changed for a moved VM only**: after `fs.cd` they name the path they were handed, `cwd.join(p)`, or a path the crate built from it, such as `Path "/w/d/a.txt" exists` **[D307, D308]**. |
+| `system.locale` and a conditional's localised keys after `env.set` of `LANG` or `LC_ALL` | **Preserved**: they read the process's locale, as today (R27, §S2). |
+| A `csv` or `sqlite` CONDITIONAL sent on the bus, or as a `vm.spawn` argument | **Stated**: its stored name is as given, so a relative one resolves in the receiving VM's directory when it runs (§S2, "When `csv` and `sqlite` resolve"). While every VM is `Inherited`, that is the process's directory, as today. |
 | A bare name under `proc.*` with an empty, relative or missing `PATH` entry, or with `PATH` unset | **New words only**: an empty entry is `.`, relative entries join the VM's directory, and an unset `PATH` finds nothing (§S3). `system.shell`'s `/bin/sh` searches as it does today. |
 | Ctrl-C while a child of `proc.exec` or `proc.run` runs | **As `system.shell` today**: no handler, so bund2 ends with the child (§S3). |
 | `fs.cd ""` | **New word**: refused with the system's error (§S2). |
@@ -912,19 +1049,19 @@ the test's design does not depend on it, and A7 states it.
 | `console.text.*`, `console.box`, `display`, `io.banner` | **Preserved**, colour included **[Q8]**. |
 | Proxies, `BUND_LOG_LEVEL`, `COLUMNS`, `BUND2_JIT_THRESHOLD`, the history path, SMYSL's key variables and command | **Preserved**: they read the process, and `env.set` does not reach them. Stated in each word's documentation. |
 | `--noio`, `--noeval`: their groups, texts and bundle bits | **Preserved.** `--noio` gains 30 new words, none of which a reference program can call. |
-| `bund2 build --inspect` | **Extended**: a third restriction name in its restrictions line, and `BUND2_NOEXEC` in its floor sentence, which today names `BUND2_NOIO` and `BUND2_NOEVAL` (`main.rs:1729`). Older binaries print the bit as `unknown (flag bits 0x04 …)` (`main.rs:1681-1684`). |
-| `HostOptions`' struct literals | **Extended** by a `noexec` field. It derives `Default` (`crates/bund2-stdlib/src/host.rs:41-51`). Only the literals that name every field break: `vms.rs:226-230` and the CLI's floor (`main.rs:946-950`). `bund2-async/src/host.rs:865` and the tests use `..Default::default()` and do not. Both break in M3 and gain the field; an embedder's full literal would too, stated in the release notes. |
+| `bund2 build --inspect` | **Extended**: a third restriction name in its restrictions line, and `BUND2_NOEXEC` in its floor sentence, which today names `BUND2_NOIO` and `BUND2_NOEVAL` (`inspect` in `main.rs`). Older binaries print the bit as `unknown (flag bits 0x04 …)` (the same function). |
+| `HostOptions`' struct literals | **Extended** by a `noexec` field. It derives `Default` (`HostOptions` in `crates/bund2-stdlib/src/host.rs`). Only the literals that name every field break: the one in `spawn` in `vms.rs` and the CLI's floor (`run_carried` in `main.rs`). `bund2-async/src/host.rs`'s `a_spawned_vm_runs_under_the_hosts_options` and the tests use `..Default::default()` and do not. Both break in M3 and gain the field; an embedder's full literal would too, stated in the release notes. |
 | The reporter's colour beside the new words' | **Agree** on every case of §"Output" while the VM's `env` is `Inherited`. After `env.set` of a colour variable they may differ, because the reporter reads the process (R14, R27; §S2). |
 | A LAMBDA on the bus; an embedder's `bund2-async` `Host` VMs | **Stated**: a LAMBDA runs with the receiving VM's context. A VM an embedder builds starts `Inherited` and never sees another VM's `fs.cd`. RFC-0007's rows `:685` and `:686` both gain the sentence. |
 | RFC-0006 §B3a's by-name lists | **Amended** (§S4). |
 | RFC-0007's rows for a LAMBDA on the bus and process-global state | **Amended**: one sentence each (§S2; criterion 20). |
 | `vm.spawn` inheritance | **Extended**: the context and `--noexec` (D249 R7). |
-| `Console` (`bund2-interp`) | **Extended** by a defaulted method. The existing method and its implementors are unchanged. |
+| `Console` (`bund2-interp`) | **Extended** by a defaulted method. The existing method and its implementors are unchanged. An embedder's console that keeps the default evaluates `debug.break.if` and watch conditions in the process's directory and environment after `fs.cd`. That is stated in the method's documentation (A14). |
 | The `Vm` trait | **Extended** by two required methods. Its three implementors gain them. |
 | SMYSL words | **Preserved**, plus `--noexec` stubs **[R9]**. |
 | `tests/golden/PROMOTABLE.txt` | **Regenerated** by its own route, per milestone (criterion 10). Its existing entries, `fs.cwd`, `fs.is_file` and `fs.ls` with its forms among them (`:211-218`), stay. Reading the context does not bar promotion: a promoted native is still called with the real `Interp` (A6), and the context is not a stack value promotion holds. New words enter it as the palette decides, with host-dependent ones in `HOST_DECIDED`. |
 | `bund2 check` over a program using `filter` or `pipe` | `filter` is walked as `map`. The walk ends at `pipe` (§S5). |
-| `bund2 infer` | Runs a program's own words, as today. A user word that calls a new host word runs it, as one that calls `system.shell` does now (`main.rs:597-660`). |
+| `bund2 infer` | Runs a program's own words, as today. A user word that calls a new host word runs it, as one that calls `system.shell` does now (`run_infer` in `main.rs`). |
 | `conform` 143/159, CEILING 143/159; `IMPLEMENTED` 597/602, `COVERAGE` 577/602 (measured on `development/0.62.0` at `ec957e7` by `cargo xtask conform` and `cargo xtask coverage`) | **Unchanged** (D72). No new name is in the reference's registry. |
 
 ### Assumptions, stated
@@ -937,7 +1074,9 @@ the test's design does not depend on it, and A7 states it.
   environment. This was checked by searching every crate for
   `set_current_dir`, `set_var` and `remove_var` on 2026-12-10. The one hit
   is a test that sets `BUND2_JIT_THRESHOLD`
-  (`crates/bund2-runtime/src/tier.rs:2486-2541`). If an embedder does, an
+  (`the_threshold_takes_the_flag_then_the_environment_then_the_default`,
+  its `SAFETY` comment, in `crates/bund2-runtime/src/tier.rs`). If an
+  embedder does, an
   `Inherited` context sees the change and an `Owned` one does not. That is
   stated in the seam's documentation.
 - **A3.** A program may remove or rename its own directory. While
@@ -946,7 +1085,8 @@ the test's design does not depend on it, and A7 states it.
   child is refused a directory that no longer exists.
 - **A4.** Only the current stack is counted by `pipe`'s rule (§S5).
 - **A5.** `--nocolor` reaches §S7's words through the context, because a
-  native cannot read `HostOptions` (`vms.rs:21-24`) **[R26]**. The context
+  native cannot read `HostOptions` (the module comment of `vms.rs`, "What
+  a child inherits") **[R26]**. The context
   takes it from `HostOptions` at build, so it has one source (§S2).
 - **A6.** A promoted native is called with the real `Interp`, so it may
   read `vm.context()` without a sync before it. Promotion holds stack
@@ -963,15 +1103,30 @@ the test's design does not depend on it, and A7 states it.
   directory, `"sub" fs.ls` with no `fs.cd` and a program that removes its
   own directory, run as subprocess tests in `crates/bund2-cli/tests/`, so
   no test moves or removes the test runner's directory.
-- **A10.** CI's environment carries no `CLICOLOR_FORCE`. Criterion 15's
-  "no escapes on a pipe" would fail under it, as the reporter's would
-  under `--report trace`.
+- **A10.** Withdrawn in revision 6. Criterion 15's tests first unset
+  `CLICOLOR_FORCE`, `NO_COLOR` and `BUND2_NOCOLOR` in the VM's `env`, so
+  the runner's environment cannot reach `os::colour` (R14). The
+  reporter's half is the owner's terminal run.
 - **A11.** Ctrl-C reaching bund2 while a child runs is accepted for this
   RFC, as it is under `system.shell` today (§S3, §S9).
 - **A12.** Every SMYSL refusal that names a root a program gave is
   composed in `bund2-stdlib`, so it can be given the operand (§S2). The
   roots SMYSL's own crates handle afterwards are the canonical ones the
   handle holds.
+- **A13.** None of the palette's strings (`"zz_nofile"`, `"A"`, `"C1"`,
+  `"main"`, `KINDS` in `lib.rs`) names a variable set on the host that
+  regenerates `PROMOTABLE.txt`. `env.get` has a fixed effect and does not
+  act on the host, so the palette runs it, and on such a host it would
+  reach `Ok`. Criterion 10's reviewed diff would show it.
+- **A14.** An embedder's console that does not override
+  `evaluate_condition_in` evaluating conditions in the process's
+  directory is acceptable. The CLI's two consoles override it (§S2).
+- **A15.** `cargo test` run at a terminal leaves the test binary's
+  standard output a terminal, so `term.size` answers `Ok` for criterion
+  10's regeneration. libtest captures output per thread and does not
+  redirect the descriptor (`test/src/lib.rs:681-683`, toolchain 1.95.0;
+  measured by the sixth review). The same fact is why criteria 7 and 15
+  set their streams in a subprocess.
 
 ## Alternatives considered
 
@@ -1028,8 +1183,11 @@ words that milestone has added so far.
    - A subprocess test (A9) runs `"sub" fs.ls` with no `fs.cd` and gets
      `[ sub/a.txt ]`.
    - For each of those words, a test runs it after `fs.cd` into a scratch
-     directory and shows the relative path resolving there, with the
-     operand echoed as given. The exceptions are tested for what they
+     directory and shows the relative path resolving there. Any answer
+     or message the word composes echoes the operand as given, and
+     `fs.ls`'s walk is re-rooted at it, `"./sub"` keeping its `./`
+     **[D309]**.
+     Text a crate composes is the next bullets' subject. The exceptions are tested for what they
      answer instead: `filename` and `filename.` answer the VM's directory
      joined, `""` included **[D305]**; `smysl.open` and `smysl.create`
      answer a canonical root in the VM's directory **[D306]**. The list
@@ -1042,14 +1200,19 @@ words that milestone has added so far.
      `<base>.profile.md` and `<base>.profile.dot` in the VM's directory.
    - `""` after `fs.cd` gives what it gives today, for `fs.ls` and
      `io.textfile`.
-   - Messages composed by code a word hands a path to name the joined
-     path after `fs.cd` **[D307]**, and are unchanged while `Inherited`.
+   - Text composed by code a word hands a path to names the joined path
+     after `fs.cd` **[D307, D308]**, and is unchanged while `Inherited`.
+     `<scratch>` below is the canonical path that `fs.cd` stores, which
+     on macOS turns `/var/folders` into `/private/var/folders`, and not
+     the path the test created.
      Tests after `"<scratch>" fs.cd`: `"d" "a.txt" fs.cp` onto an existing
      `d/a.txt` reports `Path "<scratch>/d/a.txt" exists`; `fs.mv` onto an
      existing target reports its `fs_extra` text with the joined path;
      `file.write` onto a directory reports `Path "<scratch>/<name>" is not
      a file!`; and `debug.profile`'s write error names
-     `<scratch>/<base>.profile.dot` or `.md`. `graphitesql`'s
+     `<scratch>/<base>.profile.dot` or `.md`. `"s.db" sqlite` with
+     `PRAGMA database_list` answers `file=<scratch>/s.db`, through both routes **[D308]**, and
+     `file=s.db` in a subprocess test with no `fs.cd` (A9). `graphitesql`'s
      `CantOpen(path)` is not tested: it is reachable only through a race
      (§S2).
    - **A reviewer's aid, not a completeness proof:** a source scan, in
@@ -1058,11 +1221,12 @@ words that milestone has added so far.
      `bund2-interp` and `bund2-cli`.
      - **What it reads.** Each file is split at its test module,
        `"#[cfg(test)]\nmod "`, as the existing scan splits
-       (`crates/bund2-stdlib/src/lib.rs:337`), not at its first
-       `#[cfg(test)]`. That matters because `terminal.rs` has a
-       `#[cfg(test)]` statement at `:197`, long before its test module.
-       A file is skipped whole when its parent declares it under
-       `#[cfg(test)]`, as `smysl/mod.rs:171-190` declares `text_tests`,
+       (`every_terminal_read_goes_through_the_two_helpers` in
+       `crates/bund2-stdlib/src/lib.rs`, its `shipped` split), not at its
+       first `#[cfg(test)]`. That matters because `terminal.rs` has a
+       `#[cfg(test)]` statement in `Session::open`, long before its test
+       module. A file is skipped whole when its parent declares it under
+       `#[cfg(test)]`, as `smysl/mod.rs` declares `text_tests`,
        `model_tests` and their siblings. The `tests.rs` files under
        `biomath/` are declared the same way. Comments are skipped.
      - **The rule.** It works **per function**. It fails on a function
@@ -1071,50 +1235,57 @@ words that milestone has added so far.
        `.exists(`, `.metadata(`, `canonicalize`, `absolutize` or
        `read_dir`, and does not call `Context::resolve`, unless the
        function is on the allow-list below. Each entry carries its reason.
+       A call is matched as text: `.resolve(` or `Context::resolve`. A
+       text scan cannot see a receiver's type. Other functions named
+       `resolve` exist (`smysl/form.rs`, `smysl/map.rs`), and none of
+       their callers names a token today.
      - **Helpers handed a path their caller already resolved**, named with
        that caller:
-       - `read_frame` (`data.rs:156`; `run_csv`);
-       - `fetch_uri_in` (`host.rs:1445`; `use`, `file`, `url` and
+       - `read_frame` (`data.rs`; `run_csv`);
+       - `fetch_uri_in` (`host.rs`; `use`, `file`, `url` and
          `bund.eval-file`, absolute only, because `Target::of` refuses
-         `file://relative`, `host.rs:1286-1293`);
-       - `handle::canonical` and `handle::open` (`smysl/handle.rs:81,123`),
-         `write::length` and `write::read` (`smysl/write.rs:217,226`), and
-         `model::configuration` (`smysl/model.rs:66`): `smysl.open`,
+         `file://relative`, in `host.rs`);
+       - `handle::canonical` and `handle::open` (`smysl/handle.rs`),
+         `write::length` and `write::read` (`smysl/write.rs`), and
+         `model::configuration` (`smysl/model.rs`): `smysl.open`,
          `smysl.create` and the words that use a handle's canonical root;
-       - `open_world` (`world.rs:51`): the world words, which resolve the
-         sanitised name (`world.rs:33-48`) before calling it;
-       - `place_text` (`crates/bund2-cli/src/profile.rs:1097`):
+       - `open_world` (`world.rs`): the world words, which resolve the
+         sanitised name (`world_file`, `world.rs`) before calling it;
+       - `place_text` (`crates/bund2-cli/src/profile.rs`):
          `debug.profile`, and `--profile`'s report.
      - **Test probes**, compiled only under test features, whose flag files
        are named by the test harness and never by a program:
-       `probe::at_pause` (`smysl/probe.rs:72`, `smysl-panic-probe`) and
-       `script::complete` (`smysl/script.rs:161`, `smysl-model-probe`).
+       `probe::at_pause` (`smysl/probe.rs`, `smysl-panic-probe`) and
+       `script::complete` (`impl Provider for Script` in
+       `smysl/script.rs`, `smysl-model-probe`).
      - **Files the process opens before any VM exists, or for the command
        line rather than a program:**
-       - `bund2-cli/src/main.rs:192` `run_cli`: the `script`, `infer` and
+       - in `bund2-cli/src/main.rs`, `run_cli`: the `script`, `infer` and
          `check` files, and the `bund2 p.bund` shortcut;
-       - `:1175` `build`: `build`'s `--file`, D176's `--include`s, its
+       - `build`: `build`'s `--file`, D176's `--include`s, its
          output's identity, and the running executable `bundle.rs` reads;
-       - `:1501` `place` and `:1553` `destination`: `build`'s output,
+       - `place` and `destination`: `build`'s output,
          staged and renamed;
-       - `:1624` `inspect`: `--inspect`'s artefact;
-       - `:1737` `make_executable`: the output's mode;
-       - `:1957` `run_with_prelude`: the `--trace` file (`:1999`);
-       - `bund2-stdlib/src/smysl/unlock.rs:24` `unlock`: `bund2 smysl
+       - `inspect`: `--inspect`'s artefact;
+       - `make_executable`: the output's mode;
+       - `run_with_prelude`: the `--trace` file (its `File::create`);
+       - in `bund2-stdlib/src/smysl/unlock.rs`, `unlock`: `bund2 smysl
          unlock`'s root, from its command line;
-       - `bund2-stdlib/src/terminal.rs:235` `Session::save`: the history
-         file (`:180-184`).
+       - in `bund2-stdlib/src/terminal.rs`, `Session::save`: the history
+         file (`history_path`).
      - **When it is met.** The scan passes on the M2 tree with exactly
        this list. `text::spec` is not on it, because it takes the context
        and resolves (§S2). A later milestone that adds an entry names it
-       and its reason in its commit.
+       and its reason in its commit. `filename_word` calls `resolve`
+       (§S2), so it is not on the list.
 
      `graphitesql` is not a token, because it also names types
-     (`data.rs:325-326,375-376`). The scan cannot see a path handed to
+     (`sql_cell` and `sql_err` in `data.rs`). The scan cannot see a path handed to
      another crate through a `Vm` method; each such word has its own test,
      as `debug.profile` does above.
-5. **`system.shell` unchanged.** Its existing tests (`host.rs:2722-2731`
-   and the rest) pass unmodified. New tests show:
+5. **`system.shell` unchanged.** Its existing tests
+   (`system_shell_runs_a_command_and_reports_a_non_zero_exit` in
+   `host.rs`, and the rest) pass unmodified. New tests show:
    - with an `Inherited` context, it still answers after the program
      removed its own directory (a subprocess test, A9);
    - after `fs.cd` and `env.set`, its child runs in the VM's directory with
@@ -1130,16 +1301,17 @@ words that milestone has added so far.
      deadlock;
    - a program is found on a `PATH` set by `env.set`;
    - after `fs.cd`, `[ "./x.sh" ]` runs the script in the new directory,
-     and the script's `$0` is the resolved path (§S3). On Linux this test
-     answers Q73;
+     and the script's `$0` is the resolved path, `<scratch>/./x.sh`,
+     because `Path::join` keeps the `.` (§S3). On Linux this test answers
+     Q73;
    - `[ "sh" "-c" "echo $0" ]` prints `sh`, the operand as given, through
      `arg0`;
    - a bare name is found through a relative `PATH` entry, resolved in
      the VM's directory;
-   - each refusal of §S3.
-7. **`proc.exec`.** A unit test with `sh -c 'exit 7'` answers 7. A test
-   with standard input not a terminal shows the child reading nothing
-   (R22). A CLI test shows a child's standard output and standard error
+   - each refusal of §S3, an empty program name among them.
+7. **`proc.exec`.** A unit test with `sh -c 'exit 7'` answers 7. A CLI
+   subprocess test with standard input set to a pipe shows the child
+   reading nothing (R22). A CLI test shows a child's standard output and standard error
    reaching the process's own, after a `print` made before the call (the
    flush).
 8. **`proc.which` and `proc.pid`.** `PATH` order, an empty LIST for an
@@ -1147,7 +1319,9 @@ words that milestone has added so far.
    answers in every one: an empty entry and a leading `:` (the VM's
    directory); a relative entry while `Inherited` (a subprocess test, A9)
    and after `fs.cd`; `PATH` unset by `env.unset` (`[ ]`, and `proc.run`
-   refused as not found). `proc.pid` equals `std::process::id()`.
+   refused as not found); `PATH=""` (the VM's directory); a directory
+   on `PATH` with the program's name, skipped; `"" proc.which` (`[ ]`).
+   `proc.pid` equals `std::process::id()`.
 9. **`env.*` and `fs.cd`.** Unit tests show:
    - every refusal of §S2's table;
    - `env.all` omitting a non-UTF-8 pair that a child still receives (R5);
@@ -1158,12 +1332,12 @@ words that milestone has added so far.
    - `debug.break.if`'s condition, and a watch condition, each seeing the
      `fs.cwd` that `fs.cd` set (R3), under each of the CLI's two consoles.
      These are `bund2-cli` tests, because the default `evaluate_condition`
-     declines (`debug.rs:193-199`).
+     declines (`Console::evaluate_condition` in `debug.rs`).
 10. **The audits** *(per milestone)*:
     - every new word that writes to the host or starts a process is in
       `ACTS_ON_HOST`, asserted by a hand list as
       `the_smysl_family_is_gated_and_its_writers_act_on_the_host` does
-      (`lib.rs:750`): `fs.mkdir`, `fs.rmdir`, `fs.touch`,
+      (in `honesty_tests`, `lib.rs`): `fs.mkdir`, `fs.rmdir`, `fs.touch`,
       `file.append`, `fs.symlink`, `fs.chmod`, `fs.tempdir`, `proc.run`
       and `proc.exec`;
     - `term.size`, `env.home` and `env.user`, whose `Ok` depends on the
@@ -1176,7 +1350,8 @@ words that milestone has added so far.
       owner's macOS run (criterion 18); a word that passes on one and not
       the other joins `HOST_DECIDED`. Because the regeneration refuses to
       write on a host where a `HOST_DECIDED` word answers `Err`
-      (`crates/bund2-stdlib/src/lib.rs:1364-1370`), and `term.size`
+      (`crates/bund2-stdlib/src/lib.rs`, the `BUND2_UPDATE_PROMOTABLE`
+      branch of the promotable-palette test), and `term.size`
       answers `Err` off a terminal, each regeneration from M6 on runs
       `cargo test` at a terminal on the owner's machine;
     - `filter` and `pipe`'s functions are in
@@ -1191,7 +1366,7 @@ words that milestone has added so far.
     - the SMYSL words are stubbed under it, with `--all-features`;
     - both help texts list it, checked by
       `the_text_names_the_flags_the_parsers_take` once `--noexec` is in its
-      two arrays (`help.rs:271-302`);
+      two arrays (in `help.rs`);
     - `bund2 build --inspect`'s floor sentence names `BUND2_NOEXEC`.
 12. **`--noio`.** A registry sweep under `--noio` finds every new word a
     stub except exactly the ten of §S4, each with its GROUP text. Its
@@ -1219,7 +1394,7 @@ words that milestone has added so far.
 15. **Decoration.** Tests show:
     - `os::colour` agrees with the reporter's **fatal report under
       `--report trace`**, which judges standard output as §S7 does
-      (`crates/bund2-cli/src/trace.rs:112`). `--report trace` is needed
+      (`render` in `crates/bund2-cli/src/trace.rs`). `--report trace` is needed
       because under the default `auto` the fatal report off a terminal is
       the unstyled table, whatever the variables say (§"Output"). The
       table of cases, with the expected answer:
@@ -1229,8 +1404,8 @@ words that milestone has added so far.
       | a terminal, `TERM=xterm-256color`, nothing else set | on | fourth review |
       | a pipe | off | second review |
       | a terminal, `NO_COLOR` set to `1`, to `0`, or empty | off | fourth review |
-      | a terminal, `NO_COLOR` not UTF-8 | **off**, through layer 2's `var_os` (`ui.rs:177`) | fourth review |
-      | a terminal, `BUND2_NOCOLOR=1` | off | from `ui.rs:177` |
+      | a terminal, `NO_COLOR` not UTF-8 | **off**, through layer 2's `var_os` (`configure_colors` in `ui.rs`) | fourth review |
+      | a terminal, `BUND2_NOCOLOR=1` | off | from `configure_colors` in `ui.rs` |
       | a terminal, `BUND2_NOCOLOR=0` or empty | on | fourth review |
       | a terminal, `CLICOLOR=0` | off | fourth review |
       | a terminal, `TERM` unset or `dumb` | off | second review |
@@ -1240,14 +1415,23 @@ words that milestone has added so far.
       | a pipe, `CLICOLOR_FORCE=1` with `NO_COLOR=1` | off | fourth review |
       | a pipe, `CLICOLOR_FORCE=1` with `NO_COLOR=` | on | fourth review |
       | a pipe, `CLICOLOR_FORCE` not UTF-8 | off: not forced, through layer 1's `env::var` (`utils.rs:22`) | from the source |
-      | `nocolor` in the context, or `--nocolor` | off | from `ui.rs:174-181` |
+      | a terminal, `TERM` not UTF-8 | off, through layer 1's `env::var` (`unix_term.rs:33-36`) | fifth review |
+      | a terminal, `CLICOLOR` not UTF-8, or empty | on (`utils.rs:21`) | fifth review |
+      | a terminal, `BUND2_NOCOLOR` not UTF-8 | off, through layer 2's `var_os` (`configure_colors` in `ui.rs`) | fifth review |
+      | `nocolor` in the context, or `--nocolor` | off | from `configure_colors` in `ui.rs` |
 
       The owner's terminal run measures every row on both the reporter
       and `os::colour` (criterion 18);
+    - every test below whose subject is a stream's kind is a CLI
+      subprocess test with that stream set to a pipe, because libtest
+      leaves a test's own standard streams on the terminal (A15). Each
+      first runs `"CLICOLOR_FORCE" env.unset`, `"NO_COLOR" env.unset` and
+      `"BUND2_NOCOLOR" env.unset`, so no variable of the runner's reaches
+      `os::colour` (R14);
     - `string.style` and `console.table` emit no escapes on a pipe; with
       `CLICOLOR_FORCE=1` set by `env.set` they emit escapes on a pipe, and
-      a `NO_COLOR=1` set by `env.set` after it removes them (A10);
-    - `term.size` refuses off a terminal;
+      a `NO_COLOR=1` set by `env.set` after it removes them;
+    - `term.size` refuses when standard output is a pipe;
     - `eprintln`'s text reaches standard error and not standard output;
     - `console.text.green`'s bytes on a pipe are unchanged.
 
@@ -1258,14 +1442,16 @@ words that milestone has added so far.
     standard input. Both are listed in `bund_examples/README.md`.
 17. **Q72** is closed by §"Running a command"'s reading of duct
     (`duct-0.13.7/src/lib.rs:351-363`). The register entry
-    (`docs/registers/open-questions.md:13`) is updated on acceptance, and
+    (Q72 in `docs/registers/open-questions.md`) is updated on acceptance, and
     its pointer to "RFC-0025 A3" becomes this criterion.
 18. **Platforms** *(per milestone)*. CI (Linux) runs every test. Before each
     milestone is committed, `cargo test` passes on the owner's macOS
     machine for the crates the milestone touches: `bund2-api`,
     `bund2-interp`, `bund2-stdlib`, `bund2-runtime` and `bund2-cli` as
-    applicable. Each new word's doc comment names the systems it was
-    measured on.
+    applicable. The owner's run may be at a terminal: every test that
+    depends on a stream's kind sets that stream itself (criteria 7 and
+    15). Each new word's doc comment names the systems it was measured
+    on.
 19. **No panic** *(per milestone)*. `cargo clippy --workspace
     --all-features -- -D warnings` passes under the workspace's denied
     lints.
@@ -1291,8 +1477,10 @@ words that milestone has added so far.
 
 D301 ruled Q1–Q9, D302 ruled R1–R17, D303 ruled the first review's B1,
 D304 ruled R18–R27, D305 corrected R18 and narrowed R23, D306 named
-R23's three exceptions, and D307 left text another component composes
-naming the path it was handed. None remains open. Q73 (§S3, Linux's `$0`
+R23's three exceptions, D307 left error text another component composes
+naming the path it was handed, D308 extended that to answers, and D309 kept
+answers whose structure the word knows re-rooted at the operand. None
+remains open. Q73 (§S3, Linux's `$0`
 for a script) is an ungrounded fact, not a decision, and criterion 6
 answers it. R1–R27 are kept here as the index
 to the **[R*n*]** marks:
@@ -1338,8 +1526,10 @@ kept as the record of what was not chosen.
   not the resolved path. *Alternative:* echo the resolved path. **D305**
   excepts `filename`, and **D306** `smysl.open` and `smysl.create`, whose
   answers are resolved paths. **D307** confines R23 to answers and the
-  messages a word composes. Text composed by code the word hands a path to
-  names the path it was handed.
+  messages a word composes. Error text composed by code the word hands a
+  path to names the path it was handed, and **D308** extends that to
+  answers such code composes. **D309** re-roots an answer whose
+  structure the word knows (`fs.ls`, `fs.glob`) at the operand.
 - **R24.** Stub GROUPs: the namespace in capitals (`FS`, `FILE`, `ENV`,
   `PROC`, `TERM`, `SYSTEM.PATH`). Under `--noexec`: `PROC`,
   `SYSTEM.SHELL`, `SMYSL`. *Alternative:* one GROUP per word, as each
@@ -1474,3 +1664,48 @@ kept as the record of what was not chosen.
 | N10 `system.shell` in a removed directory | Preservation; §S3's refusals; criterion 5 |
 | N11 citations | `csv-1.4.0/src/error.rs:132` and `redb` 4.2.0 (§S2); RFC-0005 `:7335-7345` (A6) |
 | N12 `fs.cd ""` | `fs.cd`'s row; criterion 9; Preservation |
+
+## Appendix E: the fifth review, finding by finding
+
+`docs/rfc/reviews/RFC-0025-review-2026-12-11-r5.md`.
+
+| Finding | Answered in |
+|---|---|
+| M1 an answer a crate composes | **D308** (option A); §S2, "Text another component composes", `PRAGMA database_list`; criterion 4; Preservation; R23 |
+| N1 criterion 17's line | criterion 17 cites Q72 by its id |
+| N2 `Context::resolve` | §S2 defines it, `""` and absolute cases included, and `filename_word`'s use of it; criterion 4 |
+| N3 `fs.rm` and `fs.mv`'s missing source | "The working directory and paths" |
+| N4 the flush | §S3, `proc.exec`'s row |
+| N5 two uncited claims | §S3: both dropped |
+| N6 the locale reads | §S2, "What reads which environment", under R27 as the owner confirmed; the CLI's start-up variables; Preservation |
+| N7 `proc.*` edge cases | §S3: `PATH=""`, an empty program name, "executable"; criteria 6 and 8 |
+| N8 four colour rows | criterion 15's table |
+| N9 A10 | A10 withdrawn; criterion 15 unsets `CLICOLOR_FORCE` in the VM |
+| N10 criterion 4's per-word bullet | criterion 4 |
+| N11 two Preservation rows | Preservation: a CONDITIONAL on the bus; an embedder's `Console`; A14 |
+| N12 wording | §S2: `fs.cwd` is existing; `vm.spawn` moves the context with no encoding |
+| §7 assumptions | A13 (the palette and `env.get`), A14, A15 (libtest at a terminal) |
+
+## Appendix F: the sixth review, finding by finding
+
+`docs/rfc/reviews/RFC-0025-review-2026-12-11-r6.md`.
+
+| Finding | Answered in |
+|---|---|
+| M1 D308 and `fs.ls`/`fs.glob` | **D309** (option A); §S2's table and "Answers that echo a path" (re-rooted by `Path::strip_prefix` against the resolved operand); `fs.glob`'s row; criterion 4; Preservation; R23 |
+| M2 "not a terminal" under `cargo test` | criteria 7 and 15 as CLI subprocess tests with the stream set; criterion 18; A15 |
+| M3 citations into `crates/` (Q30) | every live-code citation in the body cited by file and symbol; the registers' notes under D301, D305, D306, D307 and Q72 (option A, which leaves their original line numbers for `cite` to report) |
+| N1 `resolve`'s signature | §S2 |
+| N2 `pragma_database_list` | §S2; criterion 4 |
+| N3 the R27 confirmation | D309 row 2; the header |
+| N4 "What reads which environment" | §S2: the rule stated, `rustyline`'s and `crossterm`'s reads, the CLI's other start-up variables |
+| N5 A10's replacement | criterion 15 unsets three variables; A10 |
+| N6 two expected texts | criterion 4 (`<scratch>` canonical); criterion 6 (`<scratch>/./x.sh`) |
+| N7 "executable" | §S3, the difference from `access(X_OK)` stated |
+| N8 the process group | §S3, `std/src/os/unix/process.rs:183-185` |
+| N9 the scan's spelling | criterion 4 |
+| N10 `console` | §S7 |
+| N11 ERRATA | `docs/research/ERRATA.md`, research 08's `:46` |
+| N12 a relative `TMPDIR` | §S6, `fs.tempdir`'s row |
+| N13 the header's D307 bullet | the header |
+| N14 the crate list | the header |
