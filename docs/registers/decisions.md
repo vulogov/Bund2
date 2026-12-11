@@ -19707,3 +19707,43 @@ it.
 R23 governs echoes of an operand. New words whose nature is to answer a
 resolved path (`fs.realpath`, `fs.tempdir`, `fs.cwd`, `proc.which` for a
 bare name) are defined by their own rows and are not exceptions to it.
+
+## D307 — RFC-0025: messages another component composes may name the resolved path
+
+**Raised 2026-12-11** by RFC-0025's fourth review
+(`docs/rfc/reviews/RFC-0025-review-2026-12-11-r4.md`, M1). Revision 4
+replaced each joined path in a message that a crate composes with its
+operand, to keep R23. That cannot be both correct and complete:
+
+- `fs_extra` builds `fs.cp`'s destination itself (`fs_extra-1.3.0/src/lib.rs:213`),
+  and `debug.profile`'s writer appends `.profile.dot` (`crates/bund2-cli/src/profile.rs:1131`).
+  So a joined path appears only as a prefix, and only a substring match
+  finds it.
+- A substring match also rewrites an absolute operand that extends a
+  joined path. An absolute target can build a destination equal to a
+  relative source's joined path. Both were measured.
+- `graphitesql`'s `CantOpen(path)` is reachable only through a race
+  (`graphitesql-0.1.7/src/vfs/std_file.rs:215-216`; `crates/bund2-stdlib/src/data.rs:437-447`).
+
+- Blocks: RFC-0025
+- Depends on: D304 R23, D305, D306, Z0
+- Amends: D304 R23, as D305 and D306 left it. Their tables are left as
+  written.
+- Status: **RESOLVED** by the repository owner, 2026-12-11: **A**.
+
+| | Question | Options | Ruled |
+|---|---|---|---|
+| **1** | Error text composed by code a word hands a path to, after `fs.cd` | **A** it names the path it was handed, the resolved one; no rewriting. **B** the word composes its own text for each failure it recognises, in a moved VM. **C** the word makes the crate's checks first, with the operand in its text | **A** |
+
+The rule, as ruled:
+
+- **R23 governs answers and the messages a word composes itself.** Both
+  echo the operand as given, except for D305's and D306's three answers.
+- **Error text composed by code the word hands the path to** names the
+  path it was handed. That path is `cwd.join(p)` after `fs.cd`, and the
+  operand as given while the context is `Inherited`. This code is a
+  third-party crate (`fs_extra` for `fs.cp`, `fs.mv` and `file.write`;
+  `graphitesql` for `sqlite`), or the host behind `Vm::debugging`
+  (`place_text` for `debug.profile`).
+- No message changes for a program that runs today, because no such
+  program can move its context.
