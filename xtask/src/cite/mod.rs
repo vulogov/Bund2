@@ -903,10 +903,18 @@ pub fn run(_args: &[String]) -> Result<(), String> {
     // describe a plan that was not adopted: `scaffold-and-implementation.md`
     // names `tests/golden/test_times_loop.json`, and goldens ended up `.golden`.
     // Reported, so the drift is visible; never fatal.
+    //
+    // **Nor is a citation in `docs/registers/`.** The registers are
+    // append-only (CLAUDE.md: "Add entries and change an entry's `status`;
+    // never delete or renumber"), so a stale citation there is corrected by
+    // a dated note beneath the entry, not by editing it, and the old text
+    // stays for this tool to find. Failing the build on it would demand the
+    // edit the rule forbids. The owner ruled this on 2026-12-11, when
+    // RFC-0025's registers carried line numbers into `crates/` (Q30).
     let findings: Vec<Finding> = findings
         .into_iter()
         .map(|mut f| {
-            if f.doc.starts_with("docs/research/") {
+            if f.doc.starts_with("docs/research/") || f.doc.starts_with("docs/registers/") {
                 f.hard = false;
             }
             f
