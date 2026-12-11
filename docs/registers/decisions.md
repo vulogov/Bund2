@@ -19592,3 +19592,57 @@ to the owner with options and a recommendation.
 | **R15** | `console.table` | **A** answers a STRING. **B** prints | **A** |
 | **R16** | Standard error | **A** `eprint`, `eprintln`, ungated as `print`. **B** `io.eprint`, gated | **A** |
 | **R17** | Interactive programs in `bundsh` | **A** `!!cmd` through `proc.exec`. **B** an `exec` builtin. **C** by program name | **A** |
+
+## D303 — RFC-0025: five new words stay ungated under `--noio`
+
+**Raised 2026-12-10** by RFC-0025's first review, B1
+(`docs/rfc/reviews/RFC-0025-review-2026-12-10.md`). D301 Q6 put every new
+word under `--noio` ("B, with A inside it"). D302 exempted two groups: R8
+(`system.path.join`, `.parent`, `.ext`, which are lexical) and R16
+(`eprint`, `eprintln`). The draft also left `string.style`,
+`console.table`, `filter`, `pipe` and `pipe.bound` ungated, on no ruling.
+§S4 and criterion 9 therefore contradicted each other.
+
+None of the five reads or writes the host. Three compute values from
+their operands, as `map` and `sort` do. `pipe.bound` sets a number in the
+VM's own context. `string.style` and `console.table` style text. They do
+read whether standard output is a terminal, to follow the reporter's
+colour rule (D173, D302 R14), which is how `console` already decides for
+the reporter. None of `map`, `sort` or `print` is gated today.
+
+- Blocks: RFC-0025
+- Depends on: D301 Q6, D302 R8 and R16, D78
+- Status: **RESOLVED** by the repository owner, 2026-12-10, as
+  recommended: **A** ("yes").
+
+| | Question | Options | Ruled |
+|---|---|---|---|
+| **1** | `--noio` and the five | **A** all five stay ungated. **B** gate all five. **C** gate `string.style` and `console.table` only, since they ask whether stdout is a terminal | **A** |
+
+**The `--noio` exemptions are now exactly ten words:** R8's three, R16's
+two and these five. Every other word RFC-0025 adds is gated.
+
+## D304 — RFC-0025 revision 2: readings R18–R27
+
+**Raised 2026-12-10** by RFC-0025 revision 2, whose answers to the first
+review (`docs/rfc/reviews/RFC-0025-review-2026-12-10.md`) needed ten
+choices that D301, D302 and D303 did not make. Each was proposed under the
+RFC's "Open questions", with option **A** the most conservative.
+
+- Blocks: RFC-0025
+- Depends on: D301, D302, D303, D112, D173
+- Status: **RESOLVED** by the repository owner, 2026-12-11, "all as
+  recommended", each **A**.
+
+| | Question | Options | Ruled |
+|---|---|---|---|
+| **R18** | A STRING `pipe` stage | **A** looked up as a CALL: lambda, alias, native; unknown refused. **B** natives only | **A** |
+| **R19** | Order of the VM's `env` | **A** by bytes. **B** insertion order | **A** |
+| **R20** | A non-UTF-8 file name met by a new word | **A** refused, the path named lossily. **B** converted lossily, as `filename` is | **A** |
+| **R21** | `fs.tempdir` | **A** an unpredictable name, mode `0700`. **B** a predictable name, or the umask's mode | **A** |
+| **R22** | `proc.exec`'s standard input | **A** inherited only when it is a terminal, empty otherwise. **B** always inherited | **A** |
+| **R23** | Answers after `fs.cd` | **A** echo the operand as given. **B** echo the resolved path | **A** |
+| **R24** | Stub GROUPs | **A** the namespace in capitals; under `--noexec` `PROC`, `SYSTEM.SHELL`, `SMYSL`. **B** one GROUP per word | **A** |
+| **R25** | `fs.chmod` operand order | **A** path beneath, mode on top. **B** path on top | **A** |
+| **R26** | How `--nocolor` reaches the new words | **A** through the context. **B** a no-colour variant chosen at registration | **A** |
+| **R27** | Bund2's own environment reads | **A** stay on the process. **B** move proxy and SMYSL key reads to the VM's `env` | **A** |
