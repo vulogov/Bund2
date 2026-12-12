@@ -412,3 +412,17 @@ Format: `<document> §<section> -> superseded by <RFC> §<section> (<reason>)`
     variables, the locale through `sys-locale`, and the CLI's start-up
     variables. RFC-0025 §S2, "What reads which environment", lists them
     under R27.
+
+- `08-os-shell.md:186,191` -> corrected by RFC-0025 revision 8, recorded
+  here on 2026-12-11 (D310):
+  - `:186` gives `fs.glob` as "the `glob` crate". The crate's own walk
+    skips a name that is not UTF-8 without a word
+    (`glob-0.3.4/src/lib.rs:467-471`), which R20 forbids. So `fs.glob`
+    walks for itself and uses only the crate's `Pattern` to match each
+    name; `*` and `?` do not match a leading dot. RFC-0025 §S6, "How
+    `fs.glob` walks".
+  - `:191` gives `fs.tempdir` as `std::env::temp_dir`. That reads the
+    process's `TMPDIR`, not the VM's, and on macOS falls back to a
+    `confstr` call (`std/src/sys/pal/unix/os.rs:470-478`). `fs.tempdir`
+    reads the VM's `TMPDIR`, else `/tmp`. RFC-0025 §S6, `fs.tempdir`'s
+    row.

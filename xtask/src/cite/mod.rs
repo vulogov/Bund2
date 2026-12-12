@@ -6,7 +6,7 @@
 //! source, an "every X" that omitted one, and a defect number attributed to
 //! the wrong effect. Every one of those is mechanically detectable.
 //!
-//! Three checks are hard failures, because they are unambiguous:
+//! Three checks are hard failures, because they are unambiguous (`run` softens them in two places):
 //!
 //! 1. The cited file exists.
 //! 2. The cited line exists — a citation past end-of-file is always wrong.
@@ -21,15 +21,13 @@
 //!    would have caught `execute.rs:28`, and it is the one to use whenever an
 //!    RFC quotes source rather than referring to it.
 //!
-//! A third is advisory only. Where the prose quotes a token near a citation,
-//! the token usually appears near the cited line; when it does not, the
-//! citation is worth a second look. It is reported and never fails the run,
-//! for two reasons found by trying it.
+//! A third is advisory only. Where the prose quotes a token near a citation, the token usually
+//! appears near the cited line; when it does not, the citation is worth a second look. It is
+//! reported and never fails the run, for two reasons found by trying it.
 //!
-//! It produces false positives that cannot be tuned away. A line citing a
-//! range and quoting two symbols has no way to say which symbol belongs to
-//! which line, and `ord.rs:19-21` legitimately cites the arm while the prose
-//! quotes `partial_cmp`, defined at line 6.
+//! It produces false positives that cannot be tuned away. A line citing a range and quoting two
+//! symbols has no way to say which symbol belongs to which line, and `ord.rs:19-21` legitimately
+//! cites the arm while the prose quotes `partial_cmp`, defined at line 6.
 //!
 //! More damning: **it would not have caught the defect that motivated it.**
 //! The review found `execute.rs:28` should be `:27`; `STRING` appears on 27,
@@ -904,17 +902,25 @@ pub fn run(_args: &[String]) -> Result<(), String> {
     // names `tests/golden/test_times_loop.json`, and goldens ended up `.golden`.
     // Reported, so the drift is visible; never fatal.
     //
-    // **Nor is a citation in `docs/registers/`.** The registers are
-    // append-only (CLAUDE.md: "Add entries and change an entry's `status`;
-    // never delete or renumber"), so a stale citation there is corrected by
-    // a dated note beneath the entry, not by editing it, and the old text
-    // stays for this tool to find. Failing the build on it would demand the
-    // edit the rule forbids. The owner ruled this on 2026-12-11, when
-    // RFC-0025's registers carried line numbers into `crates/` (Q30).
+    // **Nor is a register's citation of anything but `reference/`.** The
+    // registers are append-only (CLAUDE.md: "Add entries and change an
+    // entry's `status`; never delete or renumber"), so a citation there that
+    // goes stale is corrected by a dated note beneath the entry, and the old
+    // text stays for this tool to find. Failing the build on it would demand
+    // the edit the rule forbids. What can go stale is decided by the target,
+    // not the kind of finding: `crates/`, `xtask/`, `docs/` and `tests/` are
+    // edited, so a line number, a fenced exact-match block (F79 quotes this
+    // file), a symbol or a file there can move after a correct entry was
+    // written. `reference/` is pinned by SHA and cannot, so a register
+    // citation into it that fails was wrong when written, and still fails
+    // the run. Ruled by the owner: e1080d5 (2026-12-11), narrowed by D310
+    // row 3, and drawn here by D311 row 6.
     let findings: Vec<Finding> = findings
         .into_iter()
         .map(|mut f| {
-            if f.doc.starts_with("docs/research/") || f.doc.starts_with("docs/registers/") {
+            if f.doc.starts_with("docs/research/")
+                || (f.doc.starts_with("docs/registers/") && !f.citation.starts_with("reference/"))
+            {
                 f.hard = false;
             }
             f

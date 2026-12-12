@@ -1,6 +1,6 @@
 # RFC-0025: Bund as an operating-system shell
 
-- Status: **Draft**, revision 7 (2026-12-11). Revision 1 (`3d9df19`) was
+- Status: **Draft**, revision 9 (2026-12-12). Revision 1 (`3d9df19`) was
   reviewed in `docs/rfc/reviews/RFC-0025-review-2026-12-10.md`, revision 2
   (`d9dc87b`) in `docs/rfc/reviews/RFC-0025-review-2026-12-11.md`,
   revision 3 (uncommitted) in
@@ -8,8 +8,14 @@
   (`987b15a`) in `docs/rfc/reviews/RFC-0025-review-2026-12-11-r4.md`, and
   revision 5 (`c3b2037`) in
   `docs/rfc/reviews/RFC-0025-review-2026-12-11-r5.md`, and revision 6
-  (uncommitted) in `docs/rfc/reviews/RFC-0025-review-2026-12-11-r6.md`.
-  Appendices A to F map each finding to the passage that answers it.
+  (uncommitted) in `docs/rfc/reviews/RFC-0025-review-2026-12-11-r6.md`,
+  and revision 7 (`48e806f`) in
+  `docs/rfc/reviews/RFC-0025-review-2026-12-11-r7.md`, and revision 8
+  (uncommitted) in `docs/rfc/reviews/RFC-0025-review-2026-12-11-r8.md`.
+  Appendices A to H
+  map each finding to the passage that answers it. The appendices are a
+  record: a line number in one is as of the revision it answered, and
+  the body is what holds now.
 - Depends on: RFC-0004 (effects, `opaque`, `bund2 check`), RFC-0006
   (`--noio`, `--noeval`, the bundle's trailer, §B3a's by-name lists),
   RFC-0007 (VMs on threads, the bus, the process-global row), D249's
@@ -55,6 +61,24 @@
   glob's matches, is re-rooted at the operand by path components. Only
   text whose structure the word does not know names the path it was
   handed (the sixth review's M1). Marked **[D309]**.
+- **Ruling: D310**, **RESOLVED** by the repository owner on 2026-12-11,
+  each row as recommended. `fs.glob` walks for itself, matching names with
+  the `glob` crate's `Pattern` and refusing a name that is not UTF-8, and
+  builds each answer from the pattern as written; `*` and `?` do not match
+  a leading dot; `cargo xtask cite` softens only Q30's line numbers in the
+  registers (the seventh review's M1 and M2). Marked **[D310]**. The
+  owner also confirmed four readings recorded under D310: `fs.glob`
+  refuses an unreadable directory and keeps a leading `./`; `fs.tempdir`
+  falls back to `/tmp`; `fs.cd` with no current directory leaves `OLDPWD`
+  unset.
+- **Ruling: D311**, **RESOLVED** by the repository owner on 2026-12-12,
+  each row as recommended (the eighth review's M1-M4 and N14). `fs.glob`
+  matches literal components by exact name; never answers `.` or `..`;
+  answers `[ ]` for a missing prefix; does not follow a linked directory
+  under `**`; treats a trailing `**` as the crate does. `console.table`
+  follows R14 with no `comfy-table` styling or terminal check. In a
+  register, `cite` fails only a citation into `reference/`. R27's general
+  reading is confirmed. Marked **[D311]**.
 - Ruling these does not accept the RFC.
 - Source: `docs/research/08-os-shell.md`. Its measurements were made on
   `target/release/bund2` 0.61.0, macOS, 2026-12-10. So were this
@@ -65,10 +89,12 @@
   `~/.cargo/registry`, at the locked versions: `duct` 0.13.7,
   `terminal_size` 0.4.4, `smysl-provider` 1.22.0, `fs_extra` 1.3.0,
   `graphitesql` 0.1.7, `csv` 1.4.0, `sys-locale` 0.3.2, `scan_dir` 0.3.3,
-  `glob` 0.3.4, `rustyline` 14.0.0 and `crossterm` 0.29.0. The Rust
-  standard library is the toolchain's, 1.95.0. `console` 0.15.11, the version `bund2-cli`
-  pins (the `console` dependency in `crates/bund2-cli/Cargo.toml`), and
-  `path-absolutize` 3.1.1.
+  `glob` 0.3.4, `rustyline` 14.0.0, `crossterm` 0.29.0, `termimad` 0.31.3,
+  `redb` 4.2.0, `comfy-table` 7.2.2, `path-absolutize` 3.1.1, and
+  `console` 0.15.11, the
+  version `bund2-cli` pins (the `console` dependency in
+  `crates/bund2-cli/Cargo.toml`). The Rust standard library is the
+  toolchain's, 1.95.0.
 
 ## Summary
 
@@ -455,7 +481,8 @@ anything it composes itself (R23), and re-roots an answer it builds from
 the resolved path (D309, below). `filename_word` calls `resolve` for a
 non-empty operand, then `absolutize_from` with `cwd` once moved. For `""`
 in a moved VM it reads `cwd` itself, because D305 joins `""` where
-`resolve` passes it through.
+`resolve` passes it through. `fs.glob` calls `resolve` on its pattern's
+literal prefix only (§S6, D310).
 
 **It is inherited until the program moves it.** A new context is
 `Inherited` on both axes and costs nothing to make: no `current_dir()` and
@@ -465,7 +492,7 @@ is what keeps every existing behaviour exact (review B2, M1):
 
 | | `Inherited` (every program today) | `Moved` / `Owned` (after `fs.cd`, `env.set`, `env.unset`) |
 |---|---|---|
-| A path operand | passed to the system **as given**, as today | **relative and not empty**: the system call gets `cwd.join(p)`. Every answer and message the word composes keeps `p` as given **[R23]**. An answer built from the resolved path whose structure the word knows, a walk's entries or a glob's matches, is re-rooted at `p` by path components **[D309]**. Text composed by code the word hands the path to, an answer or an error, names `cwd.join(p)` **[D307, D308]**. **Absolute**: as given. **`""`**: passed through as given, never joined, so it fails as it does today (`"" fs.ls` answers `[]`, `"" io.textfile` fails, measured by the second review). `filename` is the exception: it is not a system call, and its row follows |
+| A path operand | passed to the system **as given**, as today | **relative and not empty**: the system call gets `cwd.join(p)`. Every answer and message the word composes keeps `p` as given **[R23]**. An answer built from the resolved path whose structure the word knows, a walk's entries, is re-rooted at `p` by path components **[D309]**; `fs.glob` builds its answers from the pattern as written **[D310]**. Text composed by code the word hands the path to, an answer or an error, names `cwd.join(p)` **[D307, D308]**. **Absolute**: as given. **`""`**: passed through as given, never joined, so it fails as it does today (`"" fs.ls` answers `[]`, `"" io.textfile` fails, measured by the second review). `filename` is the exception: it is not a system call, and its row follows |
 | `filename`, `filename.` | `absolutize()` against the process's directory, as today; `""` answers that directory (measured) | `absolutize_from(cwd)` (`path-absolutize-3.1.1/src/lib.rs:454`): lexical, against the VM's directory, `""` included. Its answer is the joined path, an exception to R23 **[D305, D306]** |
 | `smysl.open`, `smysl.create` | a handle whose `root` is the canonical path, as today (`smysl_open` and `smysl_create` in `smysl/words.rs`; `canonical` in `smysl/handle.rs`) | the same, with a relative root canonicalised in the VM's directory. Every SMYSL word refuses a relative root (`Handle::from_value` in `handle.rs`), so the operand cannot be echoed; an exception to R23 **[D306]** |
 | `fs.cwd` | `current_dir()` at the call, and its error, as today | the moved path. Once it no longer exists, the reference's text from the system's error, `FS.CWD returned: No such file or directory (os error 2)`, as `current_dir()` reports it |
@@ -481,7 +508,12 @@ Each entry is the resolved operand joined to a relative part, so the word
 strips the resolved operand with `Path::strip_prefix` and joins the
 operand as given **[D309]**. This works on path components, never on
 strings. It strips the resolved operand, not `cwd`, so `"./sub" fs.ls`
-keeps its `./`. `fs.glob`'s matches are re-rooted the same way. An error the word
+keeps its `./`. `fs.glob` cannot do this, because its operand is a pattern
+and no match is prefixed by it, and because a `cwd` joined into a pattern
+reads its own `[`, `*` and `?` as metacharacters (the seventh review's M1,
+measured). So `fs.glob` walks for itself and never strips **[D310]**: it
+resolves only the pattern's literal prefix, and builds each answer from
+that prefix as written (§S6). An error the word
 composes quotes the operand. The `csv` and `sqlite` conditionals store the
 name as given **[R23]**.
 
@@ -530,7 +562,9 @@ today. The cases are:
   that path: `query` runs only `SELECT`, `PRAGMA` and `EXPLAIN`
   (`:4063-4079`), so `ATTACH` is refused.
 - **The host behind `Vm::debugging`**, for `debug.profile`. `place_text`
-  reports `writing <path>: …` for `<joined base>.profile.dot` or `.md`
+  composes its texts from `<joined base>.profile.dot` or `.md`:
+  `writing <path>: …`, `moving the file to <path>: …` and
+  `<path> names no file`
   (`crates/bund2-cli/src/profile.rs`, `place_text`, called by
   `write_both`).
 
@@ -593,8 +627,8 @@ own VM. This is harmless and stays inside the run.
   `Console::evaluate_condition(source, operands)`, which is given no VM
   (`Console::evaluate_condition` in `crates/bund2-interp/src/debug.rs`).
   Its caller, `Debug::condition_holds` (`debug.rs`), is a method of `Debug`
-  and holds only the console and its said-once set; it has no context
-  either. Its two callers in the interpreter do: the break condition
+  and uses only the console and its said-once set. `Debug` has many other
+  fields, and none of them is a context. Its two callers in the interpreter do: the break condition
   (`breakpoint_hit` in `crates/bund2-interp/src/lib.rs`) and the watch
   condition, D191 (`push` in `impl Vm for Interp`, `lib.rs`).
   - `Console` gains a **defaulted** method,
@@ -612,9 +646,9 @@ own VM. This is harmless and stays inside the run.
     criterion 9 runs the condition test under each, because a console that
     forgot the override would still compile and evaluate in the process's
     directory.
-  - The existing signature is untouched, so the test console
-    (`impl Console for Watcher` in `watch_tests`, `debug.rs`) and any
-    embedder keep compiling.
+  - The existing signature is untouched, so the five test consoles in
+    `debug.rs` (`Scripted`, `Always`, two named `Nosy`, and `Watcher` in
+    `watch_tests`) and any embedder keep compiling.
 
 **What reads which environment.** These keep reading the **process's**
 environment and directory as they do today. `env.set` does not reach them,
@@ -644,13 +678,21 @@ and their doc comments will say so:
   reaches a child but not these two. The owner confirmed R27 covers them
   (2026-12-11).
 
-These are examples of one rule: **Bund2's own environment reads, and
-those of the crates it calls, stay on the process (R27)**. Others follow
-it too: `rustyline`'s `TERM`, read for `input` and `input*`
-(`rustyline-14.0.0/src/tty/unix.rs:80`), and `crossterm`'s `NO_COLOR`,
-`COLORTERM` and `TERM`, read for `display` through `termimad`
-(`crossterm-0.29.0/src/style.rs:174,187`). A word's doc comment names the
-reads it knows of.
+These are examples of one rule, with a stated scope: **the environment
+reads that exist today, Bund2's own and those of the crates the existing
+words call, stay on the process (R27)**. D309 row 2 confirmed this for
+the locale reads, and D311 row 7 for the general form. The new words are
+outside the rule:
+they read the VM's `env`, and the list below names them. Other existing
+reads follow the rule too: `rustyline`'s `TERM`, read for `input`, `input*`
+and `debug.shell` (`is_unsupported_term`,
+`rustyline-14.0.0/src/tty/unix.rs:79-80`), and `crossterm`'s `COLORTERM`
+and `TERM` (`crossterm-0.29.0/src/style.rs:174-175`) and `NO_COLOR`
+(`ansi_color_disabled`, `src/style/types/colored.rs:75-77`), read for
+`display` through `termimad`, which depends on `crossterm` through
+`coolor` and `crokey` (`termimad-0.31.3/Cargo.toml:122-127`; `Cargo.lock`,
+`termimad`, `coolor` and `crokey`). A word's doc comment names the reads
+it knows of.
 
 The CLI's own variables (`BUND2_VERBOSE`, `level_from_env` in `ui.rs`;
 `BUND2_REPORT`, `Mode::from_env` in `trace.rs`; `BUND2_PROFILE` and
@@ -661,9 +703,10 @@ The CLI's own variables (`BUND2_VERBOSE`, `level_from_env` in `ui.rs`;
 `crates/bund2-host/src/memwatch.rs`, `Policy::from_env`; the restriction
 variables) are read before any program runs, so no program can set them.
 
-The VM's `env` is read by `env.*`, `system.path.expand`, `proc.which`'s
-`PATH`, `fs.tempdir`'s `TMPDIR`, §S7's colour rule, and every child
-process.
+The VM's `env` is read by the new words and by the children: `env.*`,
+`system.path.expand`, `proc.which`'s `PATH`, `fs.tempdir`'s `TMPDIR`,
+§S7's colour rule, and every child process. While `env` is `Inherited`,
+"the VM's `env`" is the process's, read at the call.
 
 **Why per VM, and not the process.** `set_current_dir` and `set_var` are
 process-wide, and `vm.spawn` puts VMs on threads in one process. RFC-0007's
@@ -683,7 +726,7 @@ both (R4).
 
 | Word | Effect | Does |
 |---|---|---|
-| `fs.cd` | 1 → 0 | `"dir" fs.cd`. A relative path resolves against the current `cwd`, or against `current_dir()` while `Inherited`. It requires an existing directory and stores it canonicalised: physical, with links resolved. It also sets `PWD` to the new directory and `OLDPWD` to the old one in the VM's `env`, making `env` `Owned` **[R4]**. A missing directory is `FS.CD returns: <path>: <io error>`, with the operand as given. `""` is passed through by §S2's rule, so `"" fs.cd` is refused with the system's error, and is not a no-op as `cd ""` is in some shells. No `~` expansion. |
+| `fs.cd` | 1 → 0 | `"dir" fs.cd`. A relative path resolves against the current `cwd`, or against `current_dir()` while `Inherited`. It requires an existing directory and stores it canonicalised: physical, with links resolved. It also sets `PWD` to the new directory and `OLDPWD` to the old one in the VM's `env`, making `env` `Owned` **[R4]**. The old one is the moved `cwd`, or `current_dir()` while `Inherited`, never the process's `PWD`. If `current_dir()` fails, because the program removed its own directory, `fs.cd` still moves when its target resolves, and `OLDPWD` is unset in the VM's `env`. A missing directory is `FS.CD returns: <path>: <io error>`, with the operand as given. `""` is passed through by §S2's rule, so `"" fs.cd` is refused with the system's error, and is not a no-op as `cd ""` is in some shells. No `~` expansion. |
 | `env.get` | 1 → 1 | `"NAME" env.get` answers the value. An unset name is `ENV.GET returns: NAME is not set`. A value that is not UTF-8 is `ENV.GET returns: NAME is not UTF-8` **[R5]**. |
 | `env.has` | 1 → 1 | BOOL. |
 | `env.set` | 2 → 0 | `"NAME" "value" env.set`: name beneath, value on top, as `set` reads. Refuses a name that is empty or contains `=` or NUL, and a value that contains NUL. |
@@ -897,7 +940,7 @@ name cannot be made on APFS: creating `bad\xff.txt` fails with `EILSEQ`,
 | Word | Effect | Does |
 |---|---|---|
 | `fs.list` | 1 → 1 | One directory level: a LIST of entry **names** in byte order, hidden entries included **[R12]**. |
-| `fs.glob` | 1 → 1 | A LIST of matching paths, sorted, always case-sensitive. A relative pattern gives relative paths, re-rooted at the pattern after `fs.cd` **[R12, D309]**. `glob` becomes a direct dependency of `bund2-stdlib`. It is in the lock at 0.3.4 (`Cargo.lock:2015-2016`) only as a dependency of `grok` (`Cargo.lock:2027-2032`), which is an optional feature, off by default (the `grok` dependency and feature in `crates/bund2-stdlib/Cargo.toml`). So this adds a crate to the default build. It is pure Rust, so D10 and D40 are not touched. |
+| `fs.glob` | 1 → 1 | A LIST of matching paths, sorted by path component in byte order, always case-sensitive **[R12]**. `fs.glob` walks for itself; the `glob` crate only matches names **[D310]**, as the next paragraph defines. A relative pattern gives relative paths, the same before and after `fs.cd` into the same directory. `glob` becomes a direct dependency of `bund2-stdlib`. It is in the lock at 0.3.4 (`Cargo.lock:2015-2016`) only as a dependency of `grok` (`Cargo.lock:2027-2032`), which is an optional feature, off by default (the `grok` dependency and feature in `crates/bund2-stdlib/Cargo.toml`). So this adds a crate to the default build. It is pure Rust, so D10 and D40 are not touched. |
 | `fs.stat` | 1 → 1 | A MAP `{kind, size, modified, mode}`. `kind` is `"file"`, `"dir"`, `"symlink"` or `"other"`. A link is described, not followed (`symlink_metadata`). `modified` is whole seconds since the Unix epoch. `mode` is the permission bits as an INTEGER **[R13]**. |
 | `fs.exists` | 1 → 1 | BOOL. Follows links. |
 | `fs.is_dir` | 1 → 1 | BOOL. Follows links. |
@@ -910,11 +953,83 @@ name cannot be made on APFS: creating `bad\xff.txt` fails with `EILSEQ`,
 | `fs.readlink` | 1 → 1 | The link's target as stored. |
 | `fs.realpath` | 1 → 1 | Canonical and physical, and the path must exist. `filename` stays lexical. |
 | `fs.chmod` | 2 → 0 | `"path" mode fs.chmod`: the mode on top, so that `"path"` reads first. The mode is an INTEGER, or a STRING of octal digits such as `"755"` **[R13, R25]**. |
-| `fs.tempdir` | 0 → 1 | Creates a new directory with an unpredictable name and mode `0700`, under the VM's `TMPDIR`, or the OS default when it is unset. A relative `TMPDIR` resolves by §S2's rule. The answer is always the created directory's canonical path, so it is absolute. Answers its path. It is not removed automatically **[R21]**. |
+| `fs.tempdir` | 0 → 1 | Creates a new directory with an unpredictable name and mode `0700`, under the VM's `TMPDIR`, or `/tmp` when that is unset or empty. A relative `TMPDIR` resolves by §S2's rule. It does not call `std::env::temp_dir()`, which reads the process's `TMPDIR` and, on macOS, falls back to `confstr` (`std/src/sys/pal/unix/os.rs:470-478`); `bund2-stdlib` has no `libc` dependency for that call. The answer is always the created directory's canonical path, so it is absolute. Answers its path. It is not removed automatically **[R21]**. |
 | `system.path.join` | 1 → 1 | A LIST of STRINGs joined as one path. Lexical and ungated. |
 | `system.path.parent` | 1 → 1 | The path without its last component. `""` when there is none. Lexical and ungated. |
 | `system.path.ext` | 1 → 1 | The extension without its dot. `""` when there is none. Lexical and ungated. |
 | `system.path.expand` | 1 → 1 | A leading `~` or `~/` becomes the VM's `HOME`. Nothing else is expanded. Gated. |
+
+**How `fs.glob` walks [D310, D311].** The `glob` crate's own walk skips
+a name that is not UTF-8 without a word (`glob-0.3.4/src/lib.rs:467-471`),
+which R20 forbids. It joins a literal component and tests whether the path
+exists (`:935-936`), which a case-insensitive volume answers for any case
+(measured by the eighth review), and R12 rules `fs.glob` case-sensitive.
+And a `cwd` joined into a pattern turns its `[`, `*` and `?` into
+metacharacters. So `fs.glob` does not call `glob::glob`:
+
+- **Compiling.** The whole operand is compiled first with
+  `glob::Pattern::new`, so a pattern the crate rejects is
+  `FS.GLOB returns: <pattern>: <the crate's error>`, its position counted
+  in the operand. It is then split at every `/`, as the crate's walk splits
+  (`split_terminator`, `glob-0.3.4/src/lib.rs:248`), so a `/` inside
+  `[…]` splits it too, as in the crate; a component that then fails to
+  compile is refused the same way. Empty components, from a doubled `/`,
+  are dropped.
+- **Literal and pattern components.** A component holding none of `*`,
+  `?` and `[` is **literal**, the crate's own test (`has_metachars`,
+  `:612-735`). Every other component is a `glob::Pattern`, matched with
+  `matches_with`, case-sensitive, against one name at a time.
+- **Every name is matched exactly [D311 row 1].** A literal component
+  other than `.` and `..` is found by reading its directory and comparing
+  names byte for byte, as a pattern component is; it is never joined and
+  tested for existence. So on a case-insensitive volume `"SUB/*.txt"` and
+  `"A.TXT"` answer `[ ]` where only `sub/` and `a.txt` exist. This costs
+  one `read_dir` per literal component, and a directory with search but
+  no read permission is refused where the crate would join through it.
+  `.` and `..` are joined, never read.
+- **Where the walk starts.** A relative pattern starts at `.`, resolved
+  by §S2's rule: `cwd` once moved, and the process's directory, through
+  the kernel, while `Inherited`. An absolute pattern starts at `/`. `cwd`
+  is never part of a pattern, so its characters and its encoding do not
+  matter.
+- **No match is a value [D311 row 3].** A component whose parent is
+  missing or is not a directory matches nothing, so `"nope/*.txt"` and
+  `"a.txt/*"` answer `[ ]`, as the crate does (`:358-359`, `:990-992`).
+  Only a failure to read an existing directory is a refusal:
+  `FS.GLOB returns: <dir>: <io error>`, where `<dir>` is the directory as
+  an answer would name it, and `.` for the starting directory of a
+  pattern with no literal prefix.
+- **Dot names [D310 row 2, D311 row 2].** A name that starts with `.`
+  matches only a component that itself starts with a literal `.`. So `*`,
+  `?`, `[…]` and `**` skip dot files and do not descend into dot
+  directories, as in a POSIX shell. `.` and `..` are never answered by a
+  pattern component, because `read_dir` yields neither, so `".*"`
+  answers the dot names and not `.` or `..`, unlike the crate
+  (`:974-980`). `fs.list` still lists dot names (R12). The crate's
+  `require_literal_leading_dot` is not used: it calls
+  `to_str().unwrap()` on each name (`:963`).
+- **`**` [D311 rows 4 and 5].** A component that is exactly `**` matches
+  zero or more directories. It does not descend into a linked directory,
+  so a link cycle cannot loop it; a linked directory is still matched by
+  a later component. Consecutive `**` count as one, as the crate collapses
+  them (`:427-432`). A trailing `**` answers the directories below its
+  base and not the base, as the crate does (`:447-459`).
+- **Not UTF-8 [R20].** A name that is not UTF-8, met while reading a
+  directory, is `FS.GLOB returns: a name in <dir> is not UTF-8`.
+- **Answers.** Each answer is the literal prefix as the program wrote it,
+  joined to the names matched after it, with doubled `/`s dropped and
+  `.` and `..` kept where written. Nothing is stripped or re-rooted. So
+  `"./sub/*.txt"` answers `./sub/a.txt`, `"sub/./*.txt"` answers
+  `sub/./a.txt`, `"sub//a.txt"` answers `sub/a.txt`, `"sub/../*.txt"`
+  answers `sub/../a.txt`, and after `"br[1]" fs.cd`, `"*.txt"` answers
+  `in.txt` from `br[1]`, never `br1`'s `decoy.txt`. A pattern ending in
+  `/` answers directories only, without the `/`, and `"./"` answers
+  `[ . ]`, as the crate does. The crate drops a leading `./` (`fill_todo`,
+  `:927-931`) and `fs.glob` keeps it; `fs.glob` is new, so nothing that
+  runs today changes. A path matched is answered whether or not it is a
+  broken link, as the crate's (`:935-936`).
+- An absolute pattern answers absolute paths, and `""` answers `[ ]`.
+- The answer is sorted by path component in byte order (R12).
 
 **Where macOS and Linux differ.** Each word's tests pin both:
 
@@ -923,10 +1038,12 @@ name cannot be made on APFS: creating `bad\xff.txt` fails with `EILSEQ`,
   finds `CaseProbe.txt`, and `/Volumes/HOME` is case-sensitive APFS
   (`diskutil info`). So `fs.exists` on a wrong-case name depends on the
   volume, not only the OS, and its test does not assume either. `fs.glob`
-  stays case-sensitive everywhere.
+  stays case-sensitive everywhere, because it compares every name itself
+  (D311 row 1).
 - `TMPDIR`. On the owner's macOS it is a per-user `/var/folders/…` path
   (measured, 2026-12-11). `fs.tempdir`'s tests run with it set and with it
-  unset on both systems, rather than assume either.
+  unset on both systems, rather than assume either. Unset, the answer is
+  under `/tmp` on both; on macOS that is the canonical `/private/tmp`.
 - `io.textfile` on a directory already differs (`io_textfile`'s doc
   comment, "`EasyReader::new` seeks to its end", `host.rs`).
 
@@ -957,7 +1074,7 @@ lists, with the reporter's measured answer beside each.
 | Word | Effect | Does |
 |---|---|---|
 | `string.style` | 2 → 1 | `"text" "bold red" string.style` answers the text wrapped in escapes, or unchanged when colour is off. A style is space-separated names: `bold`, `dim`, `italic`, `underline`, the eight colours, `bright-` forms of each, and `on-` forms for backgrounds. An unknown name is `STRING.STYLE returns: unknown style <name>`. Ungated **[D303]**. |
-| `console.table` | 1 → 1 | A LIST of MAPs, or a LIST of LISTs, answered as a STRING **[R15]**, drawn with `comfy-table`. For MAPs the columns are the union of keys in first-seen order. When standard output is a terminal, the table is bounded by its width from `terminal_size_of(stdout)`, as `term.size` reads it, and not by `COLUMNS`, which the reporter uses for its own tables (`terminal_width` in `report.rs`); off a terminal it is not bounded. Without colour it keeps its borders and drops its escapes. Ungated **[D303]**. |
+| `console.table` | 1 → 1 | A LIST of MAPs, or a LIST of LISTs, answered as a STRING **[R15]**, drawn with `comfy-table`. For MAPs the columns are the union of keys in first-seen order. When standard output is a terminal, the table is bounded by its width from `terminal_size_of(stdout)`, as `term.size` reads it, and not by `COLUMNS`, which the reporter uses for its own tables (`terminal_width` in `report.rs`); off a terminal it is not bounded. Without colour it keeps its borders and has no escapes. **It uses no `comfy-table` styling and no `comfy-table` terminal check [D311 row 8]:** `comfy-table` styles through `crossterm`, which reads the process's `NO_COLOR` once for the whole process (`crossterm-0.29.0/src/style/types/colored.rs:75-101`), and checks the process's standard output itself (`is_tty`, `comfy-table-7.2.2/src/table.rs:360-375`). So `console.table` calls `force_no_tty` and `set_width` itself (`table.rs:255`, `:339`), renders plain text, and, when `os::colour` says on, wraps each rendered header line in its escapes, so `comfy-table` measures only plain text. Ungated **[D303]**. |
 | `term.is_tty` | 0 → 1 | BOOL: is standard output a terminal. Gated. |
 | `term.size` | 0 → 1 | A MAP `{columns, rows}` of **standard output's** terminal, through `terminal_size_of(stdout)`, because the size wanted is that of the stream the program is printing to. Not `terminal_size()`, which falls back to stderr and then stdin (`terminal_size-0.4.4/src/unix.rs:4-19`), and so answers a size when stdout is a pipe. Off a terminal it is `TERM.SIZE returns: standard output is not a terminal`. Gated. |
 | `eprint`, `eprintln` | 1 → 0 | Write a value's text to standard error through `out::stderr`. This is the program's own output, as `print`'s is. Unlike `print`, a failed write is silent: `out::stderr` drops it, "there is no stream left to report it on" (`stderr` in `crates/bund2-api/src/out.rs`; `print`'s, through `stdout`, reports). It is not a diagnostic, which still goes through `Vm::report` (D36). Ungated **[R16]**. |
@@ -1043,16 +1160,22 @@ the test's design does not depend on it, and A7 states it.
 | A bare name under `proc.*` with an empty, relative or missing `PATH` entry, or with `PATH` unset | **New words only**: an empty entry is `.`, relative entries join the VM's directory, and an unset `PATH` finds nothing (§S3). `system.shell`'s `/bin/sh` searches as it does today. |
 | Ctrl-C while a child of `proc.exec` or `proc.run` runs | **As `system.shell` today**: no handler, so bund2 ends with the child (§S3). |
 | `fs.cd ""` | **New word**: refused with the system's error (§S2). |
+| `fs.cd` while `Inherited` after the program removed its own directory | **New word**: `OLDPWD` is unset in the VM's `env`, and the move happens when the target resolves (§S2). |
+| `fs.glob` over a name that is not UTF-8, a directory it cannot read, a dot name, or after `fs.cd` into a directory whose name holds `[`, `*` or `?` | **New word**: refused, refused, not matched by a component that does not start with a literal `.`, and matched in the VM's directory with its name never read as a pattern (§S6, D310). |
+| `fs.glob` with a wrong-case literal on a case-insensitive volume; `".*"`; a missing or non-directory prefix; `**` over a linked directory or a link cycle; a trailing `**` | **New word**: no match; the dot names without `.` and `..`; `[ ]`; not descended; the directories below, not the base (§S6, D311). |
+| `fs.tempdir` with the VM's `TMPDIR` unset or empty and the process's set | **New word**: under `/tmp`, never the process's `TMPDIR` (§S6). |
+| `console.table` with the process's `NO_COLOR` set and the VM's unset | **New word**: coloured as `os::colour` decides from the VM's `env`; `crossterm`'s process-wide read does not reach it (§S7, D311 row 8). |
 | A child's `argv[0]` under `proc.*` | **New words only**: for a binary, the operand as given, through `CommandExt::arg0`; for a `#!` script, `$0` is the resolved path (§S3). `system.shell` is unchanged. |
 | `input`, `input*`, `bund.prompt` | **Preserved.** |
+| `input`, `input*` and `debug.shell` after `"TERM" … env.set`; `display` after `"NO_COLOR" … env.set` | **Preserved**: `rustyline` reads the process's `TERM`, and `crossterm` the process's `NO_COLOR`, `COLORTERM` and `TERM`, as today (R27, §S2). `env.set` does not reach them. |
 | `|`, `fold`, `*loop`, `ensure_stack_with_capacity`, `sort`, `unique`, `head`, `tail`, `len`, `map` | **Preserved.** |
 | `console.text.*`, `console.box`, `display`, `io.banner` | **Preserved**, colour included **[Q8]**. |
-| Proxies, `BUND_LOG_LEVEL`, `COLUMNS`, `BUND2_JIT_THRESHOLD`, the history path, SMYSL's key variables and command | **Preserved**: they read the process, and `env.set` does not reach them. Stated in each word's documentation. |
+| Proxies, `BUND_LOG_LEVEL`, `COLUMNS`, `BUND2_JIT_THRESHOLD`, the history path, SMYSL's key variables and command, `rustyline`'s and `crossterm`'s reads | **Preserved**: they read the process, and `env.set` does not reach them. Stated in each word's documentation. |
 | `--noio`, `--noeval`: their groups, texts and bundle bits | **Preserved.** `--noio` gains 30 new words, none of which a reference program can call. |
 | `bund2 build --inspect` | **Extended**: a third restriction name in its restrictions line, and `BUND2_NOEXEC` in its floor sentence, which today names `BUND2_NOIO` and `BUND2_NOEVAL` (`inspect` in `main.rs`). Older binaries print the bit as `unknown (flag bits 0x04 …)` (the same function). |
 | `HostOptions`' struct literals | **Extended** by a `noexec` field. It derives `Default` (`HostOptions` in `crates/bund2-stdlib/src/host.rs`). Only the literals that name every field break: the one in `spawn` in `vms.rs` and the CLI's floor (`run_carried` in `main.rs`). `bund2-async/src/host.rs`'s `a_spawned_vm_runs_under_the_hosts_options` and the tests use `..Default::default()` and do not. Both break in M3 and gain the field; an embedder's full literal would too, stated in the release notes. |
 | The reporter's colour beside the new words' | **Agree** on every case of §"Output" while the VM's `env` is `Inherited`. After `env.set` of a colour variable they may differ, because the reporter reads the process (R14, R27; §S2). |
-| A LAMBDA on the bus; an embedder's `bund2-async` `Host` VMs | **Stated**: a LAMBDA runs with the receiving VM's context. A VM an embedder builds starts `Inherited` and never sees another VM's `fs.cd`. RFC-0007's rows `:685` and `:686` both gain the sentence. |
+| A LAMBDA on the bus; an embedder's `bund2-async` `Host` VMs | **Stated**: a LAMBDA runs with the receiving VM's context. A VM an embedder builds starts `Inherited` and never sees another VM's `fs.cd`. RFC-0007's rows (`docs/rfc/RFC-0007-concurrency-and-the-two-buses.md:685-686`) both gain the sentence. |
 | RFC-0006 §B3a's by-name lists | **Amended** (§S4). |
 | RFC-0007's rows for a LAMBDA on the bus and process-global state | **Amended**: one sentence each (§S2; criterion 20). |
 | `vm.spawn` inheritance | **Extended**: the context and `--noexec` (D249 R7). |
@@ -1117,7 +1240,14 @@ the test's design does not depend on it, and A7 states it.
   `"main"`, `KINDS` in `lib.rs`) names a variable set on the host that
   regenerates `PROMOTABLE.txt`. `env.get` has a fixed effect and does not
   act on the host, so the palette runs it, and on such a host it would
-  reach `Ok`. Criterion 10's reviewed diff would show it.
+  reach `Ok`. Criterion 10's reviewed diff would show it. Likewise none
+  of them names a file or directory in the directory the palette runs
+  in, cargo's working directory for the crate: the palette runs the new
+  path words with fixed effects (`fs.cd`, `fs.list`, `fs.stat`,
+  `fs.readlink`, `fs.realpath`, `file.read` among them) on those strings,
+  so every host gets `Err`. If such a file were ever created there,
+  `PROMOTABLE.txt` would change on that host, and criterion 10's reviewed
+  diff would show it.
 - **A14.** An embedder's console that does not override
   `evaluate_condition_in` evaluating conditions in the process's
   directory is acceptable. The CLI's two consoles override it (§S2).
@@ -1127,6 +1257,16 @@ the test's design does not depend on it, and A7 states it.
   redirect the descriptor (`test/src/lib.rs:681-683`, toolchain 1.95.0;
   measured by the sixth review). The same fact is why criteria 7 and 15
   set their streams in a subprocess.
+- **A16.** The `glob` crate's `Pattern` matches one name as the crate's
+  own walk would. So `fs.glob`'s walk (§S6) differs from `glob::glob` only
+  where D310 and D311 rule it should: names that are not UTF-8; dot names,
+  and `.` and `..`; an unreadable directory; a kept leading `./`; a
+  literal component's case; and `**` over a linked directory. Criterion
+  14 compares the two on UTF-8 trees without those cases, on a
+  case-sensitive volume.
+- **A17.** CI's tests do not run as root, so a mode-`000` directory is
+  unreadable there. Criterion 14's unreadable-directory test skips, and
+  says so, when the directory turns out readable.
 
 ## Alternatives considered
 
@@ -1210,7 +1350,10 @@ words that milestone has added so far.
      existing target reports its `fs_extra` text with the joined path;
      `file.write` onto a directory reports `Path "<scratch>/<name>" is not
      a file!`; and `debug.profile`'s write error names
-     `<scratch>/<base>.profile.dot` or `.md`. `"s.db" sqlite` with
+     `<scratch>/<base>.profile.dot` or `.md`, in `writing <path>` (an
+     unwritable directory) and `moving the file to <path>` (a directory
+     at the destination). `<path> names no file` is not reachable from
+     `debug.profile`, whose paths always name a file. `"s.db" sqlite` with
      `PRAGMA database_list` answers `file=<scratch>/s.db`, through both routes **[D308]**, and
      `file=s.db` in a subprocess test with no `fs.cd` (A9). `graphitesql`'s
      `CantOpen(path)` is not tested: it is reachable only through a race
@@ -1236,9 +1379,12 @@ words that milestone has added so far.
        `read_dir`, and does not call `Context::resolve`, unless the
        function is on the allow-list below. Each entry carries its reason.
        A call is matched as text: `.resolve(` or `Context::resolve`. A
-       text scan cannot see a receiver's type. Other functions named
-       `resolve` exist (`smysl/form.rs`, `smysl/map.rs`), and none of
-       their callers names a token today.
+       text scan cannot see a receiver's type. Other `resolve`s
+       exist: `fn resolve` in `smysl/form.rs` and in `kb/solve.rs`, each
+       called as `self.resolve(`, and `Registry::resolve`, called as
+       `.resolve(` from test code today. `smysl/map.rs` has only a
+       closure parameter of that name, called as `resolve(`, which the
+       match does not take. None of their callers names a token today.
      - **Helpers handed a path their caller already resolved**, named with
        that caller:
        - `read_frame` (`data.rs`; `run_csv`);
@@ -1249,8 +1395,11 @@ words that milestone has added so far.
          `write::length` and `write::read` (`smysl/write.rs`), and
          `model::configuration` (`smysl/model.rs`): `smysl.open`,
          `smysl.create` and the words that use a handle's canonical root;
-       - `open_world` (`world.rs`): the world words, which resolve the
-         sanitised name (`world_file`, `world.rs`) before calling it;
+       - `open_world` (`world.rs`): the world words. Today `open_world`
+         takes the raw name and calls `world_file` itself, which sanitises
+         path separators away, so it cannot be handed a resolved path. M2
+         changes it: each of its callers calls `world_file`, resolves the
+         sanitised name by §S2's rule, and hands `open_world` that path;
        - `place_text` (`crates/bund2-cli/src/profile.rs`):
          `debug.profile`, and `--profile`'s report.
      - **Test probes**, compiled only under test features, whose flag files
@@ -1311,7 +1460,10 @@ words that milestone has added so far.
    - each refusal of §S3, an empty program name among them.
 7. **`proc.exec`.** A unit test with `sh -c 'exit 7'` answers 7. A CLI
    subprocess test with standard input set to a pipe shows the child
-   reading nothing (R22). A CLI test shows a child's standard output and standard error
+   reading nothing (R22). R22's other branch, a terminal standard input
+   reaching the child, needs a terminal, which CI lacks, so it is part of
+   the owner's terminal run (criterion 18), as criterion 15's terminal
+   half is. A CLI test shows a child's standard output and standard error
    reaching the process's own, after a `print` made before the call (the
    flush).
 8. **`proc.which` and `proc.pid`.** `PATH` order, an empty LIST for an
@@ -1326,7 +1478,9 @@ words that milestone has added so far.
    - every refusal of §S2's table;
    - `env.all` omitting a non-UTF-8 pair that a child still receives (R5);
    - `env.home` and `env.user` failing as stated;
-   - `fs.cd` storing a canonical path and setting `PWD` and `OLDPWD` (R4);
+   - `fs.cd` storing a canonical path and setting `PWD` and `OLDPWD` (R4),
+     and, in a subprocess test (A9) whose program removed its own
+     directory, moving to an absolute target with `OLDPWD` unset;
    - `fs.cd` refusing a missing directory, and `""`;
    - `env.has` and `env.unset`, including unsetting an absent name;
    - `debug.break.if`'s condition, and a watch condition, each seeing the
@@ -1387,10 +1541,31 @@ words that milestone has added so far.
     - `filter` keeps order and refuses a non-BOOL;
     - `bund2 check` walks `filter` as `map`.
 14. **Filesystem words.** Each has tests of its answer and its refusals.
-    R20's non-UTF-8 name is tested on Linux only (§S6). They resolve after
-    `fs.cd` as criterion 4 requires. The `TMPDIR` cases are tested on both
-    systems, and `fs.exists`'s case test asks the volume rather than
-    assume it (§S6).
+    R20's non-UTF-8 name is tested on Linux only (§S6), for `fs.glob` as
+    for `fs.list`. They resolve after `fs.cd` as criterion 4 requires. The
+    `TMPDIR` cases are tested on both systems, with `TMPDIR` unset, and
+    set empty, in the VM's `env` answering under `/tmp` (canonically
+    `/private/tmp` on macOS), and `fs.exists`'s case test asks the volume rather than
+    assume it (§S6). `fs.glob` **[D310]**, in a scratch tree holding
+    `a.txt`, `.hidden.txt`, `sub/a.txt`, `br[1]/in.txt` and
+    `br1/decoy.txt`, answers the same before and after `fs.cd` into it.
+    The "before" half is a subprocess test run in the tree (A9), and the
+    `glob::glob` comparison runs in that subprocess, since `glob::glob`
+    reads the process's directory:
+    `"*.txt"` → `[ a.txt ]`; `".*.txt"` → `[ .hidden.txt ]`;
+    `"./sub/*.txt"` → `[ ./sub/a.txt ]`; `"sub*/a.txt"` →
+    `[ sub/a.txt ]`; `"sub/../*.txt"` → `[ sub/../a.txt ]`;
+    `"br[[]1[]]/*.txt"` → `[ br[1]/in.txt ]`. After `"br[1]" fs.cd`,
+    `"*.txt"` → `[ in.txt ]`. Over the same tree without `.hidden.txt`,
+    each answer equals `glob::glob`'s, a leading `./` aside (A16). An
+    unreadable subdirectory and an invalid pattern are refused (A17).
+    **D311's cases:** on a case-insensitive volume, asked as `fs.exists`'s
+    test asks, `"SUB/*.txt"` and `"A.TXT"` answer `[ ]`; `".*"` answers
+    the dot names without `.` and `..`; `"nope/*.txt"` and `"a.txt/*"`
+    answer `[ ]`; `"**/a.txt"` over a tree with `d/up` linked to `..`
+    answers a finite LIST and never `d/up/…`; `"sub/**"` answers the
+    directories below `sub`, not `sub`; `"a/**/**/x"` answers each path
+    once.
 15. **Decoration.** Tests show:
     - `os::colour` agrees with the reporter's **fatal report under
       `--report trace`**, which judges standard output as §S7 does
@@ -1431,6 +1606,10 @@ words that milestone has added so far.
     - `string.style` and `console.table` emit no escapes on a pipe; with
       `CLICOLOR_FORCE=1` set by `env.set` they emit escapes on a pipe, and
       a `NO_COLOR=1` set by `env.set` after it removes them;
+    - with `NO_COLOR=1` in the subprocess's own environment, unset in the
+      VM's and `CLICOLOR_FORCE=1` set by `env.set`, `console.table` still
+      emits escapes, so `crossterm`'s process-wide read does not reach it
+      (D311 row 8);
     - `term.size` refuses when standard output is a pipe;
     - `eprintln`'s text reaches standard error and not standard output;
     - `console.text.green`'s bytes on a pipe are unchanged.
@@ -1451,12 +1630,20 @@ words that milestone has added so far.
     applicable. The owner's run may be at a terminal: every test that
     depends on a stream's kind sets that stream itself (criteria 7 and
     15). Each new word's doc comment names the systems it was measured
-    on.
-19. **No panic** *(per milestone)*. `cargo clippy --workspace
-    --all-features -- -D warnings` passes under the workspace's denied
-    lints.
+    on. **The owner's terminal run** is the part CI cannot do: at a
+    terminal on the owner's macOS machine, R22's terminal branch (criterion
+    7), every row of criterion 15's table on both the reporter and
+    `os::colour`, and escapes appearing on a terminal. Its result is
+    stated in the milestone's commit message.
+19. **No panic, and citations hold** *(per milestone)*. `cargo clippy
+    --workspace --all-features -- -D warnings` passes under the
+    workspace's denied lints, and `cargo xtask cite` reports no defect.
+    `cite` reads `reference/`, `crates/`, `xtask/`, `docs/` and `tests/`
+    citations only; those into registry crates and the toolchain are
+    checked by a reader, as criterion 20's amendments are.
 20. **The amendments.** On acceptance, RFC-0006 §B3a carries criterion 12's
-    two lists, and RFC-0007's rows `:685` and `:686` carry §S2's
+    two lists, and RFC-0007's rows
+    (`docs/rfc/RFC-0007-concurrency-and-the-two-buses.md:685-686`) carry §S2's
     sentence. A reader checks each against this RFC in the acceptance
     commit.
 
@@ -1478,9 +1665,12 @@ words that milestone has added so far.
 D301 ruled Q1–Q9, D302 ruled R1–R17, D303 ruled the first review's B1,
 D304 ruled R18–R27, D305 corrected R18 and narrowed R23, D306 named
 R23's three exceptions, D307 left error text another component composes
-naming the path it was handed, D308 extended that to answers, and D309 kept
-answers whose structure the word knows re-rooted at the operand. None
-remains open. Q73 (§S3, Linux's `$0`
+naming the path it was handed, D308 extended that to answers, D309 kept
+answers whose structure the word knows re-rooted at the operand, and D310
+gave `fs.glob` its own walk, kept dot names from `*`, and narrowed
+`cite`'s register exemption, and D311 settled `fs.glob`'s case and edges,
+`console.table`'s colour, `cite`'s register line and R27's general
+reading. None remains open. Q73 (§S3, Linux's `$0`
 for a script) is an ungrounded fact, not a decision, and criterion 6
 answers it. R1–R27 are kept here as the index
 to the **[R*n*]** marks:
@@ -1530,6 +1720,8 @@ kept as the record of what was not chosen.
   path to names the path it was handed, and **D308** extends that to
   answers such code composes. **D309** re-roots an answer whose
   structure the word knows (`fs.ls`, `fs.glob`) at the operand.
+  **D310** has `fs.glob` build its answers from the pattern as written,
+  so nothing is stripped.
 - **R24.** Stub GROUPs: the namespace in capitals (`FS`, `FILE`, `ENV`,
   `PROC`, `TERM`, `SYSTEM.PATH`). Under `--noexec`: `PROC`,
   `SYSTEM.SHELL`, `SMYSL`. *Alternative:* one GROUP per word, as each
@@ -1709,3 +1901,59 @@ kept as the record of what was not chosen.
 | N12 a relative `TMPDIR` | §S6, `fs.tempdir`'s row |
 | N13 the header's D307 bullet | the header |
 | N14 the crate list | the header |
+
+## Appendix G: the seventh review, finding by finding
+
+`docs/rfc/reviews/RFC-0025-review-2026-12-11-r7.md`.
+
+| Finding | Answered in |
+|---|---|
+| M1 `fs.glob` cannot be re-rooted | **D310** row 1 (option B): §S2 ("Answers that echo a path", `Context::resolve`, the table's path row); §S6, "How `fs.glob` walks"; `fs.glob`'s row; criterion 14 with the `br[1]` case; Preservation; R23 |
+| M2 `fs.glob` and R20 | **D310** row 1 (option B): the walk refuses a name that is not UTF-8; criterion 14 |
+| The leading dot | **D310** row 2 (no): §S6, "Dot names"; criterion 14 |
+| `cite`'s register exemption | **D310** row 3 (option B): `xtask/src/cite/mod.rs` softens only a Q30 line number in `docs/registers/`; its module comment says so |
+| N1 the environment rule | §S2: the rule's scope (today's reads), this RFC's reading of R27 extended from D309 row 2, and what "the VM's `env`" is while `Inherited` |
+| N2 D301's note | a second dated note under D301 (`ensure_stack_with_capacity`) |
+| N3 D306's note | a second dated note under D306 (`canonical`, `smysl_create`, `Handle::from_value`) |
+| N4 the appendices' line numbers | the header: the appendices are a record, as of each revision |
+| N5 `open_world` | criterion 4's allow-list: M2 moves `world_file` to the callers |
+| N6 `OLDPWD` while `Inherited` | §S2, `fs.cd`'s row; criterion 9; Preservation |
+| N7 `fs.tempdir`'s default | §S6: `/tmp`, never `std::env::temp_dir()`; criterion 14; Preservation |
+| N8 two crate citations | §S2: `rustyline-14.0.0/src/tty/unix.rs:78-79`; `crossterm-0.29.0/src/style.rs:174-175` and `colored.rs:75-77` |
+| N9 the other `resolve`s | criterion 4 |
+| N10 "holds only" | §S2: "uses only" |
+| N11 two Preservation rows | Preservation: `input`, `input*` and `debug.shell` after `TERM`; `display` after `NO_COLOR` |
+| N12 the palette's path words | A13 |
+| N13 R22's terminal branch | criterion 7, in the owner's terminal run |
+| N14 `place_text`'s texts | §S2; criterion 4 |
+| N15 the citation gate | criterion 19 |
+| N16 the header's crate sentence | the header, `termimad` and `redb` added |
+| §1.3 `display` through `termimad` | §S2, `termimad-0.31.3/Cargo.toml:122-124` and the lock |
+| §7 assumptions | 1-4 by D310 and A16; 5 by N7; 6 by N5; 7 by N6; 8 by A13; 9 by D310 row 3 |
+
+## Appendix H: the eighth review, finding by finding
+
+`docs/rfc/reviews/RFC-0025-review-2026-12-11-r8.md`.
+
+| Finding | Answered in |
+|---|---|
+| M1 literal components and case | **D311** row 1 (A): §S6, "Every name is matched exactly"; "Where macOS and Linux differ"; criterion 14; Preservation |
+| M2 A16 and four edges | **D311** rows 2-5 (each A): §S6's walk; A16 restated; criterion 14's cases; Preservation |
+| M3 `console.table` and `crossterm` | **D311** row 8: `console.table`'s row; criterion 15's case; Preservation; `comfy-table` in the header |
+| M4 `cite` in the registers | **D311** row 6 (B): `xtask/src/cite/mod.rs` fails a register citation only when it is into `reference/`; the `live_line` field is gone |
+| N1 `rustyline` | §S2: `:79-80`. Appendix G's N8 row, a record, keeps `:78-79` |
+| N2 `termimad` | §S2: `:122-127` |
+| N3 RFC-0007's rows | Preservation and criterion 20 carry the full path |
+| N4 the split | §S6, "Compiling" and "Answers" |
+| N5 `]` | §S6: the literal test is the crate's, `*`, `?` and `[` |
+| N6 the error's position | §S6, "Compiling" |
+| N7 `<dir>` with no prefix | §S6: `.`; the walk starts at `.`, so no `current_dir()` call |
+| N8 criterion 14's "before" | criterion 14: a subprocess in the tree |
+| N9 the owner's terminal run | criterion 18 |
+| N10 what `cite` reads | criterion 19 |
+| N11 "a line past the end" | D311's closing note |
+| N12 `place_text`'s texts | criterion 4 |
+| N13 an empty `TMPDIR` | criterion 14; Preservation |
+| N14 R27's general reading | **D311** row 7, confirmed; §S2 |
+| N15 the dot-name row | Preservation |
+| §7 6 a root CI | A17 |

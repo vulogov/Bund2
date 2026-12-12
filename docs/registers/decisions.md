@@ -19569,6 +19569,13 @@ Read them by symbol. The `crates/bund2-stdlib/src/host.rs` citation is
 The `crates/bund2-stdlib/src/stack.rs` one is `ensure_stack`, the word
 whose bound drops a value. The text above is left as written.
 
+**Citation note corrected 2026-12-11.** RFC-0025's seventh review
+(`docs/rfc/reviews/RFC-0025-review-2026-12-11-r7.md`, N2) found the note
+above names the wrong symbol. The `crates/bund2-stdlib/src/stack.rs`
+citation is `ensure_stack_with_capacity`, the word whose bound drops a
+value. `ensure_stack` is a different word, with no bound. Both notes are
+left as written.
+
 ## D302 — RFC-0025's readings R1–R17
 
 **Raised 2026-12-10** by `docs/rfc/RFC-0025-os-shell.md` ("Open
@@ -19727,6 +19734,15 @@ a line number into live code above, which `cargo xtask cite` refuses.
 Read it by symbol: the `crates/bund2-stdlib/src/smysl/words.rs` citation is
 `smysl_open`'s answer. The text above is left as written.
 
+**Citations corrected 2026-12-11, continued.** RFC-0025's seventh review
+(N3) found three more line numbers into live code above, in short form,
+which `cargo xtask cite` does not read. Read them by symbol. The
+`smysl/handle.rs` citation of the canonical root is `canonical`. The
+`words.rs` one is `smysl_create`'s calls of `handle::canonical` and
+`handle::opened`. The `handle.rs` one on an absolute root is
+`Handle::from_value`'s `is_absolute` check. The text above is left as
+written.
+
 ## D307 — RFC-0025: messages another component composes may name the resolved path
 
 **Raised 2026-12-11** by RFC-0025's fourth review
@@ -19832,3 +19848,131 @@ row 2. It is a reading of R27, not a new choice.
 
 Re-rooting is done against the resolved operand, not `cwd`, so that
 `"./sub" fs.ls` keeps its `./`.
+
+## D310 — RFC-0025: `fs.glob` walks for itself; `*` skips dot names; `cite`'s register exemption is Q30's alone
+
+**Raised 2026-12-11** by RFC-0025's seventh review
+(`docs/rfc/reviews/RFC-0025-review-2026-12-11-r7.md`, M1, M2 and §6).
+
+Row 1. R12 (D302) chose "the `glob` crate" for `fs.glob`, and R20
+(D304) rules that a new word refuses a file name that is not UTF-8. The
+crate's walk skips such a name without a word
+(`glob-0.3.4/src/lib.rs:467-471`),
+so the two rulings conflict for this word. D309 also cannot re-root a
+glob's matches "against the resolved operand", because the operand is a
+pattern and no match is prefixed by it. Joining `cwd` into the pattern
+makes `cwd`'s own `[`, `*` and `?` into metacharacters: after
+`"br[1]" fs.cd`, `"*.txt"` matched another directory's file (measured by
+the review).
+
+Row 2. Whether `*` and `?` match a name that starts with a dot. The
+crate's default does. Its `require_literal_leading_dot` option, which
+would not, calls `to_str().unwrap()` on each name (`glob-0.3.4/src/lib.rs:963`),
+and so panics on a name that is not UTF-8.
+
+Row 3. `e1080d5` made every `cargo xtask cite` finding in
+`docs/registers/` an advisory. Its reason, that an entry cannot be
+edited, covers a citation that went stale after the entry was written,
+which is what Q30's line numbers into `crates/` are. It does not cover a
+citation that was wrong when written: a file that does not exist, a line
+past a file's end, or a symbol a live file lacks.
+
+- Blocks: RFC-0025
+- Depends on: D302 R12, D304 R20, D309, Q30
+- Amends: D309, whose closing sentence ("Re-rooting is done against the
+  resolved operand, not `cwd`") is `fs.ls`'s. D302 R12's "the `glob`
+  crate" now names the matcher, not the walk. Both tables are left as
+  written.
+- Status: **RESOLVED** by the repository owner, 2026-12-11: rows 1-3 as
+  recommended; RFC-0025's sixteen minor findings to be fixed in
+  revision 8.
+
+| | Question | Options | Ruled |
+|---|---|---|---|
+| **1** | `fs.glob` against R20, and how its matches are re-rooted | **A** except `fs.glob` from R20 (such names are omitted, as the crate omits them); escape `cwd` with `glob::Pattern::escape`, join, strip `cwd` from each match; refuse a `cwd` that is not UTF-8. **B** keep R20: `fs.glob` walks the directories itself from the pattern's literal prefix, matching each name with `glob::Pattern`, refusing a name that is not UTF-8, and builds each answer from the operand's literal prefix as given, so nothing is stripped or escaped. **C** use the crate's walk after reading every directory it can reach and refusing if one holds such a name | **B** |
+| **2** | Does `*` or `?` match a name that starts with `.`? | **No**: such a name matches only a pattern component that itself starts with a literal `.`, as in a POSIX shell. Done in Bund2's walk, never by the crate's `require_literal_leading_dot`. `fs.list` still lists dot names (R12). **Yes**: the crate's default | **No** |
+| **3** | The scope of `cite`'s exemption for `docs/registers/` | **A** keep it: every register finding advisory. **B** only a line number into live code (Q30) is advisory there; a missing file, a line past the end and a missing symbol still fail. **C** keep it and correct the module comment | **B** |
+
+What row 1 means. The literal prefix is the pattern's leading components
+that hold no `*`, `?`, `[` or `]`. The walk starts at that prefix,
+resolved by `Context::resolve`; `cwd` never enters a pattern, so its
+characters and its encoding do not matter. Each later component is a
+`glob::Pattern`, case-sensitive, matched against one name at a time. An
+answer is the literal prefix as the program wrote it, joined to the
+matched names, so `"./sub/*.txt"` answers `./sub/a.txt`, and the same
+pattern answers the same paths before and after `fs.cd` into the same
+directory.
+
+**Confirmed by the repository owner, 2026-12-11.** Four readings that
+RFC-0025 revision 8 made where no ruling spoke:
+
+1. `fs.glob` refuses a directory it cannot read, naming it, rather than
+   skipping it (R20's reason: no silent loss).
+2. `fs.tempdir` uses the VM's `TMPDIR`, else `/tmp` when that is unset or
+   empty; never `std::env::temp_dir()`.
+3. `fs.cd` while `Inherited`, after the program removed its own
+   directory, still moves when its target resolves, and leaves `OLDPWD`
+   unset in the VM's `env`.
+4. `fs.glob` keeps a leading `./` as written, unlike the crate's walk.
+
+## D311 — RFC-0025: `fs.glob`'s literal components, edges and links; `cite`'s register line drawn by target
+
+**Raised 2026-12-12** by RFC-0025's eighth review
+(`docs/rfc/reviews/RFC-0025-review-2026-12-11-r8.md`, M1, M2, M3, M4 and
+N14).
+
+Row 1. `fs.glob` as revision 8 specified it joins a literal component and
+tests whether the path exists, as the `glob` crate does. On a
+case-insensitive volume that matches any case: the review measured
+`"SUB/*.txt"` answering `SUB/a.txt` and `"A.TXT"` answering `A.TXT` under
+`/private/tmp`. R12 (D302) ruled "always case-sensitive" against "case per
+filesystem".
+
+Rows 2-5. Four places where the crate's walk and RFC-0025's differ, which
+no ruling covered (the review's M2, each measured on `glob` 0.3.4): `.`
+and `..` under a component starting with `.`; a missing or non-directory
+literal prefix; `**` over a linked directory, which the crate follows
+through a cycle; and a trailing `**`, for which the crate answers only the
+directories below.
+
+Row 6. D310 row 3 kept only Q30's line numbers advisory in a register.
+Two other kinds of finding go stale after a correct entry is written: a
+fenced exact-match block into live code (F79 quotes
+`xtask/src/cite/mod.rs`) and a symbol that is later renamed. What decides
+whether a citation can go stale is its target: `reference/` is pinned by
+SHA, and everything else is edited.
+
+Row 7. RFC-0025 revision 8 read R27 (D304) generally: every environment
+read that exists today, Bund2's own and those of the crates the existing
+words call (`rustyline`'s `TERM`, `crossterm`'s `NO_COLOR`, `COLORTERM`
+and `TERM`), stays on the process. D309 row 2 had confirmed it for the
+locale only.
+
+Row 8. `console.table` is drawn with `comfy-table`, which styles through
+`crossterm`; `crossterm` reads the process's `NO_COLOR` once for the whole
+process (`crossterm-0.29.0/src/style/types/colored.rs:75-101`), and
+`comfy-table` decides on styling with its own terminal check. Either
+would bypass R14.
+
+- Blocks: RFC-0025
+- Depends on: D302 R12, D304 R14 and R27, D309, D310, Q30
+- Amends: D310 row 3, which this row 6 replaces. D310's table is left as
+  written.
+- Status: **RESOLVED** by the repository owner, 2026-12-12: rows 1-6 as
+  recommended (each **A**, row 6 **B**); row 7 confirmed; row 8 taken as
+  R14 applied, no exception.
+
+| | Question | Options | Ruled |
+|---|---|---|---|
+| **1** | Case in `fs.glob`'s literal components | **A** a literal component other than `.` and `..` is matched against its directory's names exactly, as a pattern component is (R12 as ruled). **B** amend R12: literal components follow the volume | **A** |
+| **2** | `.` and `..` under a component starting with `.` | **A** never answered (`read_dir` yields neither). **B** answered, as the crate | **A** |
+| **3** | A missing or non-directory literal prefix, or a component that is not a directory | **A** no match, `[ ]`, as the crate; a refusal only when reading an existing directory fails. **B** a refusal | **A** |
+| **4** | `**` and linked directories | **A** `**` does not descend into a linked directory, so no cycle is possible. **B** it follows, with a cycle check. **C** it follows, as the crate | **A** |
+| **5** | A trailing `**` | **A** as the crate: the directories below, not the base. **B** the base and every entry below | **A** |
+| **6** | `cite` in `docs/registers/` | **A** keep D310 row 3 and exempt F79's block. **B** a finding against any target but `reference/` is advisory there, whatever its kind; one against `reference/` fails. **C** every register finding advisory, as `e1080d5` | **B** |
+| **7** | R27 read generally | every environment read that exists today stays on the process | **Confirmed** |
+| **8** | `console.table`'s colour | it uses no `comfy-table` styling or terminal detection; `os::colour` decides, and Bund2 writes any escapes itself | **R14 as ruled** |
+
+A note on D310 row 3's text: a bare `:N` past a file's end was advisory
+everywhere before and after it (the eighth review's N11). Row 6 here
+supersedes row 3 in any case.
