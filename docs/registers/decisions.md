@@ -20024,3 +20024,11 @@ RFC-0025 revision 10 made where no ruling spoke:
 3. `"sub//"` answers `sub`, where the crate answers `sub/`.
 4. In a directory the program removed, `fs.glob` answers what the system
    gives when it reads `.`, not the refusal `fs.cwd` gives.
+
+**Confirmed by the repository owner, 2026-12-13.** A fifth reading, from
+RFC-0025's tenth review (`docs/rfc/reviews/RFC-0025-review-2026-12-12-r2.md`,
+N3). Row 1's two clauses did not reach a link to a directory that `**`
+answers without entering, so on Linux a non-UTF-8 name of such a link
+would have been dropped with no word. Row 1 reads "where `**` would
+answer or descend into it": such a name is refused, which is row 1's own
+principle, where an answer could be lost.
