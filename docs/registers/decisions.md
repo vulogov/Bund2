@@ -19915,6 +19915,15 @@ RFC-0025 revision 8 made where no ruling spoke:
    unset in the VM's `env`.
 4. `fs.glob` keeps a leading `./` as written, unlike the crate's walk.
 
+**Notes on D310, 2026-12-12.** RFC-0025's ninth review
+(`docs/rfc/reviews/RFC-0025-review-2026-12-12.md`, M1 and N2). D311 row 1
+supersedes "What row 1 means"'s "The walk starts at that prefix, resolved
+by `Context::resolve`": a relative walk starts at `.`, the one path
+`fs.glob` resolves, and each literal component is found by name. Row 2's
+citation of the `glob` crate's `require_literal_leading_dot` arm is one
+line early: the `unwrap` is on the line after the one it names, and the
+RFC now cites both. The text above is left as written.
+
 ## D311 — RFC-0025: `fs.glob`'s literal components, edges and links; `cite`'s register line drawn by target
 
 **Raised 2026-12-12** by RFC-0025's eighth review
@@ -19976,3 +19985,42 @@ would bypass R14.
 A note on D310 row 3's text: a bare `:N` past a file's end was advisory
 everywhere before and after it (the eighth review's N11). Row 6 here
 supersedes row 3 in any case.
+
+## D312 — RFC-0025: R20 in `fs.glob`'s walk; `console.table`'s header style
+
+**Raised 2026-12-12** by RFC-0025's ninth review
+(`docs/rfc/reviews/RFC-0025-review-2026-12-12.md`, M3 and M2).
+
+Row 1. Under D311 row 1, `fs.glob` finds a literal component by reading
+its directory, so it meets every sibling's name. Read with R20 (D304) as
+revision 9 wrote it, a non-UTF-8 name anywhere on the path refuses the
+glob: on Linux `"a.txt"` is refused because of an unrelated sibling,
+though a STRING literal cannot equal such a name and no answer could be
+lost. R20 was ruled to stop silent loss (D310's confirmed reading 1).
+
+Row 2. Revision 9 said `console.table` "wraps each rendered header line in
+its escapes" and never named the escapes, nor said whether a LIST of LISTs
+has a header.
+
+- Blocks: RFC-0025
+- Depends on: D304 R20, D310, D311 rows 1 and 8, R14
+- Amends: nothing. Row 1 is a reading of R20 for the walk D311 row 1
+  created; row 2 applies R14.
+- Status: **RESOLVED** by the repository owner, 2026-12-12: row 1 **B**;
+  row 2 **A**.
+
+| | Question | Options | Ruled |
+|---|---|---|---|
+| **1** | When `fs.glob` refuses a non-UTF-8 name it meets | **A** any such name in any directory the walk reads. **B** only where loss is possible: when a pattern component is matched against that directory's names, or when `**` would descend into such a directory; a literal lookup passes over it. **C** as B, and `**` also passes over such a *file* | **B** |
+| **2** | `console.table`'s escapes | **A** a LIST of MAPs has a header row whose cell text is bold (SGR `1`, reset by SGR `22`), borders and padding untouched; a LIST of LISTs has no header and no escapes. **B** no escapes at all | **A** |
+
+**Confirmed by the repository owner, 2026-12-12.** Four readings that
+RFC-0025 revision 10 made where no ruling spoke:
+
+1. A linked directory the program names literally as `**`'s base
+   (`"linkdir/**"`) is entered; only `**`'s own descent stops at a link.
+2. A component that fails to compile is refused with its error position
+   counted in the whole operand.
+3. `"sub//"` answers `sub`, where the crate answers `sub/`.
+4. In a directory the program removed, `fs.glob` answers what the system
+   gives when it reads `.`, not the refusal `fs.cwd` gives.

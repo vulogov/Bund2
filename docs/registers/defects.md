@@ -2747,6 +2747,12 @@ that check compares the quoted body against the file and fails loudly when the
 line moves — which is the property Q30 wanted and the proximity heuristic could
 not give.
 
+**Note, 2026-12-12.** Since `b9f60aa` the line the fenced block above
+quotes, the `starts_at` closure in `citations_in`
+(`xtask/src/cite/mod.rs`), sits two lines higher than the block says, and
+`cargo xtask cite` reports the block as an advisory, as D311 row 6 rules
+for a register citation into live code. The block is left as written.
+
 ## F80 — the pinned Cranelift cannot build under the pinned toolchain
 
 **Tooling, in Bund2's own workspace.** Recorded because it makes every

@@ -913,7 +913,8 @@ pub fn run(_args: &[String]) -> Result<(), String> {
     // file), a symbol or a file there can move after a correct entry was
     // written. `reference/` is pinned by SHA and cannot, so a register
     // citation into it that fails was wrong when written, and still fails
-    // the run. Ruled by the owner: e1080d5 (2026-12-11), narrowed by D310
+    // the run. That assumes the submodule pins never move (CLAUDE.md); a
+    // re-pin would need this rule revisited. Ruled by the owner: e1080d5 (2026-12-11), narrowed by D310
     // row 3, and drawn here by D311 row 6.
     let findings: Vec<Finding> = findings
         .into_iter()
