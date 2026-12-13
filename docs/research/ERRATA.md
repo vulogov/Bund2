@@ -426,3 +426,10 @@ Format: `<document> §<section> -> superseded by <RFC> §<section> (<reason>)`
     `confstr` call (`std/src/sys/pal/unix/os.rs:470-478`). `fs.tempdir`
     reads the VM's `TMPDIR`, else `/tmp`. RFC-0025 §S6, `fs.tempdir`'s
     row.
+
+- `08-os-shell.md:249-251` -> corrected by RFC-0025 revision 13, recorded
+  here on 2026-12-12 (D311 row 8, D312 row 2):
+  - `:249-251` gives `console.table` as "falling back to plain columns on
+    a pipe". Off a terminal, or with colour off, `console.table` keeps its
+    borders and writes no escapes; it is not bounded by a width there.
+    RFC-0025 §S7, `console.table`'s row.

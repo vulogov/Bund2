@@ -20072,3 +20072,39 @@ review (`docs/rfc/reviews/RFC-0025-review-2026-12-12-r3.md`, N4 and N9):
     text.
 12. `[ ]`, and an operand with no columns (`[ {} ]`, `[ [ ] ]`), answers
     `""`.
+
+*Note, 2026-12-12.* The owner chose `console.table`'s look in answer to
+RFC-0025's eleventh review (`docs/rfc/reviews/RFC-0025-review-2026-12-12-r3.md`,
+N8): `UTF8_FULL` with the `UTF8_ROUND_CORNERS` modifier, as Bund2's other
+tables are drawn. Recorded here, beside row 2, by its twelfth review's N6
+(`docs/rfc/reviews/RFC-0025-review-2026-12-12-r4.md`).
+
+**Ruled by the repository owner, 2026-12-12**, from RFC-0025's twelfth
+review (`docs/rfc/reviews/RFC-0025-review-2026-12-12-r4.md`, M2), option
+**A**, applying R14 and row 2 to `string.style` now that it writes its
+own escapes: 16-colour SGR codes, one per name in the order written
+(`bold` 1, `dim` 2, `italic` 3, `underline` 4, colours 30-37,
+`bright-` 90-97, `on-` 40-47, `on-bright-` 100-107), each closed after the
+text by its own reset in reverse order (22, 23, 24, 39, 49), never SGR 0,
+so a styled piece nests inside another without ending the outer style.
+The options not taken were the same codes closed by SGR 0, and the 24-bit
+colours `console.text.*` writes, closed by SGR 0.
+
+**Confirmed by the repository owner, 2026-12-12.** A thirteenth reading,
+from the same review's N2, measured on macOS by it:
+
+13. A final `..` answers as a final `.` does in a removed directory:
+    `[ .. ]` in a removed `Inherited` directory, `[ ]` after `fs.cd` into
+    a directory since removed. A final `.` or `..` is answered only where
+    its parent is a directory, as the crate's.
+
+**Confirmed by the repository owner, 2026-12-12.** Readings that
+RFC-0025 revision 13 made where no ruling spoke, answering its twelfth
+review (`docs/rfc/reviews/RFC-0025-review-2026-12-12-r4.md`, N11 and M2):
+
+14. `console.table` checks elements in order and reports the first
+    refusal; an element's kind is checked before its cells, and element
+    1's kind sets what the others must be.
+15. A `string.style` style naming two colours, or two backgrounds, is
+    `STRING.STYLE returns: style <style> names two colours`.
+16. An empty `string.style` style answers the text unchanged.
