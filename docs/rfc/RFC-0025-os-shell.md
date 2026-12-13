@@ -1,6 +1,6 @@
 # RFC-0025: Bund as an operating-system shell
 
-- Status: **Draft**, revision 10 (2026-12-12). Revision 1 (`3d9df19`) was
+- Status: **Draft**, revision 12 (2026-12-12). Revision 1 (`3d9df19`) was
   reviewed in `docs/rfc/reviews/RFC-0025-review-2026-12-10.md`, revision 2
   (`d9dc87b`) in `docs/rfc/reviews/RFC-0025-review-2026-12-11.md`,
   revision 3 (uncommitted) in
@@ -13,7 +13,10 @@
   `docs/rfc/reviews/RFC-0025-review-2026-12-11-r7.md`, and revision 8
   (uncommitted) in `docs/rfc/reviews/RFC-0025-review-2026-12-11-r8.md`,
   and revision 9 (`b9f60aa`) in
-  `docs/rfc/reviews/RFC-0025-review-2026-12-12.md`. Appendices A to I
+  `docs/rfc/reviews/RFC-0025-review-2026-12-12.md`, and revision 10
+  (`0a630ea`) in `docs/rfc/reviews/RFC-0025-review-2026-12-12-r2.md`,
+  and revision 11 (`61bfeca`) in
+  `docs/rfc/reviews/RFC-0025-review-2026-12-12-r3.md`. Appendices A to K
   map each finding to the passage that answers it. The appendices are a
   record: a line number in one is as of the revision it answered, and
   the body is what holds now.
@@ -75,7 +78,7 @@
 - **Ruling: D311**, **RESOLVED** by the repository owner on 2026-12-12,
   each row as recommended (the eighth review's M1-M4 and N14). `fs.glob`
   matches literal components by exact name; never answers `.` or `..`
-  for a component that starts with `.`;
+  for a pattern component;
   answers `[ ]` for a missing prefix; does not follow a linked directory
   under `**`; treats a trailing `**` as the crate does. `console.table`
   follows R14 with no `comfy-table` styling or terminal check. In a
@@ -84,12 +87,19 @@
 - **Ruling: D312**, **RESOLVED** by the repository owner on 2026-12-12
   (the ninth review's M3 and M2). `fs.glob` refuses a non-UTF-8 name only
   where an answer could be lost: a pattern component matched against its
-  directory, or `**` about to descend into it. `console.table` bolds the
-  header text of a LIST of MAPs and nothing else. Marked **[D312]**. The
-  owner also confirmed four readings recorded under D312: a literally
-  named linked base of `**` is entered; a component's error position
-  counts in the operand; `"sub//"` answers `sub`; in a removed directory
-  `fs.glob` answers what reading `.` gives.
+  directory, or `**` that would answer it or descend into it.
+  `console.table` bolds the header text of a LIST of MAPs and nothing
+  else. Marked **[D312]**. The owner also confirmed six readings recorded
+  under D312, all on 2026-12-12: a literally named linked base of `**` is
+  entered; a component's error position counts in the operand; `"sub//"`
+  answers `sub`; in a removed directory `fs.glob` answers what reading
+  `.` gives; a non-UTF-8 link to a directory that `**` would answer is
+  refused; and a non-UTF-8 name no component could answer, a dot name
+  under a component without a leading literal `.` or a non-directory
+  where a directory is needed, is passed over. It further confirmed, on the same
+  day, six readings revision 12 made: `"."` after `fs.cd` into a removed
+  directory answers `[ ]`; and `console.table`'s column order, cell text,
+  empty cells, refusals, and `""` for an operand with no columns (§S7).
 - Ruling these does not accept the RFC.
 - Source: `docs/research/08-os-shell.md`. Its measurements were made on
   `target/release/bund2` 0.61.0, macOS, 2026-12-10. So were this
@@ -912,7 +922,7 @@ answers an INTEGER. Three words are added:
 | Word | Effect | Does |
 |---|---|---|
 | `filter` | opaque(2) | `[ … ] { pred } filter` keeps the elements for which the lambda leaves `true`, in order. The same operand shape as `map` (`map_word` in `seq.rs`). A body that leaves anything other than a BOOL is `FILTER returns: the lambda left <type>, not a BOOL`. |
-| `pipe` | opaque(2) | `<LIST> [ stage₁ stage₂ … ] pipe` runs each stage with the current LIST on top of the **current stack**. Other stacks and the workbench are not counted. A stage must leave exactly one value more than it found beneath it, and that value must be a LIST: `PIPE returns: stage 2 left no LIST`. A LIST longer than the bound **fails**: `PIPE returns: stage 2 left 120000 values, over the bound of 100000` **[Q4 C]**. The input LIST is checked before stage 1. A stage is a LAMBDA, or a STRING naming a word **[R10]**, which is dispatched exactly as a CALL of that name is, through `Vm::apply`, in RFC-0002's order: command, `autoadd`, `$`, alias, lambda, native (`docs/rfc/RFC-0002-symbols-and-words.md:206-221`; `Interp::dispatch` in `crates/bund2-interp/src/lib.rs`). An unknown name is `PIPE returns: stage 2: <name> not registered` **[R18, D305]**. Under `autoadd`, a CALL is appended into the value beneath (the `autoadd` arm of `dispatch`, `crates/bund2-interp/src/lib.rs`), so a STRING stage appends a CALL to the LIST, which passes the stage check; that follows from "exactly as a CALL", and criterion 13 pins it. |
+| `pipe` | opaque(2) | `<LIST> [ stage₁ stage₂ … ] pipe` runs each stage with the current LIST on top of the **current stack**. Other stacks and the workbench are not counted. A stage must leave exactly one value more than it found beneath it, and that value must be a LIST: `PIPE returns: stage 2 left no LIST`. A LIST longer than the bound **fails**: `PIPE returns: stage 2 left 120000 values, over the bound of 100000` **[Q4 C]**. The input LIST is checked before stage 1. A stage is a LAMBDA, or a STRING naming a word **[R10]**, which is dispatched exactly as a CALL of that name is, through `Vm::apply`, in RFC-0002's order: command, `autoadd`, `$`, alias, lambda, native (`docs/rfc/RFC-0002-symbols-and-words.md:206-222`; `Interp::dispatch` in `crates/bund2-interp/src/lib.rs`). An unknown name is `PIPE returns: stage 2: <name> not registered` **[R18, D305]**. Under `autoadd`, a CALL is appended into the value beneath (the `autoadd` arm of `dispatch`, `crates/bund2-interp/src/lib.rs`), so a STRING stage appends a CALL to the LIST, which passes the stage check; that follows from "exactly as a CALL", and criterion 13 pins it. |
 | `pipe.bound` | 1 → 0 | Sets the VM's bound, a positive INTEGER. Anything else is `PIPE.BOUND returns: the bound must be a positive INTEGER`. The default is 1 048 576 values **[R11]**. It lives in the context, so a `vm.spawn` child inherits it (criterion 13). |
 
 **The order is the LIST's**, so nothing is reversed. A producer is any word
@@ -981,7 +991,9 @@ exists (`:935-936`), which a case-insensitive volume answers for any case
 And a `cwd` joined into a pattern turns its `[`, `*` and `?` into
 metacharacters. So `fs.glob` does not call `glob::glob`:
 
-- **Compiling.** The whole operand is compiled first with
+- **Compiling.** Every component is compiled before the walk reads
+  anything, so a pattern that cannot compile is refused even where its
+  first directory is missing. The whole operand is compiled first with
   `glob::Pattern::new`, so a pattern the crate rejects is
   `FS.GLOB returns: <pattern>: <the crate's error>`, its position counted
   in the operand. It is then split at every `/`, as the crate's walk splits
@@ -991,8 +1003,10 @@ metacharacters. So `fs.glob` does not call `glob::glob`:
   operand (`"x/a[/]b"` fails at 3, where the crate says 1). Positions are
   in characters, as the crate counts them (`pattern.chars()`,
   `glob-0.3.4/src/lib.rs:613`), so the offset is the component's
-  character offset, not its byte offset: `"é/a["` fails at 3. Empty components, from a doubled `/`,
-  are dropped.
+  character offset, not its byte offset: `"é/a[/]b"` compiles whole, and
+  its component `a[` fails at 3, not 4. (`"é/a["` fails at 3 too, but
+  in the whole-operand compile, before any component exists.) Empty
+  components, from a doubled `/`, are dropped.
 - **Literal and pattern components.** A component holding none of `*`,
   `?` and `[` is **literal**, the crate's own test (`has_metachars`,
   `:612-735`). Every other component is a `glob::Pattern`, matched with
@@ -1006,7 +1020,7 @@ metacharacters. So `fs.glob` does not call `glob::glob`:
   no read permission is refused where the crate would join through it.
   `.` and `..` are joined, never read. Names are compared as bytes, not
   as the volume compares them: on APFS, which matches names in either
-normal form, an NFC
+  normal form, an NFC
   `"café/*.txt"` does not find a directory stored as NFD, where
   `fs.exists` and the crate do (measured by the ninth review).
 - **Where the walk starts.** A relative pattern starts at `.`, resolved
@@ -1025,8 +1039,15 @@ normal form, an NFC
   `"./"` answers `[ . ]` there on macOS (measured by the ninth and tenth
   reviews), so `fs.glob` answers values where `fs.cwd` refuses. After
   `fs.cd` into a directory the program then removed, the start is
-  `cwd.join(".")`, which is missing, so by the rule above `"*"` and
-  `"./"` both answer `[ ]`. Linux was not measured.
+  `cwd.join(".")`, which is missing, so by the rule above `"*"`, `"./"`
+  and `"."` all answer `[ ]`; a final `.` is joined and answered only
+  where the joined path exists, as the crate's (`:935-936`), so in a
+  removed `Inherited` directory `"."` answers `[ . ]`, as `"./"` does.
+  Linux was not measured: whether reading a removed directory there ends
+  with no names or fails, and so whether `"*"` answers `[ ]` or is
+  refused, depends on the C library's `readdir` **[UNGROUNDED]**
+  (`docs/registers/open-questions.md`, Q74). Criterion 14's test answers
+  it on CI, and this passage is corrected if Linux differs.
 - **Dot names [D310 row 2, D311 row 2].** A name that starts with `.`
   matches only a component that itself starts with a literal `.`. So `*`,
   `?`, `[…]` and `**` skip dot files and do not descend into dot
@@ -1051,8 +1072,13 @@ normal form, an NFC
   or when `**` would answer it or descend into it, a link to a directory
   included (D312's confirmed reading 5). A literal lookup passes over it,
   since a STRING literal cannot equal it, and so does `**` for a file it
-  would neither answer nor descend into. So on Linux `"a.txt"` is not
-  refused because of a non-UTF-8 sibling.
+  would neither answer nor descend into. A pattern component also passes
+  over a name it could not answer, decided without matching the name
+  (D312's confirmed reading 6): one whose first byte is `.` under a
+  component that does not start with a literal `.`, and one that is not a
+  directory, a link followed, where the component is followed by another
+  or by a trailing `/`. So on Linux `"a.txt"` is not refused because of a
+  non-UTF-8 sibling, nor `"*"` because of a hidden `.\xff` file.
 - **Answers.** Each answer is the literal prefix as the program wrote it,
   joined to the names matched after it, with doubled `/`s dropped and
   `.` and `..` kept where written. Nothing is stripped or re-rooted. So
@@ -1115,8 +1141,8 @@ lists, with the reporter's measured answer beside each.
 
 | Word | Effect | Does |
 |---|---|---|
-| `string.style` | 2 → 1 | `"text" "bold red" string.style` answers the text wrapped in escapes, or unchanged when colour is off. A style is space-separated names: `bold`, `dim`, `italic`, `underline`, the eight colours, `bright-` forms of each, and `on-` forms for backgrounds. An unknown name is `STRING.STYLE returns: unknown style <name>`. Ungated **[D303]**. |
-| `console.table` | 1 → 1 | A LIST of MAPs, or a LIST of LISTs, answered as a STRING **[R15]**, drawn with `comfy-table`. For MAPs the columns are the union of keys in first-seen order. When standard output is a terminal, the table is bounded by its width from `terminal_size_of(stdout)`, as `term.size` reads it, and not by `COLUMNS`, which the reporter uses for its own tables (`terminal_width` in `report.rs`); off a terminal it is not bounded. Without colour it keeps its borders and has no escapes. **It uses no `comfy-table` styling and no `comfy-table` terminal check [D311 row 8]:** `comfy-table` styles through `crossterm`, which reads the process's `NO_COLOR` once for the whole process (`crossterm-0.29.0/src/style/types/colored.rs:75-101`), and checks the process's standard output itself (`is_tty`, `comfy-table-7.2.2/src/table.rs:360-375`). So `console.table` calls `force_no_tty`, `set_content_arrangement(ContentArrangement::Dynamic)` and `set_width` itself (`table.rs:339`, `:297`, `:255`); under the default, `Disabled` (`:66`), the width is ignored (`src/utils/arrangement/mod.rs:46-53`). It renders plain text. **The header [D312 row 2]:** a LIST of MAPs has a header row, its keys; a LIST of LISTs has none, and so no escapes. The preset is `UTF8_FULL`, as Bund2's other tables use (`report.rs`, `console.rs`). When `os::colour` says on, the text of each header cell, on each line it is rendered on, is wrapped in SGR `1` (bold) and SGR `22`; borders, padding and fill are not, so with the escapes removed the output equals the plain output byte for byte, and `comfy-table` measures only plain text. `comfy-table` exposes no arranged column widths (its `utils` module is private, and `column_max_content_widths`, `table.rs:732`, gives unwrapped widths), so the cells are found in the rendered STRING: each column's span is read from the top border, between its corner and junction characters, in display columns (`unicode-width`, as `comfy-table` measures). A header line is any line between the top border and the line the preset draws under the header. On each, a cell's text is its span without the padding space at each side and with the trailing fill removed; a cell with no text on a line gets no escapes there. Reading spans by column, not by splitting on `│`, keeps a key that holds `│` or a wide character right. Ungated **[D303]**. |
+| `string.style` | 2 → 1 | `"text" "bold red" string.style` answers the text wrapped in escapes, or unchanged when colour is off. A style is space-separated names: `bold`, `dim`, `italic`, `underline`, the eight colours, `bright-` forms of each, and `on-` forms for backgrounds. An unknown name is `STRING.STYLE returns: unknown style <name>`. It writes its escapes itself, as `console.table` does, and never styles through `crossterm`, whose colour state is process-wide (R14, D311 row 8). Ungated **[D303]**. |
+| `console.table` | 1 → 1 | A LIST of MAPs, or a LIST of LISTs, answered as a STRING **[R15]**, drawn with `comfy-table`. For MAPs the columns are the first MAP's keys, then each later MAP's new keys, appended; a MAP is a `BTreeMap` (`Payload::Map` in `crates/bund2-value/src/lib.rs`), so within one MAP its keys come in byte order, not the order the program wrote them. A cell is the value's text as `print` writes it (`as_text` in `console.rs`), a STRING without quotes; a value `print` refuses is refused the same way, with `CONSOLE.TABLE` as the prefix. A MAP without one of the columns' keys, and a LIST shorter than the longest, gets empty cells. An operand that is not a LIST is `CONSOLE.TABLE returns: the operand is <type>, not a LIST`; an element that is neither a MAP nor a LIST, a VALUEMAP included, is `CONSOLE.TABLE returns: element <n> is <type>, not a MAP or a LIST`; a LIST mixing the two is `CONSOLE.TABLE returns: element <n> is <type>, where element 1 is <type>`, counting from 1. `[ ]`, and an operand with no columns, such as `[ {} ]` or `[ [ ] ]`, answers `""`. When standard output is a terminal, the table is bounded by its width from `terminal_size_of(stdout)`, as `term.size` reads it, and not by `COLUMNS`, which the reporter uses for its own tables (`terminal_width` in `report.rs`); off a terminal it is not bounded. Without colour it keeps its borders and has no escapes. **It uses no `comfy-table` styling and no `comfy-table` terminal check [D311 row 8]:** `comfy-table` styles through `crossterm`, which reads the process's `NO_COLOR` once for the whole process (`crossterm-0.29.0/src/style/types/colored.rs:75-101`), and checks the process's standard output itself (`is_tty`, `comfy-table-7.2.2/src/table.rs:360-375`). So `console.table` calls `force_no_tty`, `set_content_arrangement(ContentArrangement::Dynamic)` and `set_width` itself (`table.rs:339`, `:297`, `:255`); under the default, `Disabled` (`:66`), the width is ignored (`src/utils/arrangement/mod.rs:46-53`). It renders plain text. **The header [D312 row 2]:** a LIST of MAPs has a header row, its keys; a LIST of LISTs has none, and so no escapes. The preset is `UTF8_FULL` with the `UTF8_ROUND_CORNERS` modifier, as Bund2's other tables are drawn (`draw_box_rows` in `console.rs`, `report.rs`, `terminal.rs`). When `os::colour` says on, the text of each header cell, on each line it is rendered on, is wrapped in SGR `1` (bold) and SGR `22`; borders, padding and fill are not, so with the escapes removed the output equals the plain output byte for byte, and `comfy-table` measures only plain text. `comfy-table` exposes no arranged column widths (its `utils` module is private, and `column_max_content_widths`, `table.rs:732`, gives unwrapped widths), so the cells are found in the rendered STRING: each column's span is read from the top border, between its corner and junction characters, in display columns (`unicode-width` 0.2.2, the version `comfy-table` measures with and `bund2-stdlib` already uses, `Cargo.lock:1046-1054,5075-5076`). A header line is any line between the top border and the line the preset draws under the header. On each, a cell's text is its span without the padding space at each side and with the trailing fill removed; a cell with no text on a line gets no escapes there. Reading spans by column, not by splitting on a border character (`UTF8_FULL` draws `│` at the outer borders and `┆` between cells, `comfy-table-7.2.2/src/style/presets.rs:96`), keeps a key that holds `│` or a wide character right. Ungated **[D303]**. |
 | `term.is_tty` | 0 → 1 | BOOL: is standard output a terminal. Gated. |
 | `term.size` | 0 → 1 | A MAP `{columns, rows}` of **standard output's** terminal, through `terminal_size_of(stdout)`, because the size wanted is that of the stream the program is printing to. Not `terminal_size()`, which falls back to stderr and then stdin (`terminal_size-0.4.4/src/unix.rs:4-19`), and so answers a size when stdout is a pipe. Off a terminal it is `TERM.SIZE returns: standard output is not a terminal`. Gated. |
 | `eprint`, `eprintln` | 1 → 0 | Write a value's text to standard error through `out::stderr`. This is the program's own output, as `print`'s is. Unlike `print`, a failed write is silent: `out::stderr` drops it, "there is no stream left to report it on" (`stderr` in `crates/bund2-api/src/out.rs`; `print`'s, through `stdout`, reports). It is not a diagnostic, which still goes through `Vm::report` (D36). Ungated **[R16]**. |
@@ -1205,7 +1231,9 @@ the test's design does not depend on it, and A7 states it.
 | `fs.cd` while `Inherited` after the program removed its own directory | **New word**: `OLDPWD` is unset in the VM's `env`, and the move happens when the target resolves (§S2). |
 | `fs.glob` over a name that is not UTF-8, a directory it cannot read, a dot name, or after `fs.cd` into a directory whose name holds `[`, `*` or `?` | **New word**: refused, refused, not matched by a component that does not start with a literal `.`, and matched in the VM's directory with its name never read as a pattern (§S6, D310). |
 | `fs.glob` with a wrong-case literal on a case-insensitive volume; `".*"`; a missing or non-directory prefix; `**` over a linked directory or a link cycle; a trailing `**` | **New word**: no match; the dot names without `.` and `..`; `[ ]`; not descended; the directories below, not the base (§S6, D311). |
-| `fs.glob` with a non-UTF-8 name beside a literal it looks up (Linux); an NFC literal for an NFD name (APFS); `**` meeting a linked directory; in a removed `cwd`; `"sub//"`, `"/"`, `"."` | **New word**: not refused; no match; answered, not entered; `.` read as the system answers; `sub`, `/`, `.` (§S6, D311, D312). |
+| `fs.glob` with a non-UTF-8 name beside a literal it looks up (Linux); an NFC literal for an NFD name (APFS); `**` meeting a linked directory; in a removed `cwd`; `"sub//"`, `"/"`, `"."` | **New word**: not refused; no match; answered, not entered; `.` read as the system answers, and `[ ]` after `fs.cd` into a directory since removed; `sub`, `/`, `.` (§S6, D311, D312). |
+| `fs.glob` with a non-UTF-8 dot name under a component without a leading literal `.`, or a non-UTF-8 non-directory where a directory is needed (Linux) | **New word**: passed over, not refused (§S6, D312's confirmed reading 6). |
+| `console.table` over a VALUEMAP, a non-LIST, a LIST mixing MAPs and LISTs, a MAP missing a key, a short LIST, `[ ]` | **New word**: refused, refused, refused, an empty cell, empty cells, `""` (§S7). |
 | `console.table` over a LIST of LISTs with colour on | **New word**: no header, no escapes (§S7, D312). |
 | `fs.tempdir` with the VM's `TMPDIR` unset or empty and the process's set | **New word**: under `/tmp`, never the process's `TMPDIR` (§S6). |
 | `console.table` with the process's `NO_COLOR` set and the VM's unset | **New word**: coloured as `os::colour` decides from the VM's `env`; `crossterm`'s process-wide read does not reach it (§S7, D311 row 8). |
@@ -1307,9 +1335,11 @@ the test's design does not depend on it, and A7 states it.
   that are not UTF-8; dot names, and `.` and `..`; an unreadable
   directory; a kept leading `./`; a literal component's case and its
   Unicode normal form; `**` over a linked directory; `"sub//"`, which
-  answers `sub`; an error position, counted in the whole operand; and a
-  removed directory after `fs.cd`, which answers `[ ]` for `"./"`. Criterion 14 compares the two on UTF-8 trees without
-  those cases, on a case-sensitive volume. Reading a directory to find a
+  answers `sub`; a component's error position, counted in the whole
+  operand; and a removed directory after `fs.cd`, which answers `[ ]` for
+  `"./"`. Criterion 14 compares the two on patterns that avoid those
+  cases, which name only existing case, so the comparison holds on a
+  case-insensitive volume as on a case-sensitive one. Reading a directory to find a
   literal also meets every sibling's name and needs read permission on
   every directory of the path; §S6 states both.
 - **A17.** CI's tests do not run as root, so a mode-`000` directory is
@@ -1610,7 +1640,10 @@ words that milestone has added so far.
     as a child: `std::env::current_exe()`, with `--exact` and this test's
     name so that only it runs, `current_dir` set to the tree, and an
     environment variable selecting the child half, which computes both
-    answers and compares them. Without the filter the child would run the
+    answers and compares them. The test's name is built from
+    `module_path!()`, and the parent fails unless the child reports that
+    exactly one test ran (`running 1 test`), since libtest exits 0 when
+    its filter matches nothing. Without the filter the child would run the
     whole suite in the tree, where the palette's `"A"` (A13) names `a/`
     on a case-insensitive volume:
     `"*.txt"` → `[ a.txt ]`; `".*.txt"` → `[ .hidden.txt ]`;
@@ -1626,15 +1659,19 @@ words that milestone has added so far.
     APFS an NFC `"café/*.txt"` answers `[ ]` for an NFD directory;
     on Linux `"a.txt"` beside a non-UTF-8 sibling answers `[ a.txt ]`,
     and `"*"` there is refused, as `"**"` is over a non-UTF-8 link to a
-    directory; `".*"` answers
+    directory, while `"*"` beside only a non-UTF-8 dot file, and
+    `"*/x"` beside only a non-UTF-8 file, are not refused; `".*"` answers
     the dot names without `.` and `..`; `"nope/*.txt"` and `"a.txt/*"`
     answer `[ ]`; `"**/a.txt"` answers exactly `[ a.txt sub/a.txt ]`,
     never `d/up/…`; `"d/**"` answers `[ d/up ]`, the link answered and
     not entered; `"d/up/*.txt"` answers `[ d/up/a.txt ]`, a linked base
-    named literally being entered; `"x/a[/]b"` is refused at position 3,
+    named literally being entered; `"x/a[/]b"` is refused at position 3
+    though `x/` is missing, `"é/a[/]b"` at 3 (a byte offset would say 4),
     and `"é/a["` at 3; in a subprocess whose directory the program
-    removed (A9), `"*"` answers `[ ]` and `"./"` `[ . ]`, and after `fs.cd`
-    into a directory it then removes, both answer `[ ]`; `"sub/**"` answers the
+    removed (A9), `"*"` answers `[ ]` and `"./"` and `"."` `[ . ]` on
+    macOS, and on Linux the test records what `"*"` gives and Q74 is
+    closed from it; after `fs.cd` into a directory it then removes,
+    `"*"`, `"./"` and `"."` answer `[ ]`; `"sub/**"` answers the
     directories below `sub` (`[ sub/deep ]`), not `sub`; `"a/**/**/x"`
     answers `[ a/b/x ]` once; `"sub//"`, `"/"` and `"."` answer `[ sub ]`,
     `[ / ]` and `[ . ]`.
@@ -1682,7 +1719,14 @@ words that milestone has added so far.
       `\n` so that the header spans two lines and another key is blank
       on the second: its output equals the plain output with SGR `1` and
       `22` around each header cell's text and nowhere else (D312 row 2),
-      and over a LIST of LISTs it has no escapes;
+      the expected header lines, escapes included, written in the test as
+      literals and not derived by the word's own span routine; over a
+      LIST of LISTs it has no escapes;
+    - `console.table`'s refusals: a non-LIST, a VALUEMAP element, a LIST
+      mixing MAPs and LISTs, and a cell `print` refuses; its empty cells
+      for a missing key and a short LIST; its `""` for `[ ]` and
+      `[ {} ]`; and its column order for MAPs written in different key
+      orders;
     - with `NO_COLOR=1` in the subprocess's own environment, unset in the
       VM's and `CLICOLOR_FORCE=1` set by `env.set`, `"bold red"
       string.style`'s output equals, byte for byte, the same call's
@@ -1715,7 +1759,9 @@ words that milestone has added so far.
     on. **The owner's terminal run** is the part CI cannot do: at a
     terminal on the owner's macOS machine, R22's terminal branch (criterion
     7), every row of criterion 15's table on both the reporter and
-    `os::colour`, and escapes appearing on a terminal. Its result is
+    `os::colour`, escapes appearing on a terminal, and a LIST of MAPs
+    wider than the terminal, which `console.table` wraps to its width
+    with the header bold on each wrapped line. Its result is
     stated in the milestone's commit message.
 19. **No panic, and citations hold** *(per milestone)*. `cargo clippy
     --workspace --all-features -- -D warnings` passes under the
@@ -1755,7 +1801,8 @@ gave `fs.glob` its own walk, kept dot names from `*`, and narrowed
 `console.table`'s colour, `cite`'s register line and R27's general
 reading, and D312 read R20 for `fs.glob`'s walk and named
 `console.table`'s header style, its fifth confirmed reading covering a
-link that `**` answers. None remains open. Q73 (§S3, Linux's `$0`
+link that `**` answers and its sixth passing over a name no component
+could answer. None remains open. Q73 (§S3, Linux's `$0`
 for a script) is an ungrounded fact, not a decision, and criterion 6
 answers it. R1–R27 are kept here as the index
 to the **[R*n*]** marks:
@@ -2091,3 +2138,27 @@ kept as the record of what was not chosen.
 | N11 A18 and CLAUDE.md | A18; `cite`'s comment in `run` (`xtask/src/cite/mod.rs`) |
 | N12 "normalises" | §S6 |
 | N13 criterion 19's list | criterion 19 |
+
+## Appendix K: the eleventh review, finding by finding
+
+`docs/rfc/reviews/RFC-0025-review-2026-12-12-r3.md`.
+
+| Finding | Answered in |
+|---|---|
+| M1 the character offset's test | §S6, "Compiling": `"é/a[/]b"` at 3, not 4; criterion 14 |
+| N1 the header | the status line, the review list, "A to K", D311's "for a pattern component", D312's summary |
+| N2 the fifth reading's date | a dated note under D312 (owner, 2026-12-12): ruled 2026-12-12 |
+| N3 a name no component could answer | D312's confirmed reading 6 (B): passed over; §S6, "Not UTF-8"; Preservation; criterion 14 |
+| N4 Linux in a removed `cwd`, and `"."` | §S6, "No match is a value": `[UNGROUNDED]`, Q74, `"."` in both cases (owner, D312 reading 7); criterion 14 |
+| N5 compile order | §S6, "Compiling": every component before the walk; criterion 14 (`x/` missing) |
+| N6 a child that runs nothing | criterion 14: `module_path!()`, `running 1 test` |
+| N7 literal header bytes | criterion 15 |
+| N8 the preset and the separator | `console.table`'s row: `UTF8_ROUND_CORNERS` (owner, 2026-12-12), `┆` |
+| N9 cells, order, refusals | `console.table`'s row; Preservation; criterion 15; confirmed by the owner under D312, readings 8-12 |
+| N10 A16's phrases | A16 |
+| N11 Preservation's removed `cwd` | Preservation |
+| N12 the terminal bound | criterion 18 |
+| N13 RFC-0002's range | `pipe`'s row: `:206-222` |
+| N14 indentation | §S6 |
+| §7 4 `string.style` and `crossterm` | `string.style`'s row: it writes its escapes itself |
+| §7 6 `unicode-width` | `console.table`'s row: 0.2.2 |

@@ -20032,3 +20032,43 @@ answers without entering, so on Linux a non-UTF-8 name of such a link
 would have been dropped with no word. Row 1 reads "where `**` would
 answer or descend into it": such a name is refused, which is row 1's own
 principle, where an answer could be lost.
+
+*Note, 2026-12-12.* The fifth reading above is headed 2026-12-13. The
+owner ruled it on 2026-12-12, and `61bfeca`, which records it, is dated
+2026-12-12; the heading's date is an error. Raised by RFC-0025's
+eleventh review (`docs/rfc/reviews/RFC-0025-review-2026-12-12-r3.md`,
+N2).
+
+**Confirmed by the repository owner, 2026-12-12.** A sixth reading, from
+RFC-0025's eleventh review (`docs/rfc/reviews/RFC-0025-review-2026-12-12-r3.md`,
+N3), option **B**. Row 1 refused a non-UTF-8 name wherever a pattern
+component reads its directory, including names the component could never
+answer, so on Linux a hidden non-UTF-8 file refused `"*"` though nothing
+could be lost. By row 1's principle, as the fifth reading applied it, a
+pattern component passes over a non-UTF-8 name it could not answer,
+decided without matching the name: one whose first byte is `.` under a
+component that does not start with a literal `.` (D310 row 2), and one
+that is not a directory, a link followed, where the component is
+followed by another or by a trailing `/`.
+
+**Confirmed by the repository owner, 2026-12-12.** Readings that
+RFC-0025 revision 12 made where no ruling spoke, answering its eleventh
+review (`docs/rfc/reviews/RFC-0025-review-2026-12-12-r3.md`, N4 and N9):
+
+7. After `fs.cd` into a directory the program then removed, `"."`
+   answers `[ ]`; in a removed `Inherited` directory it answers `[ . ]`,
+   as `"./"` does. A final `.` is answered only where the joined path
+   exists.
+8. `console.table`'s columns for MAPs are the first MAP's keys, then each
+   later MAP's new keys appended; within one MAP, byte order, since a MAP
+   is a `BTreeMap`.
+9. A cell is the value's text as `print` writes it; a value `print`
+   refuses is refused the same way, with `CONSOLE.TABLE` as the prefix.
+10. A MAP missing a column's key, and a LIST shorter than the longest,
+    gets empty cells.
+11. `console.table` refuses an operand that is not a LIST, an element
+    that is neither a MAP nor a LIST (a VALUEMAP included), and a LIST
+    mixing MAPs and LISTs, each with its own `CONSOLE.TABLE returns: …`
+    text.
+12. `[ ]`, and an operand with no columns (`[ {} ]`, `[ [ ] ]`), answers
+    `""`.
