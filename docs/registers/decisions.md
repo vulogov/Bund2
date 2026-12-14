@@ -20007,7 +20007,10 @@ has a header.
 - Amends: nothing. Row 1 is a reading of R20 for the walk D311 row 1
   created; row 2 applies R14.
 - Status: **RESOLVED** by the repository owner, 2026-12-12: row 1 **B**;
-  row 2 **A**.
+  row 2 **A**; `string.style`'s escapes **A** (2026-12-12, corrected
+  2026-12-13) and a `console.table` cell's escapes **A** (2026-12-13),
+  both below; and three more on 2026-12-13, below: a `metadata` error
+  **B**, `"red red"` **A**, a bad style on an empty text **A**.
 
 | | Question | Options | Ruled |
 |---|---|---|---|
@@ -20108,3 +20111,80 @@ review (`docs/rfc/reviews/RFC-0025-review-2026-12-12-r4.md`, N11 and M2):
 15. A `string.style` style naming two colours, or two backgrounds, is
     `STRING.STYLE returns: style <style> names two colours`.
 16. An empty `string.style` style answers the text unchanged.
+
+*Note, 2026-12-13.* Reading 13's rule, a final `.` or `..` answered only
+where its parent is a directory (`glob-0.3.4/src/lib.rs:908`, `:926`,
+`:933`), replaces reading 7's last sentence, "answered only where the
+joined path exists". The two agree on every case measured. Raised by
+RFC-0025's thirteenth review (`docs/rfc/reviews/RFC-0025-review-2026-12-13.md`,
+N1).
+
+**Ruled by the repository owner, 2026-12-13**, from the same review, M1,
+option **A**. The 2026-12-12 ruling on `string.style`'s escapes said a
+styled piece "nests inside another without ending the outer style". An
+SGR reset returns to the terminal's default, not to an outer style, so
+that holds only where the two pieces share no reset: `bold` and `dim`
+(22), `italic` (23), `underline` (24), a colour (39), a background (49).
+`red` inside `blue` closes with 39 and leaves the default colour, and
+`bold` inside `bold` closes with 22 and ends both. The bytes are kept;
+the stated reason is corrected. Not taken: re-sending the opening codes
+after a reset inside the text, and closing with SGR 0.
+
+**Ruled by the repository owner, 2026-12-13**, from the same review, M2,
+option **A**. A `console.table` cell holding escapes, such as
+`string.style`'s output, passes through unchanged and is measured as
+text: `comfy-table` counts its escape bytes as columns
+(`unicode-width-0.2.2/src/lib.rs:122`), so at a terminal the column is
+drawn wider than it shows. Not taken: stripping SGR sequences from
+cells, and `comfy-table`'s `custom_styling` feature, which feature
+unification would turn on for every table in the workspace.
+
+**Confirmed by the repository owner, 2026-12-13.** Two readings from the
+same review (N2, N4):
+
+17. `console.table` checks "neither a MAP nor a LIST" before agreement
+    with element 1, so `[ {} 5 ]` is `element 2 is INTEGER, not a MAP or
+    a LIST`.
+18. `string.style` refuses a bad style whether colour is on or off.
+
+**Confirmed by the repository owner, 2026-12-13.** Readings that
+RFC-0025 revision 14 made where no ruling spoke, answering its thirteenth
+review (`docs/rfc/reviews/RFC-0025-review-2026-12-13.md`, N4):
+
+19. A `string.style` style is split on runs of ASCII whitespace, and its
+    names are lower case, so `"Red"` is an unknown style.
+20. A name given twice is `STRING.STYLE returns: style <style> repeats
+    <name>`.
+21. `red bright-red` names two colours.
+22. A style's refusals are checked left to right and the first is
+    reported.
+23. A text or style that is not a STRING is refused (`the text is
+    <type>, not a STRING`, `the style is <type>, not a STRING`), the
+    style checked first.
+24. An empty text answers itself unchanged, with no escapes.
+
+**Ruled by the repository owner, 2026-12-13**, from RFC-0025's
+fourteenth review (`docs/rfc/reviews/RFC-0025-review-2026-12-13-r2.md`):
+
+- **N2, option B.** In `fs.glob`'s walk, only `ENOENT` and `ENOTDIR` from
+  a path's `metadata` mean missing. Any other error, such as `EACCES`
+  under a directory without search permission or `ELOOP` from a
+  self-link, is a refusal naming the path, by D311 row 3 and row 1's
+  principle, where an answer could be lost. The crate answers nothing
+  (`glob-0.3.4/src/lib.rs:359`). Not taken: any error as "not a
+  directory", as the crate; as B but passing over `ELOOP`.
+- **N3, option A.** At one name that is both a repeat and a second
+  colour (`"red red"`), `string.style` reports the repeat. Not taken:
+  "names two colours" first.
+- **N4a, option A.** The style is checked before the empty text, so
+  `"" "bogus" string.style` is refused; reading 24 holds under a valid
+  style. Not taken: the empty text answered before any check.
+
+**Confirmed by the repository owner, 2026-12-13.** Two readings that
+RFC-0025 revision 15 made where no ruling spoke, from the same review's
+N4:
+
+25. A `string.style` style of only whitespace splits into no names and
+    counts as empty.
+26. In a `string.style` refusal, `<style>` is the style as the program
+    wrote it.

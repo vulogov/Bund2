@@ -433,3 +433,8 @@ Format: `<document> §<section> -> superseded by <RFC> §<section> (<reason>)`
     a pipe". Off a terminal, or with colour off, `console.table` keeps its
     borders and writes no escapes; it is not bounded by a width there.
     RFC-0025 §S7, `console.table`'s row.
+  - *Correction, 2026-12-13* (RFC-0025's thirteenth review, N10): the
+    entry above says `console.table` "is not bounded by a width there",
+    which reads as covering colour off at a terminal. At a terminal it is
+    bounded by the terminal's width whether colour is on or off; only off
+    a terminal is it unbounded.
