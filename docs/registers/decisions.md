@@ -20225,3 +20225,19 @@ N2 and M2:
     directory.
 29. Over a self-link `loop -> loop`, `"*"` answers `[ loop ]`: a final
     pattern component needs no `metadata`.
+
+*Note, 2026-12-14.* The 2026-12-14 shallow-stack ruling narrows D302 R2
+(failures as `<NAME> returns: <reason>`): a stack too shallow for a new
+word's effect is reported in F18's shape, `Stack is too shallow for
+inline <NAME>`, not in R2's. This entry's "Depends on" predates it and
+lists neither D302 R2 nor F18. Raised by RFC-0025's sixteenth review
+(`docs/rfc/reviews/RFC-0025-review-2026-12-14.md`, N6).
+
+**Confirmed by the repository owner, 2026-12-14.** A reading from the
+same review's N2, option **A**:
+
+30. A `**` follows a link only where it would answer it: a final `**`,
+    or a pattern ending in `/`. So `"**"` over a tree holding a
+    self-link is refused, and `"**/a.txt"` there answers as if the link
+    were absent, since a non-final `**` never enters a link. Not taken:
+    every link a `**` meets followed, refusing `"**/a.txt"` too.
