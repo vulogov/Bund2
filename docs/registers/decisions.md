@@ -20241,3 +20241,10 @@ same review's N2, option **A**:
     self-link is refused, and `"**/a.txt"` there answers as if the link
     were absent, since a non-final `**` never enters a link. Not taken:
     every link a `**` meets followed, refusing `"**/a.txt"` too.
+
+*Note, 2026-12-14.* Reading 30's "a pattern ending in `/`" means a `**`
+followed only by a trailing `/` (`"**/"`), which answers directories;
+in `"**/x/"` the `**` is not final and answers nothing, so by the
+reading's own principle it follows no link. Raised by RFC-0025's
+seventeenth review (`docs/rfc/reviews/RFC-0025-review-2026-12-14-r2.md`,
+N1).
