@@ -20248,3 +20248,16 @@ in `"**/x/"` the `**` is not final and answers nothing, so by the
 reading's own principle it follows no link. Raised by RFC-0025's
 seventeenth review (`docs/rfc/reviews/RFC-0025-review-2026-12-14-r2.md`,
 N1).
+
+*Note, 2026-12-14.* In reading 30, "follows a link" means reads its
+target's `metadata`, not descends into it: a `**` never descends into a
+linked directory (D311 row 4), and reads a link's target only where it
+would answer it. Raised by RFC-0025's eighteenth review
+(`docs/rfc/reviews/RFC-0025-review-2026-12-14-r3.md`, N2).
+
+**Confirmed by the repository owner, 2026-12-14.** RFC-0025 revision 19's
+choices answering its eighteenth review
+(`docs/rfc/reviews/RFC-0025-review-2026-12-14-r3.md`, M2 and N2):
+SMYSL's `--noexec` stubs carry SM06, the code its `--noio` stubs carry;
+and the two dated notes above glossing reading 30 (its scope, and what
+"follows" means) are the owner's reading.

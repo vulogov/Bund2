@@ -1,6 +1,6 @@
 # RFC-0025: Bund as an operating-system shell
 
-- Status: **Draft**, revision 18 (2026-12-14). Revision 1 (`3d9df19`) was
+- Status: **Draft**, revision 19 (2026-12-14). Revision 1 (`3d9df19`) was
   reviewed in `docs/rfc/reviews/RFC-0025-review-2026-12-10.md`, revision 2
   (`d9dc87b`) in `docs/rfc/reviews/RFC-0025-review-2026-12-11.md`,
   revision 3 (uncommitted) in
@@ -25,8 +25,9 @@
   `docs/rfc/reviews/RFC-0025-review-2026-12-13-r3.md`, and revision 16
   (`e9d1134`) in `docs/rfc/reviews/RFC-0025-review-2026-12-14.md`, and
   revision 17 (`3ded460`) in
-  `docs/rfc/reviews/RFC-0025-review-2026-12-14-r2.md`.
-  Appendices A to Q
+  `docs/rfc/reviews/RFC-0025-review-2026-12-14-r2.md`, and revision 18
+  (`2bf419d`) in `docs/rfc/reviews/RFC-0025-review-2026-12-14-r3.md`.
+  Appendices A to R
   map each finding to the passage that answers it. The appendices are a
   record: a line number in one is as of the revision it answered, and
   the body is what holds now.
@@ -89,8 +90,8 @@
   each row as recommended (the eighth review's M1-M4 and N14). `fs.glob`
   matches literal components by exact name; never answers `.` or `..`
   for a pattern component;
-  answers `[ ]` for a missing prefix; does not follow a linked directory
-  under `**`; treats a trailing `**` as the crate does. `console.table`
+  answers `[ ]` for a missing prefix; does not descend into a linked
+  directory under `**`; treats a trailing `**` as the crate does. `console.table`
   follows R14 with no `comfy-table` styling or terminal check. In a
   register, `cite` fails only a citation into `reference/`. R27's general
   reading is confirmed. Marked **[D311]**.
@@ -133,7 +134,8 @@
   `string.style`'s whole check order, both under D312, then readings
   28 and 29: a non-UTF-8 name whose `metadata` fails gets the "not
   UTF-8" text, and `"*"` answers a self-link; and reading 30: a `**`
-  follows a link only where it would answer it.
+  reads a link's target only where it would answer it, and never enters
+  one.
 - Ruling these does not accept the RFC.
 - Source: `docs/research/08-os-shell.md`. Its measurements were made on
   `target/release/bund2` 0.61.0, macOS, 2026-12-10. So were this
@@ -625,7 +627,7 @@ today. The cases are:
   unreadable database reports `disk I/O error: Permission denied (os
   error 13)`. **One answer, too:** `graphitesql` keeps the path it was
   opened with (`graphitesql-0.1.7/src/exec/mod.rs:796`) and answers it as
-  the `file` column of `PRAGMA database_list` (`:4178`, `:4568-4573`),
+  the `file` column of `PRAGMA database_list` (`:4178`, `:4569-4573`),
   and of the table-valued `pragma_database_list` (`:30781-30800`;
   `database_list` is in `TVF_PRAGMAS`, `:40347-40359`). Measured by the
   fifth and sixth reviews: both queries answer `file=s.db` today. After
@@ -932,7 +934,11 @@ scope (§S9).
   - `system.shell` and `system.shell.`:
     `bund SYSTEM.SHELL functions disabled with --noexec`;
   - the SMYSL words `--noio` stubs **[R9]**: `bund SMYSL functions disabled
-    with --noexec`.
+    with --noexec`. That is every name `register`'s `noio` branch stubs in
+    `smysl/words.rs`, the four `MODEL_WORDS` under `smysl-model`, which
+    alone link `smysl-provider` and so can reach `api_key_cmd`, and the
+    `smysl` CONDITIONAL's handler included. SMYSL's `noio` gains a
+    `--noexec` sibling with this text, carrying SM06 as `noio` does.
 - **Under both flags**, the `--noio` text is reported **[R7]**.
 - **`--noio` [Q6, D303].** It stubs every new word except exactly ten:
   - `system.path.join`, `.parent` and `.ext` **[R8]**;
@@ -1086,18 +1092,21 @@ metacharacters. So `fs.glob` does not call `glob::glob`:
   Only `ENOENT` and `ENOTDIR` from that `metadata` mean missing; any other
   error, such as `EACCES` under a directory without search permission or
   `ELOOP` from a self-link, is `FS.GLOB returns: <path>: <io error>`,
-  `<path>` as an answer would name it, where the crate answers nothing:
+  `<path>` spelled as `<dir>` is below (`.` or `/` at the walk's start,
+  otherwise as an answer would name it), where the crate answers nothing:
   for a joined path through `from_path` (`:359`, `unwrap_or(false)`), and
   for an entry it lists through `from_dir_entry`, from its `d_type`, or
   for a link from `metadata` with its error dropped (`:341-355`), the
-  next literal then dropped (`:934-936`) (D312, 2026-12-13, which narrows D311
-  row 3's "only"). A non-UTF-8 name whose `metadata` fails gets the
+  next literal then dropped (`:934-936`) (D312, 2026-12-13, which
+  narrows D311 row 3's "only"). A non-UTF-8 name whose `metadata` fails gets the
   "not UTF-8" text, which names only its directory. A `**`
-  follows a link only where it would answer it, a final `**` or one
-  followed only by a trailing `/` (D312 reading 30), so not in `"**/x/"`: so `"**"` over a tree holding
-  a self-link is refused, and `"**/a.txt"` there answers as if the link
-  were absent, since a non-final `**` never enters a link and tells one
-  from its `d_type` or `symlink_metadata` without following it. Once `metadata` says a directory, any
+  follows a link, reading its target's `metadata`, only where it would
+  answer it, a final `**` or one followed only by a trailing `/`, and
+  never enters one (D312 reading 30), so not in `"**/x/"`. So `"**"`
+  over a tree holding a self-link is refused, and `"**/a.txt"` there
+  answers as if the link were absent, since a non-final `**` tells a
+  link from its `d_type` or `symlink_metadata` without following it.
+  Once `metadata` says a directory, any
   error from opening or reading it is a refusal. Besides a `metadata`
   error, a failure to read an existing directory is a refusal:
   `FS.GLOB returns: <dir>: <io error>`, where `<dir>` is `.` for the start
@@ -1147,9 +1156,9 @@ metacharacters. So `fs.glob` does not call `glob::glob`:
   reading 30); a later component matching the link's own name matches
   it, a pattern ending in `/` answers it, and a base
   the program names literally (`"linkdir/**"`) is entered, since the
-  program asked for it; only `**`'s own descent stops at a link. Consecutive `**` count as one, as the crate collapses
-  them (`:427-432`). A trailing `**` answers the directories below its
-  base and not the base, as the crate does (`:447-459`).
+  program asked for it; only `**`'s own descent stops at a link.
+  Consecutive `**` count as one, as the crate collapses them (`:427-432`). A trailing `**` answers the directories below its
+  base and not the base, as the crate does (`:446-457`).
 - **Not UTF-8 [R20, D312 row 1].** A name that is not UTF-8 is
   `FS.GLOB returns: a name in <dir> is not UTF-8` where an answer could
   be lost: when a pattern component is matched against `<dir>`'s names,
@@ -1225,7 +1234,7 @@ lists, with the reporter's measured answer beside each.
 
 | Word | Effect | Does |
 |---|---|---|
-| `string.style` | 2 → 1 | `"text" "bold red" string.style` answers the text wrapped in escapes, or unchanged when colour is off. A style is names separated by whitespace: `bold`, `dim`, `italic`, `underline`; the eight colours `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`; `bright-` forms of each colour; and `on-` and `on-bright-` forms for backgrounds. **The escapes [D312, 2026-12-12]** are 16-colour SGR codes, one `ESC [ n m` per name in the order written: `bold` 1, `dim` 2, `italic` 3, `underline` 4; the colours 30-37 in the order listed, `bright-` 90-97, `on-` 40-47, `on-bright-` 100-107. After the text each is closed by its own reset, in reverse order: 22 for `bold` and `dim`, 23, 24, 39 for a colour, 49 for a background. So `"hi" "bold red" string.style` answers `ESC[1m ESC[31m hi ESC[39m ESC[22m`, without the spaces; SGR 0 is never written. **A reset returns to the terminal's default, not to an outer style [D312, 2026-12-13]**, so a styled piece inside another leaves the outer style in place only where the two share no reset: the groups are `bold` and `dim` (22), `italic` (23), `underline` (24), a colour (39) and a background (49). `red` inside `bold` keeps the bold; `red` inside `blue`, or `bold` inside `bold`, ends the outer one at its close. `console.text.*` writes 24-bit colour and closes with SGR 0 (`colored` in `console_text.rs`), so its red is not `string.style`'s SGR 31, the terminal's palette red. `console.text.*` prints a line and answers nothing, so it can only print a `string.style` piece, never be inside one: the piece's own close (39, say) returns to the default colour, not to `console.text.*`'s, so text after it on that line loses the outer colour; and on a pipe only `console.text.*`'s escapes appear. How SGR 2 beside 1 (`"bold dim"`), and the bright codes, show depends on the terminal. A style is split on runs of ASCII whitespace, so a style of only whitespace is empty, and its names are lower case. In a refusal, `<style>` is the style as the program wrote it. Its refusals, checked left to right with the first reported, a repeat before a second colour at the same name (`"red red"` repeats), and whether colour is on or off (D312 reading 18 and its 2026-12-13 ruling): an unknown name is `STRING.STYLE returns: unknown style <name>`, a name given twice is `STRING.STYLE returns: style <style> repeats <name>`, and a second colour or a second background, `red bright-red` included, is `STRING.STYLE returns: style <style> names two colours`. A text or style that is not a STRING is `STRING.STYLE returns: the text is <type>, not a STRING` or `the style is <type>, not a STRING`, the style checked first. An empty style, or an empty text under a valid style, answers the text unchanged; the style is checked first, so `"" "bogus"` is refused (D312, 2026-12-13). The whole order (D312 reading 27): the style's type, then its names left to right, then the text's type, then the empty-style and empty-text answers; so `5 "bogus"` is `unknown style bogus` and `5 ""` is `the text is INTEGER, not a STRING`. Existing STRING words act on an answer's escape bytes as on any others (`len` counts them; the case words through `case_word` in `library.rs` rewrite them, `string.lower` included, since `convert_case` 0.7.1's default boundaries split a digit from a following letter, so `ESC[1m` becomes `ESC[1 m`: `DIGIT_LOWER`, `convert_case-0.7.1/src/boundary.rs:219-228`, among `defaults()`, `:289-301`, reached from `src/converter.rs:72`), so a program styles last. Colour is judged on standard output, as for every new word (§S7), whatever stream the answer is later written to: `"err" "red" string.style eprintln` writes escapes into a redirected standard error when standard output is a terminal, where the reporter judges each stream for itself (§"Output"). It writes its escapes itself, as `console.table` does, and never styles through `crossterm`, whose colour state is process-wide (R14, D311 row 8). Ungated **[D303]**. |
+| `string.style` | 2 → 1 | `"text" "bold red" string.style` answers the text wrapped in escapes, or unchanged when colour is off. A style is names separated by whitespace: `bold`, `dim`, `italic`, `underline`; the eight colours `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`; `bright-` forms of each colour; and `on-` and `on-bright-` forms for backgrounds. **The escapes [D312, 2026-12-12]** are 16-colour SGR codes, one `ESC [ n m` per name in the order written: `bold` 1, `dim` 2, `italic` 3, `underline` 4; the colours 30-37 in the order listed, `bright-` 90-97, `on-` 40-47, `on-bright-` 100-107. After the text each is closed by its own reset, in reverse order: 22 for `bold` and `dim`, 23, 24, 39 for a colour, 49 for a background. So `"hi" "bold red" string.style` answers `ESC[1m ESC[31m hi ESC[39m ESC[22m`, without the spaces; SGR 0 is never written. **A reset returns to the terminal's default, not to an outer style [D312, 2026-12-13]**, so a styled piece inside another leaves the outer style in place only where the two share no reset: the groups are `bold` and `dim` (22), `italic` (23), `underline` (24), a colour (39) and a background (49). `red` inside `bold` keeps the bold; `red` inside `blue`, or `bold` inside `bold`, ends the outer one at its close. `console.text.*` writes 24-bit colour and closes with SGR 0 (`colored` in `console_text.rs`), so its red is not `string.style`'s SGR 31, the terminal's palette red. `console.text.*` prints a line and answers nothing, so it can only print a `string.style` piece, never be inside one: the piece's own close (39, say) returns to the default colour, not to `console.text.*`'s, so text after it on that line loses the outer colour; and on a pipe only `console.text.*`'s escapes appear. How SGR 2 beside 1 (`"bold dim"`), and the bright codes, show depends on the terminal. A style is split on runs of ASCII whitespace, so a style of only whitespace is empty, and its names are lower case. In a refusal, `<style>` is the style as the program wrote it. Its refusals, checked left to right with the first reported, a repeat before a second colour at the same name (`"red red"` repeats), and whether colour is on or off (D312 reading 18 and its 2026-12-13 ruling): an unknown name is `STRING.STYLE returns: unknown style <name>`, a name given twice is `STRING.STYLE returns: style <style> repeats <name>`, and a second colour or a second background, `red bright-red` included, is `STRING.STYLE returns: style <style> names two colours`. A text or style that is not a STRING is `STRING.STYLE returns: the text is <type>, not a STRING` or `the style is <type>, not a STRING`, the style checked first. An empty style, or an empty text under a valid style, answers the text unchanged; the style is checked first, so `"" "bogus"` is refused (D312, 2026-12-13). The whole order (D312 reading 27): the style's type, then its names left to right, then the text's type, then the empty-style and empty-text answers; so `5 "bogus"` is `unknown style bogus` and `5 ""` is `the text is INTEGER, not a STRING`. Existing STRING words act on an answer's escape bytes as on any others (`len` counts them; the case words through `case_word` in `library.rs` rewrite them, `string.lower` included, since `convert_case` 0.7.1, the version `bund2-stdlib` asks for (`convert_case = "0.7"` in `crates/bund2-stdlib/Cargo.toml`; `Cargo.lock:1088-1089`), splits a digit from a following letter by default, so `ESC[1m` becomes `ESC[1 m`: `DIGIT_LOWER`, `convert_case-0.7.1/src/boundary.rs:219-228`, among `defaults()`, `:289-301`, reached from `src/converter.rs:72`), so a program styles last. Colour is judged on standard output, as for every new word (§S7), whatever stream the answer is later written to: `"err" "red" string.style eprintln` writes escapes into a redirected standard error when standard output is a terminal, where the reporter judges each stream for itself (§"Output"). It writes its escapes itself, as `console.table` does, and never styles through `crossterm`, whose colour state is process-wide (R14, D311 row 8). Ungated **[D303]**. |
 | `console.table` | 1 → 1 | A LIST of MAPs, or a LIST of LISTs, answered as a STRING **[R15]**, drawn with `comfy-table`. For MAPs the columns are the first MAP's keys, then each later MAP's new keys, appended; a MAP is a `BTreeMap` (`Payload::Map` in `crates/bund2-value/src/lib.rs`), so within one MAP its keys come in byte order, not the order the program wrote them. A cell is the value's text as `print` writes it (`as_text` in `console.rs`), a STRING without quotes; a value `print` refuses is refused the same way, with `CONSOLE.TABLE` as the prefix. A MAP without one of the columns' keys, and a LIST shorter than the longest, gets empty cells. An operand that is not a LIST is `CONSOLE.TABLE returns: the operand is <type>, not a LIST`; an element that is neither a MAP nor a LIST, a VALUEMAP included, is `CONSOLE.TABLE returns: element <n> is <type>, not a MAP or a LIST`; a LIST mixing the two is `CONSOLE.TABLE returns: element <n> is <type>, where element 1 is <type>`, counting from 1. Elements are checked in order and the first refusal is reported; an element's kind is checked before its cells, and element 1's kind sets what the others must be. "Neither a MAP nor a LIST" is checked before agreement with element 1 (D312 reading 17), so `[ {} 5 ]` is `element 2 is INTEGER, not a MAP or a LIST` and `[ {} [ ] ]` is `element 2 is LIST, where element 1 is MAP`. **A cell's escapes are text [D312, 2026-12-13]:** a cell holding `string.style`'s output passes through unchanged, and `comfy-table` measures its escape bytes as columns (`UnicodeWidthStr::width`, `unicode-width-0.2.2/src/lib.rs:122`; `width_in_str`, `src/tables.rs:258-263`, counts every character up to U+00A0 as one column, ESC included), so wherever colour is on its column is drawn wider than it shows. At a terminal's width wrapping may cut inside an escape, or between two, leaving the cell's colour running through the right border, the newline and the next left border. Stripping them, or `comfy-table`'s `custom_styling` feature, which would change every table in the workspace, are not taken by this RFC. `[ ]`, and an operand with no columns, such as `[ {} ]` or `[ [ ] ]`, answers `""`. When standard output is a terminal, the table is bounded by its width from `terminal_size_of(stdout)`, as `term.size` reads it, and not by `COLUMNS`, which the reporter uses for its own tables (`terminal_width` in `report.rs`); off a terminal it is not bounded. Without colour it keeps its borders and adds no escapes; a cell's own escapes pass through whatever colour says. **It uses no `comfy-table` styling and no `comfy-table` terminal check [D311 row 8]:** `comfy-table` styles through `crossterm`, which reads the process's `NO_COLOR` once for the whole process (`crossterm-0.29.0/src/style/types/colored.rs:75-101`), and checks the process's standard output itself (`is_tty`, `comfy-table-7.2.2/src/table.rs:360-375`). So `console.table` calls `force_no_tty`, `set_content_arrangement(ContentArrangement::Dynamic)` and `set_width` itself (`table.rs:339`, `:297`, `:255`); under the default, `Disabled` (`:66`), the width is ignored (`src/utils/arrangement/mod.rs:46-53`). It renders plain text. **The header [D312 row 2]:** a LIST of MAPs has a header row, its keys; a LIST of LISTs has none, and so no escapes. The preset is `UTF8_FULL` with the `UTF8_ROUND_CORNERS` modifier, as Bund2's other tables are drawn (`draw_box_rows` in `console.rs`, `report.rs`, `terminal.rs`). When `os::colour` says on, the text of each header cell, on each line it is rendered on, is wrapped in SGR `1` (bold) and SGR `22`; borders, padding and fill are not, so with its SGR `1` and `22` removed the output equals the plain output byte for byte, and `comfy-table` measures only plain text. `comfy-table` exposes no arranged column widths (its `utils` module is private, and `column_max_content_widths`, `table.rs:732`, gives unwrapped widths), so the cells are found in the rendered STRING: each column's span is read from the top border, between its corner and junction characters, in display columns (`UnicodeWidthStr::width` from `unicode-width` 0.2.2, as `comfy-table` measures, `comfy-table-7.2.2/src/utils/formatting/content_split/normal.rs:7-9`; it is the version `comfy-table` locks, `Cargo.lock:1046-1054,5075-5076`, and `bund2-stdlib` already uses, `Cargo.lock:724`; never `width_cjk`, which counts `─` as two). A header line is any line between the top border and the line the preset draws under the header. On each, a cell's text is its span without the padding space at each side and with the trailing fill removed; a cell with no text on a line gets no escapes there. Reading spans by column, not by splitting on a border character (`UTF8_FULL` draws `│` at the outer borders and `┆` between cells, `comfy-table-7.2.2/src/style/presets.rs:96`), keeps a key that holds `│` or a wide character right. Ungated **[D303]**. |
 | `term.is_tty` | 0 → 1 | BOOL: is standard output a terminal. Gated. |
 | `term.size` | 0 → 1 | A MAP `{columns, rows}` of **standard output's** terminal, through `terminal_size_of(stdout)`, because the size wanted is that of the stream the program is printing to. Not `terminal_size()`, which falls back to stderr and then stdin (`terminal_size-0.4.4/src/unix.rs:4-19`), and so answers a size when stdout is a pipe. Off a terminal it is `TERM.SIZE returns: standard output is not a terminal`. Gated. |
@@ -1315,7 +1324,7 @@ the test's design does not depend on it, and A7 states it.
 | `fs.cd` while `Inherited` after the program removed its own directory | **New word**: `OLDPWD` is unset in the VM's `env`, and the move happens when the target resolves (§S2). |
 | `fs.glob` over a name that is not UTF-8, a directory it cannot read, a dot name, or after `fs.cd` into a directory whose name holds `[`, `*` or `?` | **New word**: refused, refused, not matched by a component that does not start with a literal `.`, and matched in the VM's directory with its name never read as a pattern (§S6, D310). |
 | `fs.glob` with a wrong-case literal on a case-insensitive volume; `".*"`; a missing or non-directory prefix; `**` over a linked directory or a link cycle; a trailing `**` | **New word**: no match; the dot names without `.` and `..`; `[ ]`; not descended; the directories below, not the base (§S6, D311). |
-| `fs.glob` with a non-UTF-8 name beside a literal it looks up (Linux); an NFC literal for an NFD name (APFS); `**` meeting a linked directory; in a removed `cwd`, `"."` and `".."` included; `"sub//"`, `"/"`, `"."` | **New word**: not refused; no match; answered, not entered; `.` read as the system answers, and `[ ]` after `fs.cd` into a directory since removed; `sub`, `/`, `.` (§S6, D311, D312). |
+| `fs.glob` with a non-UTF-8 name beside a literal it looks up (Linux); an NFC literal for an NFD name (APFS); a final `**` meeting a linked directory; in a removed `cwd`, `"."` and `".."` included; `"sub//"`, `"/"`, `"."` | **New word**: not refused; no match; answered, not entered; `.` read as the system answers, and `[ ]` after `fs.cd` into a directory since removed; `sub`, `/`, `.` (§S6, D311, D312). |
 | `fs.glob` with a non-UTF-8 dot name under a component without a leading literal `.`, or a non-UTF-8 non-directory where a directory is needed (Linux) | **New word**: passed over, not refused (§S6, D312's confirmed reading 6). |
 | `console.table` over a VALUEMAP, a non-LIST, a LIST mixing MAPs and LISTs, a MAP missing a key, a short LIST, `[ ]` | **New word**: refused, refused, refused, an empty cell, empty cells, `""` (§S7). |
 | `console.table` with more than one refusal, as `[ {} 5 ]`; a cell holding `string.style`'s escapes | **New word**: the first in element order, "neither" before agreement; passed through, measured as text, so misaligned wherever colour is on (§S7, D312 readings 14 and 17, and its 2026-12-13 ruling on cells). |
@@ -1483,6 +1492,13 @@ the test's design does not depend on it, and A7 states it.
 Criteria marked *(per milestone)* are checked at every milestone, over the
 words that milestone has added so far.
 
+In an operand or an answer, `[ … ]` and `{ … }` are value notation: a
+LIST and a MAP, `[ ]` and `{}` empty. They are not Bund source. In Bund
+`[ ]` does not parse, `{ … }` is a lambda, and a `( … )` inside a list
+literal is not run (`lower_into`'s `Term::Ctx` arm in
+`crates/bund2-syntax/src/lib.rs`). A test given as a Bund program builds
+its operands at run time, empty ones with `list` and `dict`.
+
 1. **Numbers unchanged** *(per milestone)*. `cargo xtask conform` reads
    143/159, CEILING 143/159, and `cargo xtask coverage` reads
    `IMPLEMENTED` 597/602 and `COVERAGE` 577/602.
@@ -1492,12 +1508,12 @@ words that milestone has added so far.
    whose declared effect consumes `n ≥ 1` values with `n − 1` on the
    stack and asserts `Stack is too shallow for inline <NAME>` and an
    unchanged depth, and runs every stub under each flag alone, `--noio`
-   then `--noexec`, on an empty stack, the new words' and
+   then, from M3, `--noexec`, on an empty stack, the new words' and
    `system.shell`'s, and asserts its stub text (§S1); the SMYSL stubs are
-   swept in criterion 11's `bund2-stdlib` test, under `--features
-   smysl`. For `filter` and `pipe` the consumption is the floor
-   `StackEffect::opaque` stores in `consumes` (`crates/bund2-api/src/lib.rs`). `cargo xtask effects` has no
-   oracle row for a Bund2-only word, so it checks nothing here.
+   swept in criterion 11. For `filter` and `pipe` the consumption is the
+   floor `StackEffect::opaque` stores in `consumes`
+   (`crates/bund2-api/src/lib.rs`). `cargo xtask effects` has no oracle
+   row for a Bund2-only word, so it checks nothing here.
 3. **The context seam.** `Vm::context` and `Vm::context_mut` are required
    trait methods, and the compiler holds all three implementors to them.
    Unit tests show:
@@ -1707,16 +1723,22 @@ words that milestone has added so far.
     - `bund2 build --noexec` records the bit, and `--inspect` prints it;
     - `BUND2_NOEXEC=1` adds it to a bundle, and no variable removes it;
     - a `vm.spawn` child inherits it;
-    - the SMYSL words are stubbed under it, with `--features smysl`, in a
-      `bund2-stdlib` test, as `release.yml` runs that crate's tests
-      (`.github/workflows/release.yml:82`);
+    - the SMYSL words are stubbed under it, in a `bund2-stdlib` test
+      beside `under_noio_every_word_that_touches_disk_is_sm06` in
+      `smysl/words.rs`: every name `--noio` stubs under the build's
+      features, the four `MODEL_WORDS` under `smysl-model` included, and
+      the `smysl` CONDITIONAL's handler, each on an empty stack and under
+      each flag alone, with SM06 and the `--noexec` text. `release.yml`
+      runs it under `smysl` and under `smysl-model`
+      (`.github/workflows/release.yml:82`, `:100`); M3 runs `release.yml`
+      by hand (`workflow_dispatch`, `:10`) and says so in its commit;
     - both help texts list it, checked by
       `the_text_names_the_flags_the_parsers_take` once `--noexec` is in its
       two arrays (in `help.rs`);
     - `bund2 build --inspect`'s floor sentence names `BUND2_NOEXEC`.
 12. **`--noio`.** A registry sweep under `--noio` finds every new word a
     stub except exactly the ten of §S4, each with its GROUP text. Its
-    output, with the same sweep under `--noexec`, is what amends RFC-0006
+    output, with the same sweep under `--noexec` from M3, is what amends RFC-0006
     §B3a's lists, as §B3a's own `--noio` list was measured
     (`docs/rfc/RFC-0006-ahead-of-time-output.md:953-955`).
 13. **`pipe` and `filter`.** Tests show:
@@ -1781,10 +1803,10 @@ words that milestone has added so far.
     scratch directory is removed; and a self-link
     `loop -> loop`, never skipped, where `"*/x"` is refused with
     `ELOOP`'s text, `"*"` answers `[ loop ]`, a final pattern component
-    needing no `metadata` (D312 reading 29), `"**"` and `"**/"` are refused; and in a third directory holding
-    `loop -> loop` and `a.txt`, `"**/a.txt"` answers `[ a.txt ]`
-    (reading 30). On
-    Linux, a non-UTF-8 self-link alone in a directory under `"*/x"` is
+    needing no `metadata` (D312 reading 29), and `"**"` and `"**/"` are
+    `FS.GLOB returns: loop: <ELOOP text>`; and in a third directory
+    holding `loop -> loop` and `a.txt`, `"**/a.txt"` answers
+    `[ a.txt ]` (reading 30). On Linux, a non-UTF-8 self-link alone in a directory under `"*/x"` is
     `FS.GLOB returns: a name in . is not UTF-8` (reading 28).
     **D311's and D312's cases:** on a case-insensitive volume, asked as
     `fs.exists`'s test asks, `"SUB/*.txt"` and `"A.TXT"` answer `[ ]`
@@ -1863,8 +1885,9 @@ words that milestone has added so far.
       INTEGER, not a MAP or a LIST` for `[ 5 [ ] ]`, `element 2 is
       INTEGER, not a MAP or a LIST` for `[ {} 5 ]` and `element 2 is
       LIST, where element 1 is MAP` for `[ {} [ ] ]`; with `CLICOLOR_FORCE=1` set
-      by `env.set`, the whole table for `[ [ ("hi" "red" string.style) ]
-      [ "abcdefghijkl" ] ]`, a LIST of LISTs, written as a literal by hand
+      by `env.set`, the whole table for a LIST of LISTs built at run
+      time, `| | "abcdefghijkl" fold | "hi" "red" string.style fold fold`,
+      whose value is `[ [ ESC[31mhiESC[39m ] [ "abcdefghijkl" ] ]`, written as a literal by hand
       from `width_in_str`: the styled cell passes through byte for byte
       and measures 12 columns, so both rows are sixteen characters,
       `"╭──────────────╮\n│ \x1b[31mhi\x1b[39m │\n├╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤\n│ abcdefghijkl │\n╰──────────────╯"`
@@ -2465,3 +2488,19 @@ kept as the record of what was not chosen.
 | N5 the case-word citation | `string.style`'s row: `convert_case-0.7.1/src/boundary.rs:219-228`, `:289-301` |
 | N6 "slicing" | Preservation |
 | N7 the mode restore | criterion 14: a guard |
+
+## Appendix R: the eighteenth review, finding by finding
+
+`docs/rfc/reviews/RFC-0025-review-2026-12-14-r3.md`.
+
+| Finding | Answered in |
+|---|---|
+| M1 `console.table`'s operands are not Bund | the criteria's head: value notation; criterion 15: the row built with `fold` |
+| M2 SMYSL's `--noexec` stubs untested where they matter | §S4: every name `noio` stubs, `MODEL_WORDS` and the CONDITIONAL; criterion 11: `smysl-model`, `release.yml:100`, a hand run at M3 |
+| N1 `<path>` at the start | §S6: spelled as `<dir>` |
+| N2 "follow" | the header: "descend into", "reads a link's target"; §S6; Preservation; a dated note under D312 |
+| N3 `--noexec` at M2 | criteria 2 and 12: "from M3"; criterion 11 carries the conditions |
+| N4 which `convert_case` | `string.style`'s row: `convert_case = "0.7"`, `Cargo.lock:1088-1089` |
+| N5 two ranges | §S6: `glob-0.3.4/src/lib.rs:446-457`; §S2: `graphitesql-0.1.7/src/exec/mod.rs:4569-4573` |
+| N6 the self-link texts | criterion 14: `FS.GLOB returns: loop: <ELOOP text>` |
+| N7 two colons and the wrap | §S6; criterion 14 |
