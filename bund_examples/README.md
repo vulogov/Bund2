@@ -9,6 +9,7 @@ explains it. They are not part of the conformance corpus; that lives under
 |---|---|
 | [`fibonacci/`](fibonacci/) | The naive recursive Fibonacci, with the same algorithm in Python beside it and a `make bench` that times the two. The example used to measure the interpreter. |
 | [`bund_repl/`](bund_repl/) | A read–eval–print loop written in Bund: `input*` reads the lines, `bund.eval` runs them in the same VM, `?try` keeps a failing line from ending the session, and a dictionary of lambdas is the command table. |
+| [`bundsh/`](bundsh/) | A shell whose language is Bund, stage A of RFC-0025's `bundsh`, on today's words: a line is Bund, run by `bund.eval` in the shell's own VM; a line starting with `!` goes to `/bin/sh` through `sh` under `?try`; `!cmd | words` runs Bund over each line of a command's output, building its stage as a word from text; `ls` draws the files as a markdown table through `display`. Its README lists the walls it hits, no `cd`, no environment, no status, no `vi`, and the milestone that removes each. `expected.txt` is a scripted session, and a test compares the two. The example for Bund as a shell. |
 | [`jit_vs_tier0/`](jit_vs_tier0/) | One numeric loop built twice, into a Tier 0 bundle and a Cranelift JIT bundle, and a `make bench` that times the two: ten million iterations in 2.5 s on the interpreter and 0.42 s on the JIT. The example that shows what the JIT is for, and the shapes it does not speed up. |
 | [`csv_stats/`](csv_stats/) | One column of a CSV file, read through the `csv` conditional, and its count, minimum, maximum and mean from the four statistics words, with their `,` forms keeping the list between questions. The example for reading data in. |
 | [`profiler_demo/`](profiler_demo/) | Every feature of `debug.profile`, which writes the profile of the run so far: snapshots at the top level, from deep inside a recursion, and one file rewritten as a run goes on, beside the end-of-run report; a failed write caught by `?try`; the warning without `--profile`, and the stub under `--noio`. The example for profiling. |
@@ -37,6 +38,7 @@ Any of them runs straight from its source, with `bund2` built:
 
     bund2 bund_examples/fibonacci/fibonacci.bund --n 20
     bund2 bund_examples/bund_repl/repl.bund
+    bund2 bund_examples/bundsh/bundsh.bund
     bund2 bund_examples/jit_vs_tier0/kernel.bund --n 1000000
     cd bund_examples/csv_stats && bund2 stats.bund --column humidity
     cd bund_examples/profiler_demo && mkdir -p profiles && \

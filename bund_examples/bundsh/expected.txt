@@ -1,0 +1,40 @@
+
+
+ █▄▄ █ █ █▄ █ █▀▄ █▀▀ █ █
+ █▄█ █▄█ █ ▀█ █▄▀ ▄▄█ █▀█
+
+
+[1mbundsh[0m, stage A: a shell whose language is [3mBund[0m.
+Type [3mhelp[0m for the commands, Ctrl-D to leave.
+bundsh: a line is Bund; the stack carries over.
+
+  help, ?        this text
+  stack, .s      show the stack
+  clear          empty the stack
+  ls             the files here, as a table
+  !cmd           run cmd in /bin/sh, print its output
+  !cmd | words   run cmd, then words on each line
+  quit, exit     leave (so does Ctrl-D)
+=> 3
+=> 3
+=> 49
+[ 49 ::  3 :: ]
+error: i(foo) for stack returned: Inline foo not registered
+=> 49
+[m┌[m[m─────────[m[m┐[m
+[m│[m[1mFile[0m     [m│[m
+[m├[m[m─────────[m[m┤[m
+[m│[mnotes.txt[m│[m
+[m├[m[m─────────[m[m┤[m
+[m│[mplan.md  [m│[m
+[m├[m[m─────────[m[m┤[m
+[m│[mrun.sh   [m│[m
+[m└[m[m─────────[m[m┘[m
+hello from sh
+NOTES.TXT
+PLAN.MD
+RUN.SH
+SRC
+error: SYSTEM.SHELL returns: command ["/bin/sh", "-c", "false"] exited with code 1
+[]
+bye

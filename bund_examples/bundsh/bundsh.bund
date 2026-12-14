@@ -1,0 +1,185 @@
+//
+// bundsh, stage A: a shell whose language is Bund, on the words Bund2 has
+// today (RFC-0025 §S8, M1).
+//
+// A line is Bund, handed to `bund.eval` and run in this same VM, so the
+// stack and every word you `register` carry over from line to line. A line
+// starting with `!` sends the rest to `/bin/sh` through `sh`, under `?try`,
+// so a command that fails is reported and the loop goes on. A few lines are
+// the shell's own commands and never reach either. Ctrl-D, `quit` or `exit`
+// ends the session.
+//
+// README.md lists the walls this stage hits, and the milestone that removes
+// each.
+//
+
+//
+// `a b sh.cat` is `a` followed by `b`. `+` on two STRINGs puts the top one
+// first, so the operands are swapped before it.
+//
+:sh.cat { swap + } register
+
+//
+// What `help` prints.
+//
+:sh.help {
+  "bundsh: a line is Bund; the stack carries over." println
+  "" println
+  "  help, ?        this text" println
+  "  stack, .s      show the stack" println
+  "  clear          empty the stack" println
+  "  ls             the files here, as a table" println
+  "  !cmd           run cmd in /bin/sh, print its output" println
+  "  !cmd | words   run cmd, then words on each line" println
+  "  quit, exit     leave (so does Ctrl-D)" println
+} register
+
+//
+// `ls`: the files in the working directory, sorted, drawn by `display` as a
+// markdown table. `fs.ls.files` answers each name as `./name`, in the
+// order the directory gives, so the prefix is cut and the list sorted.
+// `loop` pushes each name in turn on top of the table built so far.
+//
+:sh.ls.row {
+  2 swap "^\./" swap string.regex.split at
+  "| " swap sh.cat
+  " |
+|-
+" sh.cat
+  sh.cat
+} register
+
+:sh.ls {
+  "|:-|
+| **File** |
+|-
+"
+  "." fs.ls.files sort
+  { sh.ls.row } loop
+  display
+} register
+
+//
+// `stack`: the stack as a LIST, top first, then put back as it was.
+// `fold` drains the stack into a LIST, top first, and `unfold` pushes a
+// LIST's values in order, its first deepest; so one `fold unfold` turns
+// the stack over and a second turns it back. `debug.display_stack` would
+// show each value raw, its id and timestamp included.
+//
+:sh.stack { fold dup println unfold fold unfold } register
+
+//
+// The shell's own commands: a dictionary from a line's text to the lambda
+// that handles it, looked up and run with `!`, as `bund_repl` does.
+// `bund.exit` takes its code from the top of the stack, so `0` is pushed
+// first.
+//
+:sh.commands {
+  dict
+  "help"  { sh.help } set
+  "?"     { sh.help } set
+  "stack" { sh.stack } set
+  ".s"    { sh.stack } set
+  "clear" { clear } set
+  "ls"    { sh.ls } set
+  "quit"  { "bye" println 0 bund.exit } set
+  "exit"  { "bye" println 0 bund.exit } set
+} register
+
+//
+// A failure caught by `?try` is a value whose `context` slot holds the
+// text. Each layer the failure came up through wraps it in "… returned
+// error: ", and the outer layers name the evaluated value as it is held,
+// timestamp and all; the shell prints only the innermost reason, after
+// the last of them.
+//
+:sh.error {
+  :context get
+  "returned error: " swap string.regex.split
+  len swap at
+  "error: " print println
+} register
+
+//
+// Bund: evaluate the line, then show what is on top, if anything is.
+//
+:sh.show {
+  ?try
+    :try    { dup "=> " print println } set
+    :except { drop } set
+  !
+} register
+
+:sh.bund {
+  ?try
+    :try    { bund.eval } set
+    :except { sh.error } set
+  !
+  sh.show
+} register
+
+//
+// A pipeline, `cmd | words`: the command's output is split into lines, and
+// `words`, which is Bund, runs on each line in turn; each answer is
+// printed. `words` becomes the word `sh.stage` by building its
+// registration as text and evaluating that, which is Bund's
+// metaprogramming doing the work a closure would.
+//
+:sh.pipe {
+  dup 2 swap at
+  ":sh.stage { " swap sh.cat " } register" sh.cat bund.eval
+  1 swap at sh lines
+  { sh.stage println } loop
+} register
+
+//
+// `!rest`: split `rest` at ` | `. One piece is a command, whose output is
+// printed; two are a pipeline. `len` leaves its LIST where it was.
+//
+:sh.bang {
+  2 swap "^!" swap string.regex.split at
+  "\s+\|\s+" swap string.regex.split
+  ?try
+    :try {
+      len 1 ==
+      { sh.pipe }
+      { 1 swap at sh println }
+      ?true*
+    } set
+    :except { sh.error } set
+  !
+} register
+
+//
+// One line, as `input*` hands it over: already trimmed, on top of the
+// stack. An empty line does nothing; a `!` line goes to the shell; a
+// command runs its lambda; anything else is Bund. `?true*` runs the
+// lambda on top when the condition is true and the one below it when
+// false.
+//
+:sh.line {
+  dup "" ==
+  {
+    dup "!" swap string.prefix
+    {
+      dup sh.commands swap ?key
+      { drop sh.bund }
+      { swap get ! }
+      ?true*
+    }
+    { sh.bang }
+    ?true*
+  }
+  { drop }
+  ?true*
+} register
+
+"bundsh" io.banner println
+:welcome
+fmt
+  :welcome "**bundsh**, stage A: a shell whose language is *Bund*.
+Type *help* for the commands, Ctrl-D to leave." ,
+display
+bund.prompt { sh.line } input*
+"" println
+"bye" println
