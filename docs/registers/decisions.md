@@ -20010,7 +20010,8 @@ has a header.
   row 2 **A**; `string.style`'s escapes **A** (2026-12-12, corrected
   2026-12-13) and a `console.table` cell's escapes **A** (2026-12-13),
   both below; and three more on 2026-12-13, below: a `metadata` error
-  **B**, `"red red"` **A**, a bad style on an empty text **A**.
+  **B**, `"red red"` **A**, a bad style on an empty text **A**; and on
+  2026-12-14 the new words' shallow-stack text **A**, below.
 
 | | Question | Options | Ruled |
 |---|---|---|---|
@@ -20188,3 +20189,39 @@ N4:
     counts as empty.
 26. In a `string.style` refusal, `<style>` is the style as the program
     wrote it.
+
+*Note, 2026-12-14.* The 2026-12-13 `metadata` ruling (N2, option B)
+narrows D311 row 3's "a refusal only when reading an existing directory
+fails": a `metadata` error other than `ENOENT` or `ENOTDIR`, `ELOOP` from
+a self-link among them, is now a refusal though nothing is read. This
+entry's "Amends: nothing" predates it. Raised by RFC-0025's fifteenth
+review (`docs/rfc/reviews/RFC-0025-review-2026-12-13-r3.md`, N1).
+
+**Ruled by the repository owner, 2026-12-14**, from the same review, M1,
+option **A**. RFC-0025 revision 15 said a new word reports a missing
+operand as `<NAME> returns: NO DATA #<n>`, as every existing word does;
+they do not. Existing words check depth before pulling and say `Stack is
+too shallow for inline <name>` (F18). The forty new words do the same,
+the name in capitals as R2's prefix spells it (`file_write` in
+`crates/bund2-stdlib/src/host.rs`): `Stack is too shallow for inline
+FILE.APPEND`. `NO DATA #<n>` stays only as the fallback behind that
+check. Not taken: `NO DATA #<n>` with no depth check; a new R2-shaped
+text.
+
+**Confirmed by the repository owner, 2026-12-14.** A reading from the
+same review's N6:
+
+27. `string.style` checks the style's type, then its names left to
+    right, then the text's type, then answers an empty style or an empty
+    text unchanged. So `5 "bogus"` is `unknown style bogus` and `5 ""`
+    is `the text is INTEGER, not a STRING`.
+
+**Confirmed by the repository owner, 2026-12-14.** Two readings that
+RFC-0025 revision 16 made where no ruling spoke, from the same review's
+N2 and M2:
+
+28. On Linux, a non-UTF-8 name whose `metadata` also fails gets
+    `FS.GLOB returns: a name in <dir> is not UTF-8`, which names only its
+    directory.
+29. Over a self-link `loop -> loop`, `"*"` answers `[ loop ]`: a final
+    pattern component needs no `metadata`.

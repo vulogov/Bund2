@@ -438,3 +438,8 @@ Format: `<document> §<section> -> superseded by <RFC> §<section> (<reason>)`
     which reads as covering colour off at a terminal. At a terminal it is
     bounded by the terminal's width whether colour is on or off; only off
     a terminal is it unbounded.
+  - *Correction, 2026-12-14* (RFC-0025's fifteenth review, N10): the
+    entry above says `console.table` "writes no escapes" with colour off.
+    It adds none, but a cell's own escapes, such as a STRING styled by
+    `string.style` before colour was turned off, pass through whatever
+    colour says (D312, 2026-12-13).
