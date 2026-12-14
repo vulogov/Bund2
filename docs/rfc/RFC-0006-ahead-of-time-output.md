@@ -1012,6 +1012,46 @@ seventeenth review, 2026-10-10, on a debug build of `e2fc0b0`: 63 answer
 with a stub and `fs_is_file.` is not registered, which are these
 counts.)*
 
+**Amended 2026-12-14, on RFC-0025's acceptance (its §S4 and criteria 12
+and 20).** RFC-0025 adds forty names. `--noio` stubs thirty of them, each
+with its namespace in capitals as the GROUP (`bund FS functions disabled
+with --noio`, and `SYSTEM.PATH` for `system.path.expand`):
+
+- the working directory and the environment: `fs.cd` `env.get` `env.has`
+  `env.set` `env.unset` `env.all` `env.home` `env.user`
+- processes: `proc.run` `proc.exec` `proc.which` `proc.pid`
+- files and directories: `fs.list` `fs.glob` `fs.stat` `fs.exists`
+  `fs.is_dir` `fs.mkdir` `fs.rmdir` `fs.touch` `file.read` `file.append`
+  `fs.symlink` `fs.readlink` `fs.realpath` `fs.chmod` `fs.tempdir`
+  `system.path.expand`
+- the terminal: `term.is_tty` `term.size`
+
+The other ten are ungated: `system.path.join` `system.path.parent`
+`system.path.ext` `eprint` `eprintln` `string.style` `console.table`
+`filter` `pipe` `pipe.bound`.
+
+**`--noexec`, added by RFC-0025, gates by name:** `proc.run` `proc.exec`
+`proc.which` `proc.pid` (`bund PROC functions disabled with --noexec`);
+`system.shell` `system.shell.` (`bund SYSTEM.SHELL functions disabled
+with --noexec`); and, where the build has SMYSL, every name SMYSL's
+`--noio` stubs, the four model words under `smysl-model` and the `smysl`
+CONDITIONAL's handler included (`bund SMYSL functions disabled with
+--noexec`). Under both flags the `--noio` text is reported. These lists
+are RFC-0025's design; its criterion 12 measures them by a registry sweep
+under each flag as each milestone lands, as the list above was measured,
+and a difference is a defect in the build or in this paragraph.
+
+**What `--noexec` leaves ungated.** Under `--noexec` alone a program can
+still fetch and run code (`url`, `use`, `bund.eval-file`) and read and
+write files, through every word but SMYSL's, which `--noexec` stubs as
+`--noio` does. It cannot start a process through any word. Under
+`--noio` alone no word can start a process either: `system.shell` is
+under `--noio` already, and `proc.*` are gated by it too. So `--noexec`
+is the narrower switch: processes off, files on, SMYSL's library aside.
+`vm.spawn` still starts threads, an embedder's natives are not covered,
+and `compile lambda! !` still evaluates (D79); like the others, it is a
+word-group switch and not a sandbox (D78).
+
 **What `--noio` leaves ungated — rewritten 2026-10-08, the sixth review's
 B2.** Everything else. Until that day this paragraph named `args`,
 `sleep.seconds` and `io.graph`, which are the ungated words *of one module*

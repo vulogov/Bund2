@@ -1,6 +1,12 @@
 # RFC-0025: Bund as an operating-system shell
 
-- Status: **Draft**, revision 19 (2026-12-14). Revision 1 (`3d9df19`) was
+- Status: **Accepted** (2026-12-14) by the repository owner ("accept"),
+  at revision 20, after nineteen reviews and their amendments. On
+  acceptance RFC-0006 §B3a and RFC-0007's two rows were amended and Q72's
+  entry updated (criteria 17 and 20). The choices revision 20 made for
+  the nineteenth review's N2 and N3 (SM06 checked by building the
+  refusal; the owner's SMYSL run before M3's commit) are accepted with
+  it. Revision 20 (2026-12-14). Revision 1 (`3d9df19`) was
   reviewed in `docs/rfc/reviews/RFC-0025-review-2026-12-10.md`, revision 2
   (`d9dc87b`) in `docs/rfc/reviews/RFC-0025-review-2026-12-11.md`,
   revision 3 (uncommitted) in
@@ -26,8 +32,9 @@
   (`e9d1134`) in `docs/rfc/reviews/RFC-0025-review-2026-12-14.md`, and
   revision 17 (`3ded460`) in
   `docs/rfc/reviews/RFC-0025-review-2026-12-14-r2.md`, and revision 18
-  (`2bf419d`) in `docs/rfc/reviews/RFC-0025-review-2026-12-14-r3.md`.
-  Appendices A to R
+  (`2bf419d`) in `docs/rfc/reviews/RFC-0025-review-2026-12-14-r3.md`,
+  and revision 19 (`e61ad76`) in
+  `docs/rfc/reviews/RFC-0025-review-2026-12-14-r4.md`. Appendices A to S
   map each finding to the passage that answers it. The appendices are a
   record: a line number in one is as of the revision it answered, and
   the body is what holds now.
@@ -135,7 +142,9 @@
   28 and 29: a non-UTF-8 name whose `metadata` fails gets the "not
   UTF-8" text, and `"*"` answers a self-link; and reading 30: a `**`
   reads a link's target only where it would answer it, and never enters
-  one.
+  one. Later that day it confirmed, under D312, that SMYSL's `--noexec`
+  stubs carry SM06, as its `--noio` stubs do, and the two dated notes
+  glossing reading 30.
 - Ruling these does not accept the RFC.
 - Source: `docs/research/08-os-shell.md`. Its measurements were made on
   `target/release/bund2` 0.61.0, macOS, 2026-12-10. So were this
@@ -938,7 +947,8 @@ scope (§S9).
     `smysl/words.rs`, the four `MODEL_WORDS` under `smysl-model`, which
     alone link `smysl-provider` and so can reach `api_key_cmd`, and the
     `smysl` CONDITIONAL's handler included. SMYSL's `noio` gains a
-    `--noexec` sibling with this text, carrying SM06 as `noio` does.
+    `--noexec` sibling with this text, carrying SM06 as `noio` does
+    **[D312, 2026-12-14]**.
 - **Under both flags**, the `--noio` text is reported **[R7]**.
 - **`--noio` [Q6, D303].** It stubs every new word except exactly ten:
   - `system.path.join`, `.parent` and `.ext` **[R8]**;
@@ -956,12 +966,13 @@ scope (§S9).
   follows, by name. Each list then says what stays ungated, as §B3a does
   today:
   - **Under `--noexec` alone, a program can still fetch and run code**
-    (`url`, `use`, `bund.eval-file`), **and read and write files.** It
-    cannot start a process through any word.
+    (`url`, `use`, `bund.eval-file`), **and read and write files**,
+    through every word but SMYSL's, which R9 stubs under `--noexec` as
+    `--noio` does. It cannot start a process through any word.
   - **Under `--noio` alone, no word can start a process either.**
     `system.shell` is under `--noio` already, and `proc.*` are gated by
     `--noio` too [Q6, A inside B]. So `--noexec` is the narrower switch:
-    processes off, files on.
+    processes off, files on, SMYSL's library aside.
 - **It is not a sandbox (D78).** `vm.spawn` still starts threads. An
   embedder's natives are not covered. `compile lambda! !` still evaluates
   (D79).
@@ -1235,7 +1246,7 @@ lists, with the reporter's measured answer beside each.
 | Word | Effect | Does |
 |---|---|---|
 | `string.style` | 2 → 1 | `"text" "bold red" string.style` answers the text wrapped in escapes, or unchanged when colour is off. A style is names separated by whitespace: `bold`, `dim`, `italic`, `underline`; the eight colours `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`; `bright-` forms of each colour; and `on-` and `on-bright-` forms for backgrounds. **The escapes [D312, 2026-12-12]** are 16-colour SGR codes, one `ESC [ n m` per name in the order written: `bold` 1, `dim` 2, `italic` 3, `underline` 4; the colours 30-37 in the order listed, `bright-` 90-97, `on-` 40-47, `on-bright-` 100-107. After the text each is closed by its own reset, in reverse order: 22 for `bold` and `dim`, 23, 24, 39 for a colour, 49 for a background. So `"hi" "bold red" string.style` answers `ESC[1m ESC[31m hi ESC[39m ESC[22m`, without the spaces; SGR 0 is never written. **A reset returns to the terminal's default, not to an outer style [D312, 2026-12-13]**, so a styled piece inside another leaves the outer style in place only where the two share no reset: the groups are `bold` and `dim` (22), `italic` (23), `underline` (24), a colour (39) and a background (49). `red` inside `bold` keeps the bold; `red` inside `blue`, or `bold` inside `bold`, ends the outer one at its close. `console.text.*` writes 24-bit colour and closes with SGR 0 (`colored` in `console_text.rs`), so its red is not `string.style`'s SGR 31, the terminal's palette red. `console.text.*` prints a line and answers nothing, so it can only print a `string.style` piece, never be inside one: the piece's own close (39, say) returns to the default colour, not to `console.text.*`'s, so text after it on that line loses the outer colour; and on a pipe only `console.text.*`'s escapes appear. How SGR 2 beside 1 (`"bold dim"`), and the bright codes, show depends on the terminal. A style is split on runs of ASCII whitespace, so a style of only whitespace is empty, and its names are lower case. In a refusal, `<style>` is the style as the program wrote it. Its refusals, checked left to right with the first reported, a repeat before a second colour at the same name (`"red red"` repeats), and whether colour is on or off (D312 reading 18 and its 2026-12-13 ruling): an unknown name is `STRING.STYLE returns: unknown style <name>`, a name given twice is `STRING.STYLE returns: style <style> repeats <name>`, and a second colour or a second background, `red bright-red` included, is `STRING.STYLE returns: style <style> names two colours`. A text or style that is not a STRING is `STRING.STYLE returns: the text is <type>, not a STRING` or `the style is <type>, not a STRING`, the style checked first. An empty style, or an empty text under a valid style, answers the text unchanged; the style is checked first, so `"" "bogus"` is refused (D312, 2026-12-13). The whole order (D312 reading 27): the style's type, then its names left to right, then the text's type, then the empty-style and empty-text answers; so `5 "bogus"` is `unknown style bogus` and `5 ""` is `the text is INTEGER, not a STRING`. Existing STRING words act on an answer's escape bytes as on any others (`len` counts them; the case words through `case_word` in `library.rs` rewrite them, `string.lower` included, since `convert_case` 0.7.1, the version `bund2-stdlib` asks for (`convert_case = "0.7"` in `crates/bund2-stdlib/Cargo.toml`; `Cargo.lock:1088-1089`), splits a digit from a following letter by default, so `ESC[1m` becomes `ESC[1 m`: `DIGIT_LOWER`, `convert_case-0.7.1/src/boundary.rs:219-228`, among `defaults()`, `:289-301`, reached from `src/converter.rs:72`), so a program styles last. Colour is judged on standard output, as for every new word (§S7), whatever stream the answer is later written to: `"err" "red" string.style eprintln` writes escapes into a redirected standard error when standard output is a terminal, where the reporter judges each stream for itself (§"Output"). It writes its escapes itself, as `console.table` does, and never styles through `crossterm`, whose colour state is process-wide (R14, D311 row 8). Ungated **[D303]**. |
-| `console.table` | 1 → 1 | A LIST of MAPs, or a LIST of LISTs, answered as a STRING **[R15]**, drawn with `comfy-table`. For MAPs the columns are the first MAP's keys, then each later MAP's new keys, appended; a MAP is a `BTreeMap` (`Payload::Map` in `crates/bund2-value/src/lib.rs`), so within one MAP its keys come in byte order, not the order the program wrote them. A cell is the value's text as `print` writes it (`as_text` in `console.rs`), a STRING without quotes; a value `print` refuses is refused the same way, with `CONSOLE.TABLE` as the prefix. A MAP without one of the columns' keys, and a LIST shorter than the longest, gets empty cells. An operand that is not a LIST is `CONSOLE.TABLE returns: the operand is <type>, not a LIST`; an element that is neither a MAP nor a LIST, a VALUEMAP included, is `CONSOLE.TABLE returns: element <n> is <type>, not a MAP or a LIST`; a LIST mixing the two is `CONSOLE.TABLE returns: element <n> is <type>, where element 1 is <type>`, counting from 1. Elements are checked in order and the first refusal is reported; an element's kind is checked before its cells, and element 1's kind sets what the others must be. "Neither a MAP nor a LIST" is checked before agreement with element 1 (D312 reading 17), so `[ {} 5 ]` is `element 2 is INTEGER, not a MAP or a LIST` and `[ {} [ ] ]` is `element 2 is LIST, where element 1 is MAP`. **A cell's escapes are text [D312, 2026-12-13]:** a cell holding `string.style`'s output passes through unchanged, and `comfy-table` measures its escape bytes as columns (`UnicodeWidthStr::width`, `unicode-width-0.2.2/src/lib.rs:122`; `width_in_str`, `src/tables.rs:258-263`, counts every character up to U+00A0 as one column, ESC included), so wherever colour is on its column is drawn wider than it shows. At a terminal's width wrapping may cut inside an escape, or between two, leaving the cell's colour running through the right border, the newline and the next left border. Stripping them, or `comfy-table`'s `custom_styling` feature, which would change every table in the workspace, are not taken by this RFC. `[ ]`, and an operand with no columns, such as `[ {} ]` or `[ [ ] ]`, answers `""`. When standard output is a terminal, the table is bounded by its width from `terminal_size_of(stdout)`, as `term.size` reads it, and not by `COLUMNS`, which the reporter uses for its own tables (`terminal_width` in `report.rs`); off a terminal it is not bounded. Without colour it keeps its borders and adds no escapes; a cell's own escapes pass through whatever colour says. **It uses no `comfy-table` styling and no `comfy-table` terminal check [D311 row 8]:** `comfy-table` styles through `crossterm`, which reads the process's `NO_COLOR` once for the whole process (`crossterm-0.29.0/src/style/types/colored.rs:75-101`), and checks the process's standard output itself (`is_tty`, `comfy-table-7.2.2/src/table.rs:360-375`). So `console.table` calls `force_no_tty`, `set_content_arrangement(ContentArrangement::Dynamic)` and `set_width` itself (`table.rs:339`, `:297`, `:255`); under the default, `Disabled` (`:66`), the width is ignored (`src/utils/arrangement/mod.rs:46-53`). It renders plain text. **The header [D312 row 2]:** a LIST of MAPs has a header row, its keys; a LIST of LISTs has none, and so no escapes. The preset is `UTF8_FULL` with the `UTF8_ROUND_CORNERS` modifier, as Bund2's other tables are drawn (`draw_box_rows` in `console.rs`, `report.rs`, `terminal.rs`). When `os::colour` says on, the text of each header cell, on each line it is rendered on, is wrapped in SGR `1` (bold) and SGR `22`; borders, padding and fill are not, so with its SGR `1` and `22` removed the output equals the plain output byte for byte, and `comfy-table` measures only plain text. `comfy-table` exposes no arranged column widths (its `utils` module is private, and `column_max_content_widths`, `table.rs:732`, gives unwrapped widths), so the cells are found in the rendered STRING: each column's span is read from the top border, between its corner and junction characters, in display columns (`UnicodeWidthStr::width` from `unicode-width` 0.2.2, as `comfy-table` measures, `comfy-table-7.2.2/src/utils/formatting/content_split/normal.rs:7-9`; it is the version `comfy-table` locks, `Cargo.lock:1046-1054,5075-5076`, and `bund2-stdlib` already uses, `Cargo.lock:724`; never `width_cjk`, which counts `─` as two). A header line is any line between the top border and the line the preset draws under the header. On each, a cell's text is its span without the padding space at each side and with the trailing fill removed; a cell with no text on a line gets no escapes there. Reading spans by column, not by splitting on a border character (`UTF8_FULL` draws `│` at the outer borders and `┆` between cells, `comfy-table-7.2.2/src/style/presets.rs:96`), keeps a key that holds `│` or a wide character right. Ungated **[D303]**. |
+| `console.table` | 1 → 1 | A LIST of MAPs, or a LIST of LISTs, answered as a STRING **[R15]**, drawn with `comfy-table`. For MAPs the columns are the first MAP's keys, then each later MAP's new keys, appended; a MAP is a `BTreeMap` (`Payload::Map` in `crates/bund2-value/src/lib.rs`), so within one MAP its keys come in byte order, not the order the program wrote them. A cell is the value's text as `print` writes it (`as_text` in `console.rs`), a STRING without quotes; a value `print` refuses is refused the same way, with `CONSOLE.TABLE` as the prefix. A MAP without one of the columns' keys, and a LIST shorter than the longest, gets empty cells. An operand that is not a LIST is `CONSOLE.TABLE returns: the operand is <type>, not a LIST`; an element that is neither a MAP nor a LIST, a VALUEMAP included, is `CONSOLE.TABLE returns: element <n> is <type>, not a MAP or a LIST`; a LIST mixing the two is `CONSOLE.TABLE returns: element <n> is <type>, where element 1 is <type>`, counting from 1. Elements are checked in order and the first refusal is reported; an element's kind is checked before its cells, and element 1's kind sets what the others must be. "Neither a MAP nor a LIST" is checked before agreement with element 1 (D312 reading 17), so `[ {} 5 ]` is `element 2 is INTEGER, not a MAP or a LIST` and `[ {} [ ] ]` is `element 2 is LIST, where element 1 is MAP`. **A cell's escapes are text [D312, 2026-12-13]:** a cell holding `string.style`'s output passes through unchanged, and `comfy-table` measures its escape bytes as columns (`UnicodeWidthStr::width`, `unicode-width-0.2.2/src/lib.rs:250-252`, by the crate's rule 7, `:122`; `width_in_str`, `src/tables.rs:258-263`, counts every character up to U+00A0 as one column, ESC included), so wherever colour is on its column is drawn wider than it shows. At a terminal's width wrapping may cut inside an escape, or between two, leaving the cell's colour running through the right border, the newline and the next left border. Stripping them, or `comfy-table`'s `custom_styling` feature, which would change every table in the workspace, are not taken by this RFC. `[ ]`, and an operand with no columns, such as `[ {} ]` or `[ [ ] ]`, answers `""`. When standard output is a terminal, the table is bounded by its width from `terminal_size_of(stdout)`, as `term.size` reads it, and not by `COLUMNS`, which the reporter uses for its own tables (`terminal_width` in `report.rs`); off a terminal it is not bounded. Without colour it keeps its borders and adds no escapes; a cell's own escapes pass through whatever colour says. **It uses no `comfy-table` styling and no `comfy-table` terminal check [D311 row 8]:** `comfy-table` styles through `crossterm`, which reads the process's `NO_COLOR` once for the whole process (`crossterm-0.29.0/src/style/types/colored.rs:75-101`), and checks the process's standard output itself (`is_tty`, `comfy-table-7.2.2/src/table.rs:360-375`). So `console.table` calls `force_no_tty`, `set_content_arrangement(ContentArrangement::Dynamic)` and `set_width` itself (`table.rs:339`, `:297`, `:255`); under the default, `Disabled` (`:66`), the width is ignored (`src/utils/arrangement/mod.rs:46-53`). It renders plain text. **The header [D312 row 2]:** a LIST of MAPs has a header row, its keys; a LIST of LISTs has none, and so no escapes. The preset is `UTF8_FULL` with the `UTF8_ROUND_CORNERS` modifier, as Bund2's other tables are drawn (`draw_box_rows` in `console.rs`, `report.rs`, `terminal.rs`). When `os::colour` says on, the text of each header cell, on each line it is rendered on, is wrapped in SGR `1` (bold) and SGR `22`; borders, padding and fill are not, so with its SGR `1` and `22` removed the output equals the plain output byte for byte, and `comfy-table` measures only plain text. `comfy-table` exposes no arranged column widths (its `utils` module is private, and `column_max_content_widths`, `table.rs:732`, gives unwrapped widths), so the cells are found in the rendered STRING: each column's span is read from the top border, between its corner and junction characters, in display columns (`UnicodeWidthStr::width` from `unicode-width` 0.2.2, as `comfy-table` measures, `comfy-table-7.2.2/src/utils/formatting/content_split/normal.rs:7-9`; it is the version `comfy-table` locks, `Cargo.lock:1046-1054,5075-5076`, and `bund2-stdlib` already uses, `Cargo.lock:724`; never `width_cjk`, which counts `─` as two). A header line is any line between the top border and the line the preset draws under the header. On each, a cell's text is its span without the padding space at each side and with the trailing fill removed; a cell with no text on a line gets no escapes there. Reading spans by column, not by splitting on a border character (`UTF8_FULL` draws `│` at the outer borders and `┆` between cells, `comfy-table-7.2.2/src/style/presets.rs:96`), keeps a key that holds `│` or a wide character right. Ungated **[D303]**. |
 | `term.is_tty` | 0 → 1 | BOOL: is standard output a terminal. Gated. |
 | `term.size` | 0 → 1 | A MAP `{columns, rows}` of **standard output's** terminal, through `terminal_size_of(stdout)`, because the size wanted is that of the stream the program is printing to. Not `terminal_size()`, which falls back to stderr and then stdin (`terminal_size-0.4.4/src/unix.rs:4-19`), and so answers a size when stdout is a pipe. Off a terminal it is `TERM.SIZE returns: standard output is not a terminal`. Gated. |
 | `eprint`, `eprintln` | 1 → 0 | Write a value's text to standard error through `out::stderr`. This is the program's own output, as `print`'s is. Unlike `print`, a failed write is silent: `out::stderr` drops it, "there is no stream left to report it on" (`stderr` in `crates/bund2-api/src/out.rs`; `print`'s, through `stdout`, reports). It is not a diagnostic, which still goes through `Vm::report` (D36). Ungated **[R16]**. |
@@ -1298,6 +1309,9 @@ the test's design does not depend on it, and A7 states it.
   `ensure_stack_with_capacity`'s bound **[Z0]**.
 - **Moving Bund2's own environment reads to the VM's `env`** (§S2, "What
   reads which environment").
+- **`stdin.lines`** (`docs/research/08-os-shell.md:193`, a placeholder
+  name, `:170-171`): `input` already reads a piped standard input line
+  by line (§"The reading loop").
 
 ## Preservation analysis
 
@@ -1357,6 +1371,7 @@ the test's design does not depend on it, and A7 states it.
 | SMYSL words | **Preserved**, plus `--noexec` stubs **[R9]**. |
 | `tests/golden/PROMOTABLE.txt` | **Regenerated** by its own route, per milestone (criterion 10). Its existing entries, `fs.cwd`, `fs.is_file` and `fs.ls` with its forms among them (`:211-218`), stay. Reading the context does not bar promotion: a promoted native is still called with the real `Interp` (A6), and the context is not a stack value promotion holds. New words enter it as the palette decides, with host-dependent ones in `HOST_DECIDED`. |
 | `bund2 check` over a program using `filter` or `pipe` | `filter` is walked as `map`. The walk ends at `pipe` (§S5). |
+| `bund2 check` over a program that binds one of the forty names where the walk cannot see the binding (a name built at run time, or a word loaded by `use` or `bund.eval`) | **Changed**: the walk applies the new native's effect, `map`'s arm for `filter`, where today it stops at a word that declares no effect (`Walker::is_native` in `crates/bund2-stdlib/src/check.rs` counts only the lambdas the walk saw); D16's open world, as for any native added. At run time the program's own word still wins (RFC-0002's order). Criterion 1's numbers are unaffected. |
 | `bund2 infer` | Runs a program's own words, as today. A user word that calls a new host word runs it, as one that calls `system.shell` does now (`run_infer` in `main.rs`). |
 | `conform` 143/159, CEILING 143/159; `IMPLEMENTED` 597/602, `COVERAGE` 577/602 (measured on `development/0.62.0` at `ec957e7` by `cargo xtask conform` and `cargo xtask coverage`) | **Unchanged** (D72). No new name is in the reference's registry. |
 
@@ -1494,10 +1509,13 @@ words that milestone has added so far.
 
 In an operand or an answer, `[ … ]` and `{ … }` are value notation: a
 LIST and a MAP, `[ ]` and `{}` empty. They are not Bund source. In Bund
-`[ ]` does not parse, `{ … }` is a lambda, and a `( … )` inside a list
-literal is not run (`lower_into`'s `Term::Ctx` arm in
-`crates/bund2-syntax/src/lib.rs`). A test given as a Bund program builds
-its operands at run time, empty ones with `list` and `dict`.
+`[ ]` does not parse (measured on 0.61.0 by the eighteenth review),
+`{ … }` is a lambda, and a `( … )` inside a list literal is not run
+(`lower_into`'s `Term::Ctx` arm in `crates/bund2-syntax/src/lib.rs`). A
+test given as a Bund program builds its operands at run time, empty ones
+with `list` and `dict`. `fold` answers the values above its marker top
+first (`fold` in `crates/bund2-stdlib/src/stack.rs`), so the value
+`[ a b ]` is built as `| b a fold`, and `[ {} 5 ]` as `| 5 dict fold`.
 
 1. **Numbers unchanged** *(per milestone)*. `cargo xtask conform` reads
    143/159, CEILING 143/159, and `cargo xtask coverage` reads
@@ -1727,11 +1745,21 @@ its operands at run time, empty ones with `list` and `dict`.
       beside `under_noio_every_word_that_touches_disk_is_sm06` in
       `smysl/words.rs`: every name `--noio` stubs under the build's
       features, the four `MODEL_WORDS` under `smysl-model` included, and
-      the `smysl` CONDITIONAL's handler, each on an empty stack and under
-      each flag alone, with SM06 and the `--noexec` text. `release.yml`
-      runs it under `smysl` and under `smysl-model`
-      (`.github/workflows/release.yml:82`, `:100`); M3 runs `release.yml`
-      by hand (`workflow_dispatch`, `:10`) and says so in its commit;
+      the `smysl` CONDITIONAL's handler, each under each flag alone with
+      the `--noexec` text: each name on an empty stack, and the handler
+      through a CONDITIONAL built with `conditional`, as the `--noio`
+      test reaches it. SM06 is not visible in the answer
+      (`Refusal::for_word` in `smysl/mod.rs` drops the code for SM06),
+      so it is held by the stub's construction, `Refusal::new(Code::Sm06,
+      …)`, which the test checks by building the refusal itself.
+      `release.yml` runs it under `smysl` and under `smysl-model`
+      (`.github/workflows/release.yml:82`, `:100`). Before M3 is
+      committed the owner runs those two commands on macOS, `cargo
+      nextest run -p bund2-stdlib --features smysl` and `--features
+      smysl-model,smysl-model-probe,smysl-panic-probe`, and the commit
+      states their result; `release.yml`, dispatched by hand
+      (`workflow_dispatch`, `:10`) once M3 is pushed, is the backstop. A
+      dispatched run uses the pushed ref's copy of the workflow;
     - both help texts list it, checked by
       `the_text_names_the_flags_the_parsers_take` once `--noexec` is in its
       two arrays (in `help.rs`);
@@ -1887,7 +1915,7 @@ its operands at run time, empty ones with `list` and `dict`.
       LIST, where element 1 is MAP` for `[ {} [ ] ]`; with `CLICOLOR_FORCE=1` set
       by `env.set`, the whole table for a LIST of LISTs built at run
       time, `| | "abcdefghijkl" fold | "hi" "red" string.style fold fold`,
-      whose value is `[ [ ESC[31mhiESC[39m ] [ "abcdefghijkl" ] ]`, written as a literal by hand
+      whose value is `[ [ "ESC[31mhiESC[39m" ] [ "abcdefghijkl" ] ]`, written as a literal by hand
       from `width_in_str`: the styled cell passes through byte for byte
       and measures 12 columns, so both rows are sixteen characters,
       `"╭──────────────╮\n│ \x1b[31mhi\x1b[39m │\n├╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤\n│ abcdefghijkl │\n╰──────────────╯"`
@@ -1907,7 +1935,7 @@ its operands at run time, empty ones with `list` and `dict`.
       on-blue"` and `"" "bogus"`, each also with colour off; a
       whitespace-only style answering the text unchanged; a style holding a raw tab
       (U+0009 typed into the program text, since Bund does not translate
-      `\t` in a string; `string` in `crates/bund2-syntax`) equal to
+      `\t` in a string; `string` in `crates/bund2-syntax/src/lib.rs`) equal to
       `"bold red"`, and `"bold\tred"` with a backslash and `t` refused as
       `unknown style bold\tred`; `"red blue bogus"` → `style red blue bogus
       names two colours` (left to right); `"bold  bold"`, two spaces, →
@@ -2000,8 +2028,9 @@ reading, and D312 read R20 for `fs.glob`'s walk and named
 `console.table`'s header style, its fifth confirmed reading covering a
 link that `**` answers and its sixth passing over a name no component
 could answer; its later readings and rulings settle the removed
-directory's `.` and `..`, `console.table`'s cells and refusals, and
-`string.style`'s bytes and refusals. None remains open. Q73 (§S3, Linux's `$0`
+directory's `.` and `..`, `console.table`'s cells and refusals,
+`string.style`'s bytes and refusals, the new words' shallow-stack text,
+and SM06 for SMYSL's `--noexec` stubs. None remains open. Q73 (§S3, Linux's `$0`
 for a script) and Q74 (§S6, reading a removed directory on Linux, and `metadata(".")`
 there) are
 ungrounded facts, not decisions; criteria 6 and 14 answer them. R1–R27 are kept here as the index
@@ -2504,3 +2533,19 @@ kept as the record of what was not chosen.
 | N5 two ranges | §S6: `glob-0.3.4/src/lib.rs:446-457`; §S2: `graphitesql-0.1.7/src/exec/mod.rs:4569-4573` |
 | N6 the self-link texts | criterion 14: `FS.GLOB returns: loop: <ELOOP text>` |
 | N7 two colons and the wrap | §S6; criterion 14 |
+
+## Appendix S: the nineteenth review, finding by finding
+
+`docs/rfc/reviews/RFC-0025-review-2026-12-14-r4.md`.
+
+| Finding | Answered in |
+|---|---|
+| N1 "files on" under `--noexec` | §S4: "through every word but SMYSL's"; "SMYSL's library aside" |
+| N2 SM06 and the handler in criterion 11 | criterion 11: SM06 held by the stub's construction; the handler reached through `conditional` |
+| N3 the hand run reported in its own commit | criterion 11: the owner runs both `release.yml` commands before M3's commit; the dispatched run is the backstop |
+| N4 `fold`'s order | the criteria's head: `fold` answers top first; criterion 15: both STRINGs quoted |
+| N5 the SM06 confirmation | the header; §S4 marked **[D312, 2026-12-14]**; Open questions |
+| N6 `bund2 check` over an unseen binding | Preservation: a **Changed** row |
+| N7 `UnicodeWidthStr::width`'s line | `console.table`'s row: `:250-252`, rule 7 at `:122` |
+| N8 `string` by crate | criterion 15: `crates/bund2-syntax/src/lib.rs` |
+| N9 two unattributed facts | the criteria's head: "measured on 0.61.0 by the eighteenth review"; §S9: `stdin.lines` |
