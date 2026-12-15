@@ -46,11 +46,22 @@ fn world_file(name: &str) -> String {
     }
 }
 
+/// **Where a world name's file is**: [`world_file`]'s sanitised name,
+/// resolved against the VM's directory (RFC-0025 §S2). The name holds no path
+/// separator, so it always lands in that directory: the process's while the
+/// VM has not moved, as before, and the VM's once it has.
+fn world_path(vm: &dyn Vm, name: &str) -> std::path::PathBuf {
+    let file = world_file(name);
+    vm.context()
+        .resolve(std::path::Path::new(&file))
+        .into_owned()
+}
+
 /// Open the world file, creating it if it does not exist, as the reference's
-/// `Connection::open` does (`mod.rs:31-38`).
-fn open_world(name: &str) -> Result<Database, Error> {
-    Database::create(world_file(name))
-        .map_err(|e| Error(format!("Open world operation returns: {e}")))
+/// `Connection::open` does (`mod.rs:31-38`). Handed the path [`world_path`]
+/// resolved.
+fn open_world(path: &std::path::Path) -> Result<Database, Error> {
+    Database::create(path).map_err(|e| Error(format!("Open world operation returns: {e}")))
 }
 
 fn pull_string(vm: &mut dyn Vm, word: &str, n: u8) -> Result<String, Error> {
@@ -83,7 +94,7 @@ fn save_model(vm: &mut dyn Vm) -> Result<(), Error> {
     // The reference numbers this pull `#2` as well (`bund_models.rs:92`).
     let name = pull_string(vm, "SAVE.MODEL", 2)?;
     let (name, file) = (name.trim().to_string(), file.trim().to_string());
-    let db = open_world(&file)?;
+    let db = open_world(&world_path(vm, &file))?;
     let fail = |e: String| Error(format!("SAVE.MODEL returns: {e}"));
     let bytes = bund2_value::wire::to_binary(&model)
         .map_err(|e| fail(format!("Error compiling mode: {e}")))?;
@@ -123,7 +134,7 @@ fn load_model(vm: &mut dyn Vm) -> Result<(), Error> {
     let file = pull_string(vm, "LOAD.MODEL", 1)?;
     let name = pull_string(vm, "LOAD.MODEL", 2)?;
     let (name, file) = (name.trim().to_string(), file.trim().to_string());
-    let db = open_world(&file)?;
+    let db = open_world(&world_path(vm, &file))?;
     let fail = |e: String| Error(format!("LOAD.MODEL returns: {e}"));
     let txn = db
         .begin_read()
@@ -615,7 +626,7 @@ fn save_world(vm: &mut dyn Vm, family: Family) -> Result<(), Error> {
         return Err(Error("Stack is too shallow for SAVE".into()));
     }
     let file = pull_string(vm, "SAVE", 1)?;
-    let db = open_world(&file)?;
+    let db = open_world(&world_path(vm, &file))?;
     match family {
         Family::Aliases => {
             replace_aliases(&db, vm).map_err(|e| Error(format!("Aliases SAVE returns: {}", e.0)))
@@ -656,7 +667,7 @@ fn load_world(vm: &mut dyn Vm, family: Family) -> Result<(), Error> {
         return Err(Error("Stack is too shallow for LOAD".into()));
     }
     let file = pull_string(vm, "LOAD", 1)?;
-    let db = open_world(&file)?;
+    let db = open_world(&world_path(vm, &file))?;
     load_families(vm, &db, family)
 }
 
@@ -689,7 +700,7 @@ fn bootstrap(vm: &mut dyn Vm) -> Result<(), Error> {
         return Err(Error("Stack is too shallow for BOOTSTRAP".into()));
     }
     let file = pull_string(vm, "LOAD", 1)?;
-    let db = open_world(&file)?;
+    let db = open_world(&world_path(vm, &file))?;
     load_families(vm, &db, Family::All).map_err(|e| Error(format!("LOAD returns: {}", e.0)))?;
     let scripts = read_all_bootstrap(&db)
         .map_err(|e| Error(format!("BOOTSTRAP discovery scripts returns: {}", e.0)))?;
@@ -728,7 +739,7 @@ fn save_script(vm: &mut dyn Vm) -> Result<(), Error> {
     let file = pull_string3(vm, "SAVE", "SAVE.BOOTSTRAP", 1)?;
     let snippet = pull_string3(vm, "SAVE", "SAVE.BOOTSTRAP", 2)?;
     let name = pull_string3(vm, "SAVE", "SAVE.BOOTSTRAP", 3)?;
-    let db = open_world(&file)?;
+    let db = open_world(&world_path(vm, &file))?;
     // F148's first half: the table must already exist, and only `save` makes
     // one. redb cannot distinguish "absent" from "empty" on a write, so the
     // read is what refuses.
@@ -788,7 +799,7 @@ fn load_script(vm: &mut dyn Vm) -> Result<(), Error> {
     };
     let name = cast(&name_value, 3)?;
     let file = cast(&file_value, 1)?;
-    let db = open_world(&file)?;
+    let db = open_world(&world_path(vm, &file))?;
     let found = {
         let tx = db
             .begin_read()

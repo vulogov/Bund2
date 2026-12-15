@@ -104,7 +104,7 @@ fn default_level(lib: &Library, target: &Target) -> Result<Level, Refusal> {
 /// library, run `ingest_text` over it, and answer its report.
 pub(crate) fn ingest_text(h: &Handle, target: Target, o: &Opts) -> Result<Answered, Refusal> {
     let asked = o.level.as_deref().map(level).transpose()?;
-    let (root, library) = handle::open(&h.root)?;
+    let (root, library) = handle::open(&h.root, &h.root)?;
     drop(library);
     let setup = model::configuration(&root, o.config.as_deref())?;
     let prompt = model::prompt(&setup)?;

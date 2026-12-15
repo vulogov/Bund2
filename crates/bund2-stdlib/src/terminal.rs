@@ -721,6 +721,20 @@ fn debug_profile(vm: &mut dyn Vm) -> Result<(), Error> {
         Some(_) => return Err(Error(format!("{WHO}: the path is empty"))),
         None => return Err(Error(format!("{WHO}: the path is not a string"))),
     };
+    // RFC-0025 §S2: the base resolves against the VM's directory before the
+    // host is handed it, so the two files land there once the VM has moved,
+    // and the host's texts name the joined path (D307). `Debugging::Profile`
+    // carries a STRING, so a moved directory whose name is not UTF-8 is
+    // refused here rather than handed over altered.
+    let resolved = vm.context().resolve(std::path::Path::new(&base));
+    let base = match resolved.to_str() {
+        Some(b) => b.to_string(),
+        None => {
+            return Err(Error(format!(
+                "{WHO}: the VM's directory is not UTF-8, so the path cannot be handed on"
+            )));
+        }
+    };
     match vm.debugging(bund2_api::Debugging::Profile(base)) {
         Ok(Some(_)) => Ok(()),
         Ok(None) => {

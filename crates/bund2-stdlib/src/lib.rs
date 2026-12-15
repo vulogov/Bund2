@@ -97,6 +97,8 @@ pub mod report;
 // Script arguments, the filesystem, the clock, the process title, `io.graph`.
 pub mod host;
 mod http;
+// `fs.cd` and `env.*`: the VM's directory and environment (RFC-0025 §S2).
+pub mod os;
 // Ids, random integers and strings, and `generator`.
 pub mod random;
 // `input`, `input*`, `password`, `bund.prompt`, `io.banner`, the host table.
@@ -188,6 +190,7 @@ pub fn register_all(r: &mut bund2_api::Registry) {
 /// does.
 pub fn register_all_with(r: &mut bund2_api::Registry, opts: &host::HostOptions) {
     host::register(r, opts);
+    os::register(r, opts);
     random::register(r);
     terminal::register(r, opts);
     data::register(r, opts);
@@ -364,6 +367,175 @@ mod honesty_tests {
         assert_eq!(
             found, want,
             "F158: standard input may be read only in `Terminal::line` and `secret`"
+        );
+    }
+
+    /// **RFC-0025 criterion 4's scan: a reviewer's aid, not a completeness
+    /// proof.** Over the shipped source of `bund2-stdlib`, `bund2-runtime`,
+    /// `bund2-interp` and `bund2-cli`, a function whose body names a
+    /// file-opening token must call `Context::resolve`, or be on the
+    /// allow-list below with its reason. Each file is cut at its test module
+    /// as the scan above cuts it; a file its parent declares under
+    /// `#[cfg(test)]` is skipped whole; comments are skipped. A text scan
+    /// cannot see a path handed to another crate through a `Vm` method, which
+    /// is why `debug.profile` has a test of its own.
+    #[test]
+    fn every_path_opening_function_resolves_against_the_context() {
+        const TOKENS: [&str; 14] = [
+            "std::fs",
+            "File::",
+            "OpenOptions",
+            "fs_extra::",
+            "scan_dir",
+            "from_path(",
+            "Database::",
+            ".is_file(",
+            ".is_dir(",
+            ".exists(",
+            ".metadata(",
+            "canonicalize",
+            "absolutize",
+            "read_dir",
+        ];
+        // Matched as text, so a `.resolve(` of another type counts too; none
+        // of their callers names a token today.
+        const RESOLVES: [&str; 2] = [".resolve(", "Context::resolve"];
+        // `crate/file: function`, each with the reason it may open a path it
+        // did not resolve.
+        const ALLOWED: [&str; 20] = [
+            // Helpers handed a path their caller already resolved.
+            "bund2-stdlib/data.rs: read_frame",        // run_csv
+            "bund2-stdlib/host.rs: fetch_uri_in",      // absolute file:// only
+            "bund2-stdlib/smysl/handle.rs: canonical", // smysl.open, smysl.create
+            "bund2-stdlib/smysl/handle.rs: open",      // a handle's canonical root
+            "bund2-stdlib/smysl/write.rs: length",     // a handle's canonical root
+            "bund2-stdlib/smysl/write.rs: read",       // a handle's canonical root
+            "bund2-stdlib/smysl/model.rs: configuration", // refuses a relative path
+            "bund2-stdlib/world.rs: open_world",       // world_path resolved it
+            "bund2-cli/profile.rs: place_text",        // debug.profile, --profile
+            // Test probes, compiled only under test features.
+            "bund2-stdlib/smysl/probe.rs: at_pause",
+            "bund2-stdlib/smysl/script.rs: complete",
+            // Files the process opens for its command line, before any VM.
+            "bund2-cli/main.rs: run_cli",
+            "bund2-cli/main.rs: build",
+            "bund2-cli/main.rs: place",
+            "bund2-cli/main.rs: destination",
+            "bund2-cli/main.rs: inspect",
+            "bund2-cli/main.rs: make_executable",
+            "bund2-cli/main.rs: run_with_prelude",
+            "bund2-stdlib/smysl/unlock.rs: unlock",
+            "bund2-stdlib/terminal.rs: save",
+        ];
+        const QUALIFIERS: [&str; 5] = ["pub", "const", "unsafe", "async", "extern"];
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let allowed: std::collections::BTreeSet<&str> = ALLOWED.iter().copied().collect();
+        let mut offenders = std::collections::BTreeSet::new();
+        let mut used = std::collections::BTreeSet::new();
+        for krate in ["bund2-stdlib", "bund2-runtime", "bund2-interp", "bund2-cli"] {
+            let src = root.join(krate).join("src");
+            // Files a parent declares under `#[cfg(test)]`, by path.
+            let mut test_only = std::collections::BTreeSet::new();
+            let mut files = Vec::new();
+            let mut dirs = vec![src.clone()];
+            while let Some(dir) = dirs.pop() {
+                for entry in std::fs::read_dir(&dir).expect("dir reads") {
+                    let path = entry.expect("entry").path();
+                    if path.is_dir() {
+                        dirs.push(path);
+                    } else if path.extension().is_some_and(|x| x == "rs") {
+                        files.push(path);
+                    }
+                }
+            }
+            for path in &files {
+                let text = std::fs::read_to_string(path).expect("reads");
+                let own = if path
+                    .file_name()
+                    .is_some_and(|n| n == "mod.rs" || n == "lib.rs" || n == "main.rs")
+                {
+                    path.parent()
+                        .map(std::path::Path::to_path_buf)
+                        .unwrap_or_default()
+                } else {
+                    path.with_extension("")
+                };
+                let lines: Vec<&str> = text.lines().map(str::trim).collect();
+                for w in lines.windows(2) {
+                    if w[0] == "#[cfg(test)]" {
+                        let decl = w[1]
+                            .trim_start_matches("pub(crate) ")
+                            .trim_start_matches("pub ");
+                        if let Some(name) =
+                            decl.strip_prefix("mod ").and_then(|r| r.strip_suffix(';'))
+                        {
+                            test_only.insert(own.join(format!("{name}.rs")));
+                            test_only.insert(own.join(name).join("mod.rs"));
+                        }
+                    }
+                }
+            }
+            for path in &files {
+                if test_only.contains(path) {
+                    continue;
+                }
+                let file = path
+                    .strip_prefix(&src)
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
+                let text = std::fs::read_to_string(path).expect("reads");
+                let shipped = text.split("#[cfg(test)]\nmod ").next().unwrap_or_default();
+                let mut current = String::new();
+                let mut bodies: std::collections::BTreeMap<String, (bool, bool)> =
+                    std::collections::BTreeMap::new();
+                for line in shipped.lines() {
+                    let t = line.trim_start();
+                    // An import names a token and opens nothing.
+                    if t.starts_with("//") || t.starts_with("use ") {
+                        continue;
+                    }
+                    if let Some(at) = t.find("fn ") {
+                        let head_ok = t[..at].split_whitespace().all(|w| {
+                            QUALIFIERS.iter().any(|q| w.starts_with(q)) || w.starts_with('"')
+                        });
+                        if head_ok {
+                            current = t[at + 3..]
+                                .split(['(', '<'])
+                                .next()
+                                .unwrap_or_default()
+                                .to_string();
+                        }
+                    }
+                    let entry = bodies.entry(current.clone()).or_default();
+                    if TOKENS.iter().any(|m| t.contains(m)) {
+                        entry.0 = true;
+                    }
+                    if RESOLVES.iter().any(|m| t.contains(m)) {
+                        entry.1 = true;
+                    }
+                }
+                for (f, (opens, resolves)) in bodies {
+                    if !opens || resolves {
+                        continue;
+                    }
+                    let key = format!("{krate}/{file}: {f}");
+                    if allowed.contains(key.as_str()) {
+                        used.insert(key);
+                    } else {
+                        offenders.insert(key);
+                    }
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "RFC-0025 criterion 4: these open a path without `Context::resolve`; resolve it, \
+             or add the function to the allow-list with its reason:\n{offenders:#?}"
+        );
+        let stale: Vec<&&str> = allowed.iter().filter(|a| !used.contains(**a)).collect();
+        assert!(
+            stale.is_empty(),
+            "allow-list entries that open nothing: {stale:?}"
         );
     }
 
@@ -1352,7 +1524,11 @@ mod honesty_tests {
         //
         // Kept by hand, as the two lists above are. A third such native shows
         // as `no longer reached` on the host where it fails.
-        const HOST_DECIDED: [&str; 2] = ["system.ipv6", "system.locale"];
+        //
+        // RFC-0025 criterion 10: `env.home` answers `Err` where `HOME` is
+        // unset and `env.user` where `USER` and `LOGNAME` both are, so they
+        // are listed from a host that has them.
+        const HOST_DECIDED: [&str; 4] = ["system.ipv6", "system.locale", "env.home", "env.user"];
         let absent_here: Vec<&str> = HOST_DECIDED
             .iter()
             .copied()

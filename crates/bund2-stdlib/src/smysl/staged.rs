@@ -350,7 +350,7 @@ fn profile(name: Option<&str>) -> Result<Option<GranularityProfile>, Refusal> {
 /// `smysl.ingest` (§P4): extract units from `input` with `Ingestor::ingest`
 /// over the library's store, and answer the staged value. Writes nothing.
 pub(crate) fn ingest(h: &Handle, input: &str, o: &Opts) -> Result<Answered, Refusal> {
-    let (root, library) = handle::open(&h.root)?;
+    let (root, library) = handle::open(&h.root, &h.root)?;
     let setup = model::configuration(&root, o.config.as_deref())?;
     let prompt = model::prompt(&setup)?;
     let built = model::registry(&setup.config, o.offline);
@@ -556,7 +556,7 @@ fn declares_query(store: &Store) -> bool {
 /// ceiling and stage it again (R45), and answer the dossier's records and
 /// the answer's staged together (R37). Writes nothing.
 pub(crate) fn answer(h: &Handle, question: &str, o: &Opts) -> Result<Answered, Refusal> {
-    let (root, library) = handle::open(&h.root)?;
+    let (root, library) = handle::open(&h.root, &h.root)?;
     let setup = model::configuration(&root, o.config.as_deref())?;
     let built = model::registry(&setup.config, o.offline);
     let mut warnings: Vec<String> = built.warnings.clone();
@@ -792,7 +792,7 @@ fn committed(
         .ok_or_else(|| sm03("#1 parameter is not a staged value"))?;
 
     // 1. The root.
-    let canon = handle::canonical(&h.root)?;
+    let canon = handle::canonical(&h.root, &h.root)?;
     let root = field(m, "root")?;
     if root.str_ref() != Some(canon.to_string_lossy().as_ref()) {
         return Err(sm03(format!(

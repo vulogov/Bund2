@@ -49,7 +49,9 @@ fn csv_word(vm: &mut dyn Vm) -> Result<(), Error> {
     let name = v.as_str().ok_or_else(|| {
         Error("CONTEXT: Error name casting: This Dynamic type is not string".into())
     })?;
-    if !Path::new(&name).is_file() {
+    // RFC-0025 §S2: checked against the VM's directory now, and stored as
+    // given, so it resolves again against the VM's directory when it runs.
+    if !vm.context().resolve(Path::new(&name)).is_file() {
         return Err(Error(format!("CSV: csv file not found: {name}")));
     }
     vm.push(crate::conditional::new_conditional("csv").set("name", BundValue::str(name)));
@@ -153,7 +155,7 @@ struct Frame {
     rows: Vec<Vec<Option<BundValue>>>,
 }
 
-fn read_frame(path: &str, has_header: bool) -> Result<Frame, Error> {
+fn read_frame(path: &Path, has_header: bool) -> Result<Frame, Error> {
     let creating = |e: csv::Error| Error(format!("CONTEXT.RUN: Error creating dataframe: {e}"));
     let mut rdr = csv::ReaderBuilder::new()
         .has_headers(has_header)
@@ -232,7 +234,9 @@ fn run_csv(vm: &mut dyn Vm, c: BundValue) -> Result<(), Error> {
             )),
         },
     };
-    if !Path::new(&name).is_file() {
+    // RFC-0025 §S2: checked against the VM's directory now, and stored as
+    // given, so it resolves again against the VM's directory when it runs.
+    if !vm.context().resolve(Path::new(&name)).is_file() {
         return Err(Error(format!("CSV: csv file not found: {name}")));
     }
     let lambda = c
@@ -247,7 +251,8 @@ fn run_csv(vm: &mut dyn Vm, c: BundValue) -> Result<(), Error> {
         vm.eval_lambda(&lambda)
             .map_err(|e| Error(format!("CSV processing lambda returns: {}", e.0)))
     };
-    let frame = read_frame(&name, has_header)?;
+    let path = vm.context().resolve(Path::new(&name)).into_owned();
+    let frame = read_frame(&path, has_header)?;
     match column {
         Some(col_v) => {
             let col = col_v.as_str().ok_or_else(|| {
@@ -290,7 +295,8 @@ fn sqlite_word(vm: &mut dyn Vm) -> Result<(), Error> {
     let name = v.as_str().ok_or_else(|| {
         Error("CONTEXT: Error name casting: This Dynamic type is not string".into())
     })?;
-    if !Path::new(&name).is_file() {
+    // RFC-0025 §S2: as `csv`, against the VM's directory, stored as given.
+    if !vm.context().resolve(Path::new(&name)).is_file() {
         return Err(Error(format!("SQLITE: sqlite file not found: {name}")));
     }
     vm.push(crate::conditional::new_conditional("sqlite").set("name", BundValue::str(name)));
@@ -434,7 +440,8 @@ fn run_sqlite(vm: &mut dyn Vm, c: BundValue) -> Result<(), Error> {
     let sql = sql_v.as_str().ok_or_else(|| {
         Error("CONTEXT.RUN error casting SQL query: This Dynamic type is not string".into())
     })?;
-    if !Path::new(&name).is_file() {
+    // RFC-0025 §S2: as `csv`, against the VM's directory, stored as given.
+    if !vm.context().resolve(Path::new(&name)).is_file() {
         return Err(Error(format!("SQLITE: sqlite file not found: {name}")));
     }
     let lambda = c
@@ -444,7 +451,13 @@ fn run_sqlite(vm: &mut dyn Vm, c: BundValue) -> Result<(), Error> {
     // read-write open leaves empty `-journal` and `-wal` files beside the
     // database, which rusqlite does not do for a query. `query` runs only a
     // SELECT, so nothing a program can ask for here needs write access.
-    let conn = graphitesql::Connection::open_readonly(&name).map_err(|e| {
+    // RFC-0025 §S2: opened at the path resolved now. Once the VM has moved,
+    // `graphitesql` keeps the joined path and answers it as `PRAGMA
+    // database_list`'s `file` (D308). The crate takes a `&str`; a directory
+    // whose name is not UTF-8 is handed over lossily and so fails to open.
+    let opened = vm.context().resolve(Path::new(&name)).into_owned();
+    let opened = opened.to_string_lossy();
+    let conn = graphitesql::Connection::open_readonly(&opened).map_err(|e| {
         Error(format!(
             "CONTEXT.RUN error creating SQLITE connection: Open world operation returns: {}",
             sql_err(&e)

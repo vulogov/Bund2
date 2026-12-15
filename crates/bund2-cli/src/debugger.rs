@@ -295,9 +295,16 @@ pub fn restrict(opts: bund2_stdlib::host::HostOptions) {
     let _ = RESTRICTIONS.set(opts);
 }
 
-fn evaluate_in_child(source: &str, operands: &[BundValue]) -> Result<bool, String> {
+/// The child starts in `ctx`, the debuggee's directory and environment
+/// (RFC-0025 §S2, R3), so a condition sees the `fs.cwd` and `env.get` the
+/// program sees.
+fn evaluate_in_child(
+    source: &str,
+    operands: &[BundValue],
+    ctx: &bund2_api::os::Context,
+) -> Result<bool, String> {
     let opts = RESTRICTIONS.get().copied().unwrap_or_default();
-    let mut child = bund2_runtime::Runtime::with_options(&opts);
+    let mut child = bund2_runtime::Runtime::with_options_and_context(&opts, ctx.clone());
     for v in operands {
         child.interp.push(v.clone());
     }
@@ -425,7 +432,16 @@ impl Console for OverInput {
     }
 
     fn evaluate_condition(&mut self, source: &str, operands: &[BundValue]) -> Result<bool, String> {
-        evaluate_in_child(source, operands)
+        evaluate_in_child(source, operands, &bund2_api::os::Context::inherited())
+    }
+
+    fn evaluate_condition_in(
+        &mut self,
+        source: &str,
+        operands: &[BundValue],
+        ctx: &bund2_api::os::Context,
+    ) -> Result<bool, String> {
+        evaluate_in_child(source, operands, ctx)
     }
 }
 
@@ -466,7 +482,16 @@ impl Console for Stdio {
     }
 
     fn evaluate_condition(&mut self, source: &str, operands: &[BundValue]) -> Result<bool, String> {
-        evaluate_in_child(source, operands)
+        evaluate_in_child(source, operands, &bund2_api::os::Context::inherited())
+    }
+
+    fn evaluate_condition_in(
+        &mut self,
+        source: &str,
+        operands: &[BundValue],
+        ctx: &bund2_api::os::Context,
+    ) -> Result<bool, String> {
+        evaluate_in_child(source, operands, ctx)
     }
 }
 

@@ -56,7 +56,10 @@ fn within_cap(len: u64) -> Result<(), Refusal> {
 ///   `"none"` when absent, SMYSL's `Carry` default.
 /// - `params`, the part policy, the pseudonym key and the versification
 ///   scheme are SMYSL's defaults: none is offered in Phase 1.
-pub(crate) fn spec(v: &BundValue, k: usize) -> Result<Spec, Refusal> {
+///
+/// A spec's `path` resolves against the VM's directory (RFC-0025 §S2), and
+/// its refusal still names the path as the spec wrote it (R23).
+pub(crate) fn spec(v: &BundValue, k: usize, ctx: &bund2_api::os::Context) -> Result<Spec, Refusal> {
     const KEYS: [&str; 8] = [
         "path", "text", "reader", "alias", "licence", "lang", "title", "carry",
     ];
@@ -95,8 +98,9 @@ pub(crate) fn spec(v: &BundValue, k: usize) -> Result<Spec, Refusal> {
         (Some(p), None) => {
             let p = text("path", p)?;
             let unreadable = |e: std::io::Error| sm03(format!("spec path {p} cannot be read: {e}"));
-            within_cap(std::fs::metadata(p).map_err(unreadable)?.len())?;
-            std::fs::read(p).map_err(unreadable)?
+            let at = ctx.resolve(std::path::Path::new(p));
+            within_cap(std::fs::metadata(&at).map_err(unreadable)?.len())?;
+            std::fs::read(&at).map_err(unreadable)?
         }
         (None, Some(t)) => {
             let t = text("text", t)?;

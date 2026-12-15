@@ -31,6 +31,7 @@
 pub mod diag;
 pub mod input;
 pub mod memguard;
+pub mod os;
 pub mod out;
 
 use std::collections::HashMap;
@@ -934,6 +935,22 @@ pub trait Vm {
     /// exists to prevent. The cost is one line in each test double, which is
     /// the right side to pay on.
     fn cells(&self) -> Option<&Cells>;
+
+    // --- the VM's directory and environment (RFC-0025 §S2) --------------------
+    /// **This VM's working directory, environment, pipe bound and
+    /// `--nocolor`** — [`os::Context`]. Every word that opens a relative path
+    /// resolves it with [`os::Context::resolve`], and every child process
+    /// starts in it.
+    ///
+    /// **Required, as [`Vm::cells`] is.** A default could not exist for
+    /// [`Vm::context_mut`], which must hand out a `&mut` the implementor
+    /// owns; and a `Vm` whose `context` answered a shared inherited value
+    /// while `fs.cd` moved nothing would be a wrong answer behind a green
+    /// build.
+    fn context(&self) -> &os::Context;
+
+    /// The same, for `fs.cd`, `env.set` and `env.unset` to edit.
+    fn context_mut(&mut self) -> &mut os::Context;
 
     /// **May a lowering inline against `name`, and against what?** — RFC-0005
     /// §S6, *Inlining freezes a name*.
@@ -2412,7 +2429,7 @@ mod tests {
     /// every one — a `Vm` whose stack operations silently succeed while
     /// dropping values is the kind of stub a real word could be tested against
     /// by accident.
-    struct NoVm;
+    struct NoVm(os::Context);
     impl Vm for NoVm {
         fn autoadd(&self) -> bool {
             false
@@ -2493,6 +2510,12 @@ mod tests {
         }
         fn cells(&self) -> Option<&Cells> {
             None
+        }
+        fn context(&self) -> &os::Context {
+            &self.0
+        }
+        fn context_mut(&mut self) -> &mut os::Context {
+            &mut self.0
         }
         fn inline_site(&mut self, _: &str) -> Option<InlineSite> {
             None
@@ -2647,7 +2670,10 @@ mod tests {
         r.register_native("unregister", first, eff(), WordKind::Sync);
         let s = r.register_native("unregister", second, eff(), WordKind::Sync);
         let f = r.slot(s).unwrap().native.unwrap().f;
-        assert_eq!(f(&mut NoVm), Err(Error("second".into())));
+        assert_eq!(
+            f(&mut NoVm(os::Context::inherited())),
+            Err(Error("second".into()))
+        );
     }
 
     /// F32's fix: a lambda can be unregistered, and doing so leaves the

@@ -78,8 +78,13 @@ fn handle_value(root: &Path, agent: &AgentId) -> BundValue {
 /// `root`'s canonical form (`std::fs::canonicalize`), or SM01: `no SMYSL
 /// library at <root>` for a path that does not exist, and `cannot reach
 /// <root>: <the I/O error>` for any other failure (§S8).
-pub fn canonical(root: &Path) -> Result<PathBuf, Refusal> {
-    let canon = std::fs::canonicalize(root).map_err(|e| unreachable_root(root, &e))?;
+///
+/// `root` is the path to canonicalise, already resolved against the VM's
+/// directory, and `shown` the path a refusal names: the operand as the
+/// program gave it (RFC-0025 §S2, R23). A handle's own root is absolute, so
+/// its callers pass it as both.
+pub fn canonical(root: &Path, shown: &Path) -> Result<PathBuf, Refusal> {
+    let canon = std::fs::canonicalize(root).map_err(|e| unreachable_root(shown, &e))?;
     // A handle's root is a STRING, so a canonical path that is not Unicode
     // could not be handed back and found again.
     if canon.to_str().is_none() {
@@ -87,7 +92,7 @@ pub fn canonical(root: &Path) -> Result<PathBuf, Refusal> {
             Code::Sm01,
             format!(
                 "cannot reach {}: its canonical path is not valid Unicode",
-                root.display()
+                shown.display()
             ),
         ));
     }
@@ -120,12 +125,14 @@ fn no_library(root: &Path) -> Refusal {
 /// - Anything `Library::open` then refuses is SM02, with SMYSL's text: a
 ///   marker of another layout, or a primary shard this build cannot read
 ///   (§Current, "The library").
-pub fn open(root: &Path) -> Result<(PathBuf, Library), Refusal> {
-    let canon = canonical(root)?;
+///
+/// `root` and `shown` are as [`canonical`] takes them.
+pub fn open(root: &Path, shown: &Path) -> Result<(PathBuf, Library), Refusal> {
+    let canon = canonical(root, shown)?;
     match std::fs::metadata(canon.join(MARKER)) {
         Ok(m) if m.is_file() => {}
-        Ok(_) => return Err(no_library(root)),
-        Err(e) => return Err(unreachable_root(root, &e)),
+        Ok(_) => return Err(no_library(shown)),
+        Err(e) => return Err(unreachable_root(shown, &e)),
     }
     let library = Library::open(&canon).map_err(sm02)?;
     Ok((canon, library))

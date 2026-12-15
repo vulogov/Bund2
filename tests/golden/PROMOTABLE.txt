@@ -13,7 +13,7 @@
 # crates/bund2-stdlib/src/lib.rs) and named below. Unlisted is the
 # conservative answer: promotion syncs before them as before an
 # embedder's native, which costs speed and never meaning.
-# 557 promotable of 566 reached, of 945 fixed-effect natives; 9 reached natives
+# 563 promotable of 572 reached, of 961 fixed-effect natives; 9 reached natives
 # observe beyond their operands (D55) and are never crossed.
 !=
 !=.
@@ -196,6 +196,12 @@ encode.base64
 encode.base64.
 ensure_stack
 ensure_stack_with_capacity
+env.all
+env.has
+env.home
+env.set
+env.unset
+env.user
 false
 filename
 float.+Inf
@@ -643,6 +649,7 @@ vec.sub.
 # not reached: dist.var
 # not reached: dist.var.
 # not reached: endcontext
+# not reached: env.get
 # not reached: file
 # not reached: file.
 # not reached: fit.glm
@@ -693,6 +700,7 @@ vec.sub.
 # not reached: frame.text.
 # not reached: frame.with
 # not reached: frame.with.
+# not reached: fs.cd
 # not reached: generator
 # not reached: generator.sample
 # not reached: generator.sample*
@@ -752,14 +760,22 @@ vec.sub.
 # not reached: kb.asserta.
 # not reached: kb.clauses
 # not reached: kb.clauses.
+# not reached: kb.contrary
+# not reached: kb.contrary.
 # not reached: kb.inferences
 # not reached: kb.inferences.
 # not reached: kb.merge
 # not reached: kb.merge.
 # not reached: kb.retract
 # not reached: kb.retract.
+# not reached: kb.ring
+# not reached: kb.ring.
 # not reached: kb.table
 # not reached: kb.table.
+# not reached: kb.tag
+# not reached: kb.tag.
+# not reached: kb.tags
+# not reached: kb.tags.
 # not reached: kb.word
 # not reached: lambda=
 # not reached: lambda=.

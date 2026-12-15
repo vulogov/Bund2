@@ -178,7 +178,7 @@ fn slots(c: &BundValue) -> Result<Slots, Refusal> {
 pub fn run_smysl(vm: &mut dyn Vm, c: BundValue) -> Result<(), Error> {
     const W: &str = "smysl";
     let units = slots(&c).and_then(|s| {
-        let (root, library) = handle::open(&s.handle.root)?;
+        let (root, library) = handle::open(&s.handle.root, &s.handle.root)?;
         let q = query(&library, &root, &s.query)?;
         Ok((s.lambda, visited(&library, &q.answer), q.warnings))
     });

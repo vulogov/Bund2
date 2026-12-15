@@ -21,7 +21,10 @@
 //! **What a child inherits** (D249 R7): the parent's `--noio`, `--noeval` and
 //! `--nocolor`. A native is a plain `fn`, so it cannot ask its VM for them;
 //! `vm.spawn` is registered as one of eight instances, one per combination,
-//! each carrying its options as constants.
+//! each carrying its options as constants. It also inherits the parent's
+//! directory and environment, as they are when `vm.spawn` runs (RFC-0025
+//! §S2): the context is read at the call and moved into the child, so it
+//! needs no instance of its own.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -112,8 +115,14 @@ enum Program {
 
 /// The child's thread: build a VM, push the start-up values, run the program,
 /// and give back the final stack.
-fn run_child(opts: &HostOptions, program: Program, args: &[u8]) -> Outcome {
-    let mut rt = crate::vm_on_this_thread(opts, None);
+fn run_child(
+    opts: &HostOptions,
+    context: bund2_api::os::Context,
+    program: Program,
+    args: &[u8],
+) -> Outcome {
+    crate::declare_region();
+    let mut rt = crate::Runtime::with_options_and_context(opts, context);
     let args = bund2_value::wire::from_binary(args)
         .map_err(|e| format!("its start-up values could not be decoded: {e}"))?;
     for v in args.as_list().unwrap_or_default() {
@@ -228,12 +237,16 @@ fn spawn<const NOIO: bool, const NOEVAL: bool, const NOCOLOR: bool>(
             noeval: NOEVAL,
             nocolor: NOCOLOR,
         };
+        // RFC-0025 §S2: the parent's directory and environment as they are
+        // now, moved into the child as they are. An inherited parent has an
+        // inherited child.
+        let context = vm.context().clone();
         let thread = crate::vm_thread(format!("bund2-vm.spawn-{id}"))
             .spawn(move || {
                 // Dropped last, so the slot is given back after the child's
                 // word table is freed.
                 let _slot = slot;
-                let ended = run_child(&opts, program, &args);
+                let ended = run_child(&opts, context, program, &args);
                 if let Ok(mut g) = written.lock() {
                     *g = Some(ended);
                 }

@@ -142,8 +142,16 @@ pub(crate) fn guard(vm: &dyn Vm, side: Side, prefix: &str) -> Result<(), Error> 
 
 /// `fs.cwd` — push the working directory
 /// (`reference/Bund/src/stdlib/functions/filesystem/cwd.rs:10-20`).
+///
+/// **The VM's** (RFC-0025 §S2): `current_dir()` at the call while the VM has
+/// not moved, exactly as before, and the directory `fs.cd` stored once it
+/// has. A moved directory that has since gone reports the system's error in
+/// the reference's text, as `current_dir()` does for one removed under it.
 fn fs_cwd(vm: &mut dyn Vm) -> Result<(), Error> {
-    let cwd = std::env::current_dir().map_err(|e| Error(format!("FS.CWD returned: {e}")))?;
+    let cwd = vm
+        .context()
+        .current_dir()
+        .map_err(|e| Error(format!("FS.CWD returned: {e}")))?;
     vm.push(BundValue::str(format!("{}", cwd.display())));
     Ok(())
 }
@@ -166,6 +174,12 @@ enum Listing {
 /// directories (`:55-59`). A directory that cannot be read is not an error:
 /// `walk`'s errors are discarded (`:61`), and whatever was listed is pushed.
 /// The order is the walk's, which is the filesystem's.
+///
+/// **After `fs.cd`** (RFC-0025 §S2) the walk starts at the operand resolved
+/// against the VM's directory, and each entry is re-rooted at the operand as
+/// given, by path components (D309): `"sub" fs.ls` answers `[ sub/a.txt ]`
+/// there as it does in the process's directory, and `"./sub"` keeps its
+/// `./`. `""` is passed through unjoined, as before.
 fn fs_ls(vm: &mut dyn Vm, side: Side, what: Listing, prefix: &str) -> Result<(), Error> {
     guard(vm, side, prefix)?;
     let d = side
@@ -186,10 +200,21 @@ fn fs_ls(vm: &mut dyn Vm, side: Side, what: Listing, prefix: &str) -> Result<(),
         Listing::Directories => scan.skip_hidden(true),
         Listing::Both => scan.skip_backup(true),
     };
+    // RFC-0025 §S2: the walk starts at the resolved operand, and once the VM
+    // has moved each entry is re-rooted at the operand as given, by path
+    // components (D309), so the answer reads as it would in that directory.
+    let given = std::path::Path::new(&dir);
+    let resolved = vm.context().resolve(given);
+    let reroot = matches!(resolved, std::borrow::Cow::Owned(_));
     let mut res: Vec<BundValue> = Vec::new();
-    let _ = scan.walk(&dir, |iter| {
+    let _ = scan.walk(&*resolved, |iter| {
         for (entry, _) in iter {
-            res.push(BundValue::str(format!("{}", entry.path().display())));
+            let path = entry.path();
+            let shown = match path.strip_prefix(&*resolved) {
+                Ok(rel) if reroot => given.join(rel),
+                _ => path,
+            };
+            res.push(BundValue::str(format!("{}", shown.display())));
         }
     });
     vm.push(BundValue::list(res));
@@ -266,6 +291,15 @@ fn fs_copy_base(vm: &mut dyn Vm, op: FsOp, prefix: &str) -> Result<(), Error> {
         }
         _ => return Err(Error(format!("Incorrect #1 type for {prefix}"))),
     };
+    // RFC-0025 §S2: each path resolves against the VM's directory. While it
+    // has not moved, every path is handed over as given; once it has,
+    // `fs_extra`'s own texts name the joined path it was handed (D307).
+    let ctx = vm.context();
+    let paths: Vec<std::path::PathBuf> = paths
+        .iter()
+        .map(|p| ctx.resolve(std::path::Path::new(p)).into_owned())
+        .collect();
+    let target = ctx.resolve(std::path::Path::new(&target)).into_owned();
     let options = fs_extra::dir::CopyOptions::new();
     let res = match op {
         FsOp::Copy => fs_extra::copy_items(&paths, &target, &options).map(|_| ()),
@@ -321,7 +355,12 @@ fn file_write(vm: &mut dyn Vm, side: Side, prefix: &str) -> Result<(), Error> {
             "{prefix} returns: NO CAST #2: This Dynamic type is not string"
         ))
     })?;
-    fs_extra::file::write_all(&name, &data).map_err(|e| Error(format!("{prefix} returns: {e}")))?;
+    // RFC-0025 §S2: the name resolves against the VM's directory.
+    let path = vm
+        .context()
+        .resolve(std::path::Path::new(&name))
+        .into_owned();
+    fs_extra::file::write_all(&path, &data).map_err(|e| Error(format!("{prefix} returns: {e}")))?;
     Ok(())
 }
 
@@ -358,9 +397,17 @@ fn filename_word(vm: &mut dyn Vm, side: Side, prefix: &str) -> Result<(), Error>
     let name = v
         .as_str()
         .ok_or_else(|| Error(format!("{prefix} returns: This Dynamic type is not string")))?;
-    let abs = std::path::Path::new(&name)
-        .absolutize()
-        .map_err(|e| Error(format!("{prefix} returned: {e}")))?;
+    // RFC-0025 §S2, D305: while the VM has not moved, against the process's
+    // directory as before; once it has, lexically against the VM's, `""`
+    // included, and the answer is that joined path (D306).
+    let ctx = vm.context();
+    let given = std::path::Path::new(&name);
+    let resolved = ctx.resolve(given);
+    let abs = match ctx.moved() {
+        Some(cwd) => resolved.absolutize_from(cwd),
+        None => resolved.absolutize(),
+    }
+    .map_err(|e| Error(format!("{prefix} returned: {e}")))?;
     vm.push(BundValue::str(abs.to_string_lossy().into_owned()));
     Ok(())
 }
@@ -385,7 +432,9 @@ fn fs_is_file(vm: &mut dyn Vm) -> Result<(), Error> {
     let name = v
         .as_str()
         .ok_or_else(|| Error(format!("{P} returns: This Dynamic type is not string")))?;
-    vm.push(BundValue::boolean(std::path::Path::new(&name).is_file()));
+    // RFC-0025 §S2: the name resolves against the VM's directory.
+    let is = vm.context().resolve(std::path::Path::new(&name)).is_file();
+    vm.push(BundValue::boolean(is));
     Ok(())
 }
 
@@ -464,7 +513,13 @@ fn io_textfile(vm: &mut dyn Vm, side: Side, prefix: &str) -> Result<(), Error> {
             "{prefix} returned for #1: This Dynamic type is not string"
         ))
     })?;
-    let open = || std::fs::File::open(&name).map_err(|e| Error(format!("{prefix} returns: {e}")));
+    // RFC-0025 §S2: the name resolves against the VM's directory. An I/O
+    // error names no path, so nothing here echoes the joined one.
+    let path = vm
+        .context()
+        .resolve(std::path::Path::new(&name))
+        .into_owned();
+    let open = || std::fs::File::open(&path).map_err(|e| Error(format!("{prefix} returns: {e}")));
     let reader_of = |f: std::fs::File| {
         easy_reader::EasyReader::new(f).map_err(|e| Error(format!("{prefix} returns error: {e}")))
     };
@@ -603,6 +658,14 @@ fn system_locale(vm: &mut dyn Vm) -> Result<(), Error> {
 ///
 /// This is the well-formed workbench shape -- the guard checks the side it
 /// reads -- which F151 records `filename.` getting wrong.
+///
+/// **The child's directory and environment are the VM's** (RFC-0025 §S2).
+/// While the VM has not moved or owned its environment, duct is given
+/// neither and the child inherits the process's, exactly as before, which
+/// still runs after a program removed its own directory. After `fs.cd` the
+/// child starts in the VM's directory, and after `env.set` or `env.unset`
+/// with the VM's environment; after `fs.cd` into a directory since removed
+/// it cannot start, and the word reports duct's error (A3).
 fn system_shell(vm: &mut dyn Vm, side: Side, prefix: &str) -> Result<(), Error> {
     guard(vm, side, prefix)?;
     let v = side
@@ -613,7 +676,17 @@ fn system_shell(vm: &mut dyn Vm, side: Side, prefix: &str) -> Result<(), Error> 
             "{prefix} returned for #1: This Dynamic type is not string"
         ))
     })?;
-    let out = duct_sh::sh_dangerous(cmd)
+    // RFC-0025 §S2: while the VM has not moved and owns no environment, duct
+    // is given neither, and the child inherits the process's, as before.
+    let mut expr = duct_sh::sh_dangerous(cmd);
+    let ctx = vm.context();
+    if let Some(dir) = ctx.moved() {
+        expr = expr.dir(dir);
+    }
+    if let Some(env) = ctx.owned_env() {
+        expr = expr.full_env(env.clone());
+    }
+    let out = expr
         .read()
         .map_err(|e| Error(format!("{prefix} returns: {e}")))?;
     side.push(vm, BundValue::str(out));

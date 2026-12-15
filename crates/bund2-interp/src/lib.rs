@@ -473,6 +473,10 @@ pub struct Interp {
     /// and seeded from the operating system then, so a program that never
     /// draws never asks for entropy; `rng.seed` replaces it.
     rng: Option<rand::rngs::StdRng>,
+    /// **This VM's directory and environment** — RFC-0025 §S2. Inherited
+    /// until the program calls `fs.cd`, `env.set` or `env.unset`, so a
+    /// program that calls none of them sees the process's, exactly as before.
+    context: bund2_api::os::Context,
 }
 
 impl Default for Interp {
@@ -500,6 +504,7 @@ impl Interp {
             declined: declined::Declined::default(),
             tier_for: None,
             rng: None,
+            context: bund2_api::os::Context::inherited(),
             tier_entry: None,
             tier_shadow: None,
             frames: Vec::new(),
@@ -1478,7 +1483,7 @@ impl Interp {
             Some(src) => {
                 let operands = self.snapshot();
                 let mut d = self.debug.take()?;
-                let holds = d.condition_holds(&src, &operands);
+                let holds = d.condition_holds(&src, &operands, &self.context);
                 self.debug = Some(d);
                 holds
             }
@@ -2560,7 +2565,7 @@ impl Vm for Interp {
                     operands.push(v.clone());
                     match self.debug.take() {
                         Some(mut d) => {
-                            let holds = d.condition_holds(&src, &operands);
+                            let holds = d.condition_holds(&src, &operands, &self.context);
                             self.debug = Some(d);
                             holds
                         }
@@ -3470,6 +3475,14 @@ impl Vm for Interp {
     /// method is required now, so that cannot recur.
     fn cells(&self) -> Option<&bund2_api::Cells> {
         Some(&self.cells)
+    }
+
+    fn context(&self) -> &bund2_api::os::Context {
+        &self.context
+    }
+
+    fn context_mut(&mut self) -> &mut bund2_api::os::Context {
+        &mut self.context
     }
 
     fn get_lambda(&self, name: &str) -> Option<BundValue> {

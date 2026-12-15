@@ -366,13 +366,13 @@ fn acquire(canon: &Path, word: &str) -> Result<Writer, Refusal> {
     let command = format!("bund2 {word}");
     let mut restarted = false;
     loop {
-        let (_, first) = handle::open(canon)?;
+        let (_, first) = handle::open(canon, canon)?;
         let shards = first.shards();
         drop(first);
         super::probe::at_pause(canon);
         let locks = acquire_all(canon, &shards, &command).map_err(locked)?;
         let guard = Guard { locks, keep: false };
-        let (_, library) = handle::open(canon)?;
+        let (_, library) = handle::open(canon, canon)?;
         let now = library.shards();
         match now.iter().find(|s| !shards.contains(s)) {
             None => {
@@ -403,7 +403,7 @@ pub(crate) fn write<T>(
     root: &Path,
     f: impl FnOnce(&mut Writer) -> Result<T, Refusal>,
 ) -> Result<T, Refusal> {
-    let canon = handle::canonical(root)?;
+    let canon = handle::canonical(root, root)?;
     let _serial = serialise(&canon)?;
     let mut w = acquire(&canon, word)?;
     f(&mut w)

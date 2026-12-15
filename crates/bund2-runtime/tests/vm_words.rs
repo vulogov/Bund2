@@ -213,3 +213,39 @@ fn spawning_past_the_limit_fails_naming_it() {
     .unwrap();
     assert_eq!(ints_on_top(&s), vec![1], "a slot is free again");
 }
+
+/// **RFC-0025 criterion 3**: a child answers the parent's `fs.cwd` and
+/// `env.get` after the parent's `fs.cd` and `env.set`, as they were when
+/// `vm.spawn` ran; and a child of a parent that moved nothing is inherited.
+#[test]
+fn a_child_starts_in_the_parents_directory_and_environment() {
+    let dir = std::env::temp_dir().join(format!("bund2-vm-ctx-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let canon = std::fs::canonicalize(&dir).unwrap();
+    let canon = canon.to_str().unwrap();
+    let src = format!(
+        "{dir:?} fs.cd \"BUND2_VM_CTX\" \"from-parent\" env.set\n\
+         {{ fs.cwd \"BUND2_VM_CTX\" env.get }} list vm.spawn\n\
+         \"BUND2_VM_CTX\" \"later\" env.set vm.join",
+        dir = dir.to_str().unwrap()
+    );
+    let stack = run(&src).unwrap();
+    let joined: Vec<String> = stack
+        .last()
+        .and_then(|v| v.as_list())
+        .expect("a LIST on top")
+        .iter()
+        .map(|v| v.as_str().expect("a STRING"))
+        .collect();
+    assert_eq!(joined, [canon, "from-parent"]);
+
+    let stack = run("{ fs.cwd } list vm.spawn vm.join").unwrap();
+    let cwd = std::env::current_dir().unwrap();
+    let joined = stack.last().and_then(|v| v.as_list()).expect("a LIST");
+    assert_eq!(
+        joined[0].as_str().as_deref(),
+        cwd.to_str(),
+        "an inherited child reads the process's directory"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

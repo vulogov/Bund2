@@ -634,6 +634,12 @@ mod tests {
         fn cells(&self) -> Option<&Cells> {
             Vm::cells(&self.inner)
         }
+        fn context(&self) -> &bund2_api::os::Context {
+            Vm::context(&self.inner)
+        }
+        fn context_mut(&mut self) -> &mut bund2_api::os::Context {
+            Vm::context_mut(&mut self.inner)
+        }
         fn inline_site(&mut self, name: &str) -> Option<InlineSite> {
             Vm::inline_site(&mut self.inner, name)
         }

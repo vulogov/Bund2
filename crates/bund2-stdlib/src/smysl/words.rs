@@ -67,7 +67,10 @@ fn smysl_open(vm: &mut dyn Vm) -> Result<(), Error> {
     let [root] = <[BundValue; 1]>::try_from(operands(vm, W, 1)?)
         .map_err(|_| Error::internal(format!("{W}: one operand was guarded and not pulled")))?;
     let answer = string(&root, 1).and_then(|root| {
-        let (canon, _library) = handle::open(std::path::Path::new(&root))?;
+        // RFC-0025 §S2, D306: the root resolves against the VM's directory
+        // and is answered canonical; a refusal names it as given.
+        let given = std::path::Path::new(&root);
+        let (canon, _library) = handle::open(&vm.context().resolve(given), given)?;
         handle::opened(&canon)
     });
     vm.push(answer.map_err(|r| r.for_word(W))?);
@@ -104,11 +107,14 @@ fn smysl_create(vm: &mut dyn Vm) -> Result<(), Error> {
     let [root] = <[BundValue; 1]>::try_from(operands(vm, W, 1)?)
         .map_err(|_| Error::internal(format!("{W}: one operand was guarded and not pulled")))?;
     let answer = string(&root, 1).and_then(|root| {
-        let root = std::path::Path::new(&root);
-        std::fs::create_dir_all(root).map_err(|e| {
-            Refusal::new(Code::Sm01, format!("cannot reach {}: {e}", root.display()))
+        // RFC-0025 §S2, D306: as `smysl.open`, resolved against the VM's
+        // directory, each refusal naming the root as given.
+        let given = std::path::Path::new(&root);
+        let at = vm.context().resolve(given);
+        std::fs::create_dir_all(&at).map_err(|e| {
+            Refusal::new(Code::Sm01, format!("cannot reach {}: {e}", given.display()))
         })?;
-        let canon = handle::canonical(root)?;
+        let canon = handle::canonical(&at, given)?;
         let _serial = super::write::serialise(&canon)?;
         smysl_text::Library::create(&canon).map_err(super::sm02)?;
         handle::opened(&canon)
@@ -297,7 +303,7 @@ fn smysl_text_add(vm: &mut dyn Vm) -> Result<(), Error> {
     let [spec, h] = <[BundValue; 2]>::try_from(operands(vm, W, 2)?)
         .map_err(|_| Error::internal(format!("{W}: two operands were guarded and not pulled")))?;
     let answer = handle_at(&h, 2).and_then(|h| {
-        let s = super::text::spec(&spec, 1)?;
+        let s = super::text::spec(&spec, 1, vm.context())?;
         super::write::write(W, &h.root, |w| {
             w.library.complete_index();
             let added = w.call(|lib| {
@@ -344,7 +350,7 @@ fn smysl_text_add(vm: &mut dyn Vm) -> Result<(), Error> {
 /// only reads (§S3).
 fn opened_at(v: &BundValue, k: usize) -> Result<smysl_text::Library, Refusal> {
     let h = handle_at(v, k)?;
-    let (_, library) = handle::open(&h.root)?;
+    let (_, library) = handle::open(&h.root, &h.root)?;
     Ok(library)
 }
 
@@ -541,7 +547,7 @@ fn smysl_dossier(vm: &mut dyn Vm) -> Result<(), Error> {
         .map_err(|_| Error::internal(format!("{W}: two operands were guarded and not pulled")))?;
     let asked = handle_at(&h, 2).and_then(|h| {
         let question = string(&question, 1)?;
-        let (root, library) = handle::open(&h.root)?;
+        let (root, library) = handle::open(&h.root, &h.root)?;
         super::research::dossier(&library, &root, &h.agent, &question)
     });
     let asked = asked.map_err(|r| r.for_word(W))?;
@@ -560,7 +566,7 @@ fn smysl_measure(vm: &mut dyn Vm) -> Result<(), Error> {
     let ran = handle_at(&h, 3).and_then(|h| {
         let ids = super::research::ids(&ids, 2)?;
         let scope = string(&scope, 1)?;
-        let (root, library) = handle::open(&h.root)?;
+        let (root, library) = handle::open(&h.root, &h.root)?;
         super::research::measure(&library, &root, &ids, &scope)
     });
     let ran = ran.map_err(|r| r.for_word(W))?;
@@ -582,7 +588,7 @@ fn smysl_query(vm: &mut dyn Vm) -> Result<(), Error> {
         .map_err(|_| Error::internal(format!("{W}: two operands were guarded and not pulled")))?;
     let q = handle_at(&h, 2).and_then(|h| {
         let text = string(&text, 1)?;
-        let (root, library) = handle::open(&h.root)?;
+        let (root, library) = handle::open(&h.root, &h.root)?;
         super::query::query(&library, &root, &text)
     });
     let q = q.map_err(|r| r.for_word(W))?;
@@ -599,7 +605,7 @@ fn smysl_kb(vm: &mut dyn Vm) -> Result<(), Error> {
         .map_err(|_| Error::internal(format!("{W}: two operands were guarded and not pulled")))?;
     let loaded = handle_at(&h, 2).and_then(|h| {
         let text = string(&text, 1)?;
-        let (root, library) = handle::open(&h.root)?;
+        let (root, library) = handle::open(&h.root, &h.root)?;
         let q = super::query::query(&library, &root, &text)?;
         let store = library.store();
         let scope = super::facts::scope(store, &q.answer.uids());
@@ -946,6 +952,52 @@ mod tests {
 
     fn field(v: &BundValue, key: &str) -> String {
         v.as_map().unwrap()[key].as_str().unwrap()
+    }
+
+    /// **RFC-0025 criterion 4**: after `fs.cd`, `smysl.create` and
+    /// `smysl.open` canonicalise a relative root in the VM's directory
+    /// (D306), `smysl.text.add`'s spec `path` resolves there, and SMYSL's
+    /// refusals name the operand as given.
+    #[test]
+    fn roots_and_spec_paths_resolve_in_the_vms_directory() {
+        let dir = Dir::fresh("cd");
+        std::fs::create_dir_all(&dir.0).unwrap();
+        std::fs::write(dir.0.join("in.txt"), "Hello.\n").unwrap();
+        std::fs::write(dir.0.join("plain"), "x").unwrap();
+        let canon = std::fs::canonicalize(&dir.0).unwrap();
+        let mut i = interp(false);
+        let cwd = run_in(&mut i, &format!("{} fs.cd fs.cwd", quoted(&dir.0))).unwrap();
+        assert_eq!(cwd.as_str().as_deref(), canon.to_str());
+
+        let made = run_in(&mut i, "\"lib\" smysl.create").unwrap();
+        assert_eq!(field(&made, "root"), canon.join("lib").to_str().unwrap());
+        let opened = run_in(&mut i, "\"lib\" smysl.open").unwrap();
+        assert_eq!(field(&opened, "root"), canon.join("lib").to_str().unwrap());
+        assert!(dir.0.join("lib").is_dir());
+
+        let spec = "dict :reader \"txt/1\" set :alias \"hello\" set :licence \"CC0-1.0\" set \
+                    :lang \"en\" set";
+        run_in(
+            &mut i,
+            &format!("\"lib\" smysl.open {spec} :path \"in.txt\" set smysl.text.add"),
+        )
+        .unwrap();
+
+        assert_eq!(
+            run_in(&mut i, "\"nope\" smysl.open").unwrap_err(),
+            "SMYSL.OPEN: no SMYSL library at nope"
+        );
+        let err = run_in(&mut i, "\"plain/lib\" smysl.create").unwrap_err();
+        assert!(
+            err.starts_with("SMYSL.CREATE: cannot reach plain/lib: "),
+            "{err}"
+        );
+        let err = run_in(
+            &mut i,
+            &format!("\"lib\" smysl.open {spec} :path \"gone.txt\" set smysl.text.add"),
+        )
+        .unwrap_err();
+        assert!(err.contains("spec path gone.txt cannot be read: "), "{err}");
     }
 
     #[test]

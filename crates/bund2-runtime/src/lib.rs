@@ -172,6 +172,24 @@ impl Runtime {
         Self::with_options_and_threshold(opts, None)
     }
 
+    /// As [`Runtime::with_options`], starting in `context`'s directory and
+    /// environment (RFC-0025 §S2): `vm.spawn`'s child, and the condition VM
+    /// of `debug.break.if` and a watch, start where their parent is.
+    ///
+    /// The context's `nocolor` is overwritten from `opts`, and its `cwd`,
+    /// `env` and `pipe_bound` kept, so `--nocolor` has one source per VM.
+    pub fn with_options_and_context(
+        opts: &bund2_stdlib::host::HostOptions,
+        context: bund2_api::os::Context,
+    ) -> Self {
+        let mut rt = Self::with_options(opts);
+        *bund2_api::Vm::context_mut(&mut rt.interp) = bund2_api::os::Context {
+            nocolor: opts.nocolor,
+            ..context
+        };
+        rt
+    }
+
     /// As [`Runtime::with_options`], with §S7's promotion threshold overridden.
     ///
     /// **`--jit-threshold`, which criterion 2's third run needs** (F125). The
@@ -230,6 +248,9 @@ impl Runtime {
         // run, an environment variable about the shell it happened to run in.
         let threshold = threshold.or_else(threshold_from_env);
         let mut interp = Interp::new();
+        // RFC-0025 §S2, R26: `--nocolor` reaches the context from the VM's
+        // own options, its one source.
+        bund2_api::Vm::context_mut(&mut interp).nocolor = opts.nocolor;
         #[cfg_attr(not(feature = "jit"), allow(unused_mut))]
         let mut startup_defect = None;
         bund2_stdlib::register_all_with(&mut interp.registry, opts);

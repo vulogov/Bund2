@@ -197,6 +197,23 @@ pub trait Console {
     ) -> Result<bool, String> {
         Err("this host cannot build a child VM, so the condition is not evaluated".to_string())
     }
+    /// **[`Console::evaluate_condition`], in the debuggee's directory and
+    /// environment** — RFC-0025 §S2, R3.
+    ///
+    /// `ctx` is the context of the VM the condition is about, so a child
+    /// built in it sees the `fs.cwd` and `env.get` that `fs.cd` and `env.set`
+    /// gave the program. **Defaulted to [`Console::evaluate_condition`]**, so
+    /// every existing console keeps compiling; one that keeps the default
+    /// evaluates conditions in the process's directory and environment after
+    /// `fs.cd` (RFC-0025 A14). The CLI's consoles override it.
+    fn evaluate_condition_in(
+        &mut self,
+        source: &str,
+        operands: &[BundValue],
+        _ctx: &bund2_api::os::Context,
+    ) -> Result<bool, String> {
+        self.evaluate_condition(source, operands)
+    }
     /// Rendered text for an inspecting command.
     fn answer(&mut self, text: &str);
 }
@@ -532,8 +549,16 @@ impl Debug {
     /// Run a condition in the host's child VM, turning every failure into
     /// "do not stop" — §D3's rule, with the reason reported rather than
     /// swallowed.
-    pub(crate) fn condition_holds(&mut self, source: &str, operands: &[BundValue]) -> bool {
-        match self.console.evaluate_condition(source, operands) {
+    ///
+    /// `ctx` is the debuggee's context, so the child starts where it is
+    /// (RFC-0025 §S2, R3).
+    pub(crate) fn condition_holds(
+        &mut self,
+        source: &str,
+        operands: &[BundValue],
+        ctx: &bund2_api::os::Context,
+    ) -> bool {
+        match self.console.evaluate_condition_in(source, operands, ctx) {
             Ok(v) => v,
             // Reported once per distinct reason (D191): a watch condition
             // runs on every push to its stack, and one that cannot read a
