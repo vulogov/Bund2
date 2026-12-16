@@ -17,6 +17,7 @@ USAGE
                                                       the path, then the
                                                       program's arguments
   bund2 [GLOBAL] build --file <path> --output <path> [--noio] [--noeval]
+                       [--noexec]
   bund2 [GLOBAL] build --inspect <artefact>
   bund2 [GLOBAL] check --file <path>
   bund2 [GLOBAL] infer --file <path>
@@ -27,7 +28,7 @@ USAGE
 COMMANDS
   script    Run a program. Everything after `--` is the program's `args`.
   build     Write the program into a copy of this binary: a bundle that runs
-            it, restricted by --noio and --noeval (RFC-0006).
+            it, restricted by --noio, --noeval and --noexec (RFC-0006).
   check     Report where a program would underflow, without running it.
   infer     Run a program, then compare each registered word's inferred
             stack effect with the one observed.
@@ -52,7 +53,8 @@ ENVIRONMENT
   BUND2_OOM_GUARD_GB  The memory guard's floor in GB; 0 disables it (D171).
   BUND2_OOM_GUARD_SUSTAINED
                       Samples of critical pressure before the guard trips.
-  BUND2_NOIO, BUND2_NOEVAL, BUND2_NO_DUMP_STACK, BUND2_RAW_VALUES, BUND2_STATS
+  BUND2_NOIO, BUND2_NOEVAL, BUND2_NOEXEC, BUND2_NO_DUMP_STACK,
+  BUND2_RAW_VALUES, BUND2_STATS
                       A bundle's switches, each the flag of the same name.
 
 Run `bund2 help script` or `bund2 help build` for a command's flags.
@@ -94,6 +96,9 @@ FLAGS
                         program left it.
   --noio                The I/O words fail instead of touching the host.
   --noeval              The evaluating words fail (bund.eval, use, …).
+  --noexec              The words that start a process fail (proc.*,
+                        system.shell), and SMYSL's library. Files stay
+                        open.
   --nocolor             No colour, as the reference's flag.
   --                    Everything after it is the program's `args`.
 
@@ -106,7 +111,7 @@ bund2 build — write a program into a copy of this binary
 
 USAGE
   bund2 [GLOBAL] build --file <path> --output <path> [--include <path>]...
-                       [--noio] [--noeval] [--strict]
+                       [--noio] [--noeval] [--noexec] [--strict]
   bund2 [GLOBAL] build --check --file <path> [--include <path>]...
   bund2 [GLOBAL] build --inspect <artefact>
 
@@ -119,9 +124,10 @@ FLAGS
                         order they should run. Words a file registers are
                         there when the program starts. A failure in one
                         names that file, and the program does not run.
-  --noio, --noeval      Restrictions recorded in the bundle: a floor the
-                        environment may tighten (BUND2_NOIO, BUND2_NOEVAL)
-                        and never lift.
+  --noio, --noeval, --noexec
+                        Restrictions recorded in the bundle: a floor the
+                        environment may tighten (BUND2_NOIO, BUND2_NOEVAL,
+                        BUND2_NOEXEC) and never lift.
   --emit bundle         The one mode there is.
   --check               Read, parse and analyse every file and write
                         nothing: a dry run of the two gates below.
@@ -286,6 +292,7 @@ mod tests {
             "--debug-shell",
             "--noio",
             "--noeval",
+            "--noexec",
             "--nocolor",
         ] {
             assert!(SCRIPT.contains(flag), "script help lacks {flag}");
@@ -296,6 +303,7 @@ mod tests {
             "--inspect",
             "--noio",
             "--noeval",
+            "--noexec",
             "--emit",
         ] {
             assert!(BUILD.contains(flag), "build help lacks {flag}");

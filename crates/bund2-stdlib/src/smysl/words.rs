@@ -27,6 +27,11 @@ use super::{Code, Refusal, form, map, sm03};
 /// with --noio` (`reference/Bund/src/stdlib/functions/bund/bund_models.rs:125`).
 pub const NOIO: &str = "bund SMYSL functions disabled with --noio";
 
+/// SM06's text under `--noexec`, which stubs every name `--noio` stubs:
+/// SMYSL's library starts processes of its own (`api_key_cmd`), and one
+/// namespace has one gate (RFC-0025 §S4, R9, D312).
+pub const NOEXEC: &str = "bund SMYSL functions disabled with --noexec";
+
 /// SM11, and the `n` operands it guards, `#1` first.
 fn operands(vm: &mut dyn Vm, word: &str, n: usize) -> Result<Vec<BundValue>, Error> {
     if vm.depth() < n {
@@ -434,6 +439,17 @@ fn noio(_vm: &mut dyn Vm) -> Result<(), Error> {
     Err(Refusal::new(Code::Sm06, NOIO).for_word("smysl"))
 }
 
+/// The refusal `--noexec`'s stubs answer: SM06, as `--noio`'s is. SM06's
+/// code is not visible in the answer (`Refusal::for_word` drops it), so the
+/// stub is built from this and the test checks the code here.
+fn noexec_refusal() -> Refusal {
+    Refusal::new(Code::Sm06, NOEXEC)
+}
+
+fn noexec(_vm: &mut dyn Vm) -> Result<(), Error> {
+    Err(noexec_refusal().for_word("smysl"))
+}
+
 /// Operand `#k` as a uid, or SM03.
 fn uid_at(v: &BundValue, k: usize) -> Result<smysl_core::Uid, Refusal> {
     let u = string(v, k)?;
@@ -770,19 +786,25 @@ const ON_DISK: [&str; 21] = [
 pub fn register(r: &mut Registry, opts: &crate::host::HostOptions) {
     let leaving = |c, tag| StackEffect::fixed(c, 1).leaving(Leaves::Tag(tag));
     let handle = |c| leaving(c, MAP);
-    if opts.noio {
+    if opts.noio || opts.noexec {
+        // Under both flags the `--noio` text is reported (RFC-0025 R7).
+        let (stub, handler): (bund2_api::NativeFn, bund2_api::ConditionalFn) = if opts.noio {
+            (noio, |vm, _c| noio(vm))
+        } else {
+            (noexec, |vm, _c| noexec(vm))
+        };
         for name in ON_DISK {
-            r.register_native(name, noio, StackEffect::opaque(0), WordKind::Sync);
+            r.register_native(name, stub, StackEffect::opaque(0), WordKind::Sync);
         }
         #[cfg(feature = "smysl-model")]
         for name in MODEL_WORDS {
-            r.register_native(name, noio, StackEffect::opaque(0), WordKind::Sync);
+            r.register_native(name, stub, StackEffect::opaque(0), WordKind::Sync);
         }
         // The constructor reads nothing, and is stubbed with the handler,
         // as D119 stubs `csv` and its handler: a CONDITIONAL built with
         // `conditional` reaches the handler without the constructor (R11).
-        r.register_native("smysl", noio, StackEffect::opaque(0), WordKind::Sync);
-        r.register_conditional("smysl", |vm, _c| noio(vm));
+        r.register_native("smysl", stub, StackEffect::opaque(0), WordKind::Sync);
+        r.register_conditional("smysl", handler);
     } else {
         r.register_native("smysl.create", smysl_create, handle(1), WordKind::Sync);
         r.register_native("smysl.open", smysl_open, handle(1), WordKind::Sync);
@@ -1528,6 +1550,70 @@ mod tests {
             run_in(&mut interp(true), "conditional :type \"smysl\" set !").unwrap_err(),
             NOIO
         );
+    }
+
+    /// RFC-0025 criterion 11: under `--noexec` alone every name `--noio`
+    /// stubs is stubbed, with `--noexec`'s text, on an empty stack: the
+    /// `MODEL_WORDS` under `smysl-model` included, and the `smysl`
+    /// CONDITIONAL's handler, reached through `conditional`. Under both
+    /// flags the `--noio` text is reported (R7). The stub's refusal is SM06,
+    /// checked by building it, since the answer does not show the code.
+    #[test]
+    fn under_noexec_every_word_noio_stubs_is_sm06_with_its_text() {
+        let with = |noio: bool, noexec: bool| {
+            let mut i = Interp::new();
+            crate::register_all_with(
+                &mut i.registry,
+                &crate::host::HostOptions {
+                    noio,
+                    noexec,
+                    ..Default::default()
+                },
+            );
+            i
+        };
+        let family = |i: &Interp| -> Vec<String> {
+            i.registry
+                .declared_effects()
+                .into_iter()
+                .map(|(n, _)| n)
+                .filter(|n| n == "smysl" || n.starts_with("smysl."))
+                .collect()
+        };
+        assert_eq!(family(&with(false, true)), family(&interp(true)));
+        let model = if cfg!(feature = "smysl-model") { 4 } else { 0 };
+        assert_eq!(family(&with(false, true)).len(), ON_DISK.len() + 3 + model);
+        for name in family(&with(false, true)) {
+            let got = run_in(&mut with(false, true), &name);
+            match name.as_str() {
+                "smysl.parse" | "smysl.agent" => {
+                    assert_ne!(got, Err(NOEXEC.to_owned()), "{name}")
+                }
+                _ => assert_eq!(got, Err(NOEXEC.to_owned()), "{name}"),
+            }
+            if !matches!(name.as_str(), "smysl.parse" | "smysl.agent") {
+                assert_eq!(
+                    run_in(&mut with(true, true), &name),
+                    Err(NOIO.to_owned()),
+                    "{name} under both"
+                );
+            }
+        }
+        #[cfg(feature = "smysl-model")]
+        for name in MODEL_WORDS {
+            assert_eq!(run_in(&mut with(false, true), name), Err(NOEXEC.to_owned()));
+        }
+        assert_eq!(
+            run_in(&mut with(false, true), "conditional :type \"smysl\" set !").unwrap_err(),
+            NOEXEC
+        );
+        assert_eq!(
+            run_in(&mut with(true, true), "conditional :type \"smysl\" set !").unwrap_err(),
+            NOIO
+        );
+        let refusal = noexec_refusal();
+        assert_eq!(refusal.code, Code::Sm06);
+        assert_eq!(refusal.for_word("smysl").0, NOEXEC);
     }
 
     #[test]

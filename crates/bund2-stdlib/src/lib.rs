@@ -99,6 +99,8 @@ pub mod host;
 mod http;
 // `fs.cd` and `env.*`: the VM's directory and environment (RFC-0025 §S2).
 pub mod os;
+// `proc.*`: running programs without a shell (RFC-0025 §S3).
+pub mod proc;
 // Ids, random integers and strings, and `generator`.
 pub mod random;
 // `input`, `input*`, `password`, `bund.prompt`, `io.banner`, the host table.
@@ -191,6 +193,7 @@ pub fn register_all(r: &mut bund2_api::Registry) {
 pub fn register_all_with(r: &mut bund2_api::Registry, opts: &host::HostOptions) {
     host::register(r, opts);
     os::register(r, opts);
+    proc::register(r, opts);
     random::register(r);
     terminal::register(r, opts);
     data::register(r, opts);
@@ -311,6 +314,8 @@ mod honesty_tests {
     /// the suite with a live stdin; this test fails first.
     ///
     /// A source scan, cut at each file's test module as its siblings are.
+    /// `stdin().is_terminal()` is a question about the stream, not a read,
+    /// and is not counted.
     /// Three spellings are looked for, which between them are every way this
     /// crate has ever reached standard input: `rustyline`'s read, `yapp`'s,
     /// and the standard library's handle.
@@ -356,7 +361,11 @@ mod honesty_tests {
                                 .to_string();
                         }
                     }
-                    if READS_AT.iter().any(|m| line.contains(m)) {
+                    // Asking whether standard input is a terminal reads
+                    // nothing and cannot block (`proc.exec`, RFC-0025 R22).
+                    if READS_AT.iter().any(|m| line.contains(m))
+                        && !line.contains("stdin().is_terminal()")
+                    {
                         found.insert(format!("{file}: {current}"));
                     }
                 }
@@ -819,9 +828,12 @@ mod honesty_tests {
     // safety: the spawn had already happened by then, and a palette string
     // that happened to name a real command would have run it. Listed for
     // what it does, not for what it managed to do.
-    const ACTS_ON_HOST: [&str; 25] = [
+    const ACTS_ON_HOST: [&str; 27] = [
         "system.shell",
         "system.shell.",
+        // RFC-0025's words that start a process (criterion 10).
+        "proc.run",
+        "proc.exec",
         "fs.rm",
         "fs.cp",
         "fs.mv",
@@ -969,6 +981,23 @@ mod honesty_tests {
                 "{w} writes and is not in ACTS_ON_HOST"
             );
             assert!(gated.iter().any(|g| g == w), "{w} is not in FEATURE_GATED");
+        }
+    }
+
+    /// **RFC-0025 criterion 10.** Every word RFC-0025 adds that writes to
+    /// the host or starts a process is in `ACTS_ON_HOST`, so the palette
+    /// audits never run it; each is named here by the milestone that
+    /// registers it. M3: `proc.run` and `proc.exec`.
+    #[test]
+    fn rfc_0025s_words_that_act_on_the_host_are_listed() {
+        let mut i = Interp::new();
+        crate::register_all(&mut i.registry);
+        for w in ["proc.run", "proc.exec"] {
+            assert!(i.registry.effect_of(w).is_some(), "{w} is not registered");
+            assert!(
+                ACTS_ON_HOST.contains(&w),
+                "{w} acts on the host and is not in ACTS_ON_HOST"
+            );
         }
     }
 

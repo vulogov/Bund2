@@ -333,6 +333,57 @@ fn a_source_path_too_long_to_record_is_reported_at_build() {
     let _ = std::fs::remove_dir_all(scratch("long"));
 }
 
+/// **RFC-0025 criterion 11: `--noexec` is a floor as the others are.**
+/// `bund2 build --noexec` records the bit, `--inspect` names it on the
+/// restrictions line and `BUND2_NOEXEC` in the floor sentence; no value of
+/// `BUND2_NOEXEC` removes it, and `BUND2_NOEXEC=1` adds it to an
+/// unrestricted bundle; under `BUND2_NOIO` too, `--noio`'s text is
+/// reported (R7).
+#[test]
+fn noexec_is_recorded_inspected_and_a_floor() {
+    let prog = "proc.pid println\n";
+    let shut = build(prog, "noexec-shut", &["--noexec"]);
+    let seen = Command::new(env!("CARGO_BIN_EXE_bund2"))
+        .args(["build", "--inspect"])
+        .arg(&shut)
+        .output()
+        .expect("inspect runs");
+    let seen = String::from_utf8_lossy(&seen.stdout);
+    let line = seen
+        .lines()
+        .find(|l| l.contains("restrictions"))
+        .unwrap_or_default();
+    assert!(line.contains("--noexec"), "the bit is named: {seen}");
+    assert!(!line.contains("unknown"), "and is known: {seen}");
+    assert!(seen.contains("BUND2_NOEXEC"), "the floor names it: {seen}");
+    let want = "bund PROC functions disabled with --noexec";
+    for env in [("BUND2_NOEXEC", "0"), ("BUND2_NOEXEC", "")] {
+        let (_, out) = run(&shut, &[], &[env]);
+        assert!(
+            out.contains(want),
+            "{}={:?} must not clear it: {out}",
+            env.0,
+            env.1
+        );
+    }
+    let open = build(prog, "noexec-open", &[]);
+    let (_, plain) = run(&open, &[], &[]);
+    assert!(
+        !plain.contains("disabled"),
+        "unrestricted, it answers: {plain}"
+    );
+    let (_, added) = run(&open, &[], &[("BUND2_NOEXEC", "1")]);
+    assert!(added.contains(want), "run time may add it: {added}");
+    // Under both, `--noio`'s text (R7).
+    let (_, both) = run(&shut, &[], &[("BUND2_NOIO", "1")]);
+    assert!(
+        both.contains("bund PROC functions disabled with --noio"),
+        "{both}"
+    );
+    let _ = std::fs::remove_file(&shut);
+    let _ = std::fs::remove_file(&open);
+}
+
 /// **An unknown restriction bit is never reported as "none".** `--inspect`
 /// is how a runner sees the floor (D78); for a bit this bund2 does not define
 /// it printed `restrictions none`.
@@ -342,7 +393,7 @@ fn an_unknown_restriction_is_not_inspected_as_none() {
     let exe = build(marker, "unknown-flag", &["--noeval"]);
     let mut image = std::fs::read(&exe).expect("reading the artefact");
     let at = payload_at(&image, marker);
-    image[at - FLAGS_BEFORE_PAYLOAD] = 2 | 4;
+    image[at - FLAGS_BEFORE_PAYLOAD] = 2 | 8;
     std::fs::write(&exe, &image).expect("writing it back");
     let seen = Command::new(env!("CARGO_BIN_EXE_bund2"))
         .args(["build", "--inspect"])
@@ -359,7 +410,7 @@ fn an_unknown_restriction_is_not_inspected_as_none() {
         "the known one is still named: {seen}"
     );
     assert!(
-        line.contains("unknown (flag bits 0x04"),
+        line.contains("unknown (flag bits 0x08"),
         "and the unknown one: {seen}"
     );
     let _ = std::fs::remove_file(&exe);
@@ -589,7 +640,7 @@ fn a_damaged_artefact_is_refused_with_an_explanation() {
             "restriction",
             // A restriction bit this bund2 does not define. Ignored, it read
             // as no restriction at all.
-            Box::new(|img, at| img[at - FLAGS_BEFORE_PAYLOAD] = 4),
+            Box::new(|img, at| img[at - FLAGS_BEFORE_PAYLOAD] = 8),
             "a restriction this runtime does not know",
         ),
     ];

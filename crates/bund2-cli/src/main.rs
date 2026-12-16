@@ -543,6 +543,8 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             "--nocolor" => host.nocolor = true,
             // `reference/Bund/src/cmd/mod.rs:142-143`.
             "--noeval" => host.noeval = true,
+            // RFC-0025 §S4: Bund2's own; the reference has no such flag.
+            "--noexec" => host.noexec = true,
             "--" => {
                 script_args = it.by_ref().cloned().collect();
             }
@@ -947,6 +949,7 @@ fn run_carried(carried: &bundle::Carried, argv: Vec<String>) -> ExitCode {
         noio: carried.flags & bundle::FLAG_NOIO != 0 || env_set("BUND2_NOIO"),
         noeval: carried.flags & bundle::FLAG_NOEVAL != 0 || env_set("BUND2_NOEVAL"),
         nocolor: env_set("BUND2_NOCOLOR"),
+        noexec: carried.flags & bundle::FLAG_NOEXEC != 0 || env_set("BUND2_NOEXEC"),
     };
 
     // **`BUND2_VERBOSE` and `BUND2_REPORT`, since the flags are the
@@ -1032,7 +1035,7 @@ enum BuildRequest {
 }
 
 const BUILD_USAGE: &str = "expected: bund2 build --file <path> --output <path> [--include <path>]... \
-     [--noio] [--noeval] [--strict], or: bund2 build --check --file <path> [--include <path>]..., \
+     [--noio] [--noeval] [--noexec] [--strict], or: bund2 build --check --file <path> [--include <path>]..., \
      or: bund2 build --inspect <artefact>";
 
 /// Read `bund2 build`'s arguments, refusing whatever it does not understand.
@@ -1101,6 +1104,7 @@ fn build_request(args: &[String]) -> Result<BuildRequest, String> {
             }
             "--noio" if inline.is_none() => flags |= bundle::FLAG_NOIO,
             "--noeval" if inline.is_none() => flags |= bundle::FLAG_NOEVAL,
+            "--noexec" if inline.is_none() => flags |= bundle::FLAG_NOEXEC,
             // The one mode there is, under the name RFC-0006 gives it.
             "--emit" => match operand("a mode")?.as_str() {
                 "bundle" => {}
@@ -1166,7 +1170,7 @@ fn build_request(args: &[String]) -> Result<BuildRequest, String> {
     }
 }
 
-/// `bund2 build --file <src> --output <path> [--noio] [--noeval]`.
+/// `bund2 build --file <src> --output <path> [--noio] [--noeval] [--noexec]`.
 ///
 /// **Parses before it writes** (RFC-0006 §B3): a syntax error is a build
 /// error, so it belongs to whoever built the artefact rather than to whoever
@@ -1677,6 +1681,9 @@ fn inspect(path: &str) -> ExitCode {
     if seen.noeval {
         restrictions.push("--noeval");
     }
+    if seen.noexec {
+        restrictions.push("--noexec");
+    }
     // **Never "none" for a bit this bund2 cannot name.** It does not know
     // what the bit forbids, so it says that, and that it will not run it.
     let unknown = format!(
@@ -1726,8 +1733,10 @@ fn inspect(path: &str) -> ExitCode {
     // The restrictions are a floor; run time may add. Saying so here stops a
     // reader treating the line above as the whole truth (D78).
     if seen.carries_program {
-        bund2_api::sayln!("\n  Restrictions are a floor: BUND2_NOIO and BUND2_NOEVAL may add,");
-        bund2_api::sayln!("  never remove. What a bundle does not restrict, it permits.");
+        bund2_api::sayln!(
+            "\n  Restrictions are a floor: BUND2_NOIO, BUND2_NOEVAL and BUND2_NOEXEC may"
+        );
+        bund2_api::sayln!("  add, never remove. What a bundle does not restrict, it permits.");
     }
     ExitCode::SUCCESS
 }

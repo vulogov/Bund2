@@ -18,9 +18,10 @@
 //! the parent's options; the program and values go as the bus's wire format,
 //! and the child's final stack comes back the same way.
 //!
-//! **What a child inherits** (D249 R7): the parent's `--noio`, `--noeval` and
-//! `--nocolor`. A native is a plain `fn`, so it cannot ask its VM for them;
-//! `vm.spawn` is registered as one of eight instances, one per combination,
+//! **What a child inherits** (D249 R7): the parent's `--noio`, `--noeval`,
+//! `--nocolor` and, from RFC-0025 §S4, `--noexec`. A native is a plain `fn`,
+//! so it cannot ask its VM for them; `vm.spawn` is registered as one of
+//! sixteen instances, one per combination,
 //! each carrying its options as constants. It also inherits the parent's
 //! directory and environment, as they are when `vm.spawn` runs (RFC-0025
 //! §S2): the context is read at the call and moved into the child, so it
@@ -176,7 +177,7 @@ fn unknown(word: &str, id: i64) -> Error {
 /// LIST whose items the child finds on its stack, first item lowest (R4). The
 /// child starts with the standard vocabulary only: a LAMBDA that calls the
 /// parent's own words fails in the child.
-fn spawn<const NOIO: bool, const NOEVAL: bool, const NOCOLOR: bool>(
+fn spawn<const NOIO: bool, const NOEVAL: bool, const NOCOLOR: bool, const NOEXEC: bool>(
     vm: &mut dyn Vm,
 ) -> Result<(), Error> {
     const WORD: &str = "VM.SPAWN";
@@ -236,6 +237,7 @@ fn spawn<const NOIO: bool, const NOEVAL: bool, const NOCOLOR: bool>(
             noio: NOIO,
             noeval: NOEVAL,
             nocolor: NOCOLOR,
+            noexec: NOEXEC,
         };
         // RFC-0025 §S2: the parent's directory and environment as they are
         // now, moved into the child as they are. An inherited parent has an
@@ -304,15 +306,23 @@ fn done(vm: &mut dyn Vm) -> Result<(), Error> {
 
 /// The `vm.spawn` that passes on exactly these options.
 fn spawn_for(opts: &HostOptions) -> NativeFn {
-    match (opts.noio, opts.noeval, opts.nocolor) {
-        (false, false, false) => spawn::<false, false, false>,
-        (false, false, true) => spawn::<false, false, true>,
-        (false, true, false) => spawn::<false, true, false>,
-        (false, true, true) => spawn::<false, true, true>,
-        (true, false, false) => spawn::<true, false, false>,
-        (true, false, true) => spawn::<true, false, true>,
-        (true, true, false) => spawn::<true, true, false>,
-        (true, true, true) => spawn::<true, true, true>,
+    match (opts.noio, opts.noeval, opts.nocolor, opts.noexec) {
+        (false, false, false, false) => spawn::<false, false, false, false>,
+        (false, false, false, true) => spawn::<false, false, false, true>,
+        (false, false, true, false) => spawn::<false, false, true, false>,
+        (false, false, true, true) => spawn::<false, false, true, true>,
+        (false, true, false, false) => spawn::<false, true, false, false>,
+        (false, true, false, true) => spawn::<false, true, false, true>,
+        (false, true, true, false) => spawn::<false, true, true, false>,
+        (false, true, true, true) => spawn::<false, true, true, true>,
+        (true, false, false, false) => spawn::<true, false, false, false>,
+        (true, false, false, true) => spawn::<true, false, false, true>,
+        (true, false, true, false) => spawn::<true, false, true, false>,
+        (true, false, true, true) => spawn::<true, false, true, true>,
+        (true, true, false, false) => spawn::<true, true, false, false>,
+        (true, true, false, true) => spawn::<true, true, false, true>,
+        (true, true, true, false) => spawn::<true, true, true, false>,
+        (true, true, true, true) => spawn::<true, true, true, true>,
     }
 }
 

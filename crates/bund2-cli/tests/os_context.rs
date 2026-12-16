@@ -1,4 +1,5 @@
-//! **RFC-0025 M2 at process level: the VM's directory and environment.**
+//! **RFC-0025 at process level: the VM's directory and environment (M2),
+//! `proc.*` and `--noexec` (M3).**
 //!
 //! Each test here needs the process's own directory, or a console, or a
 //! `--profile` run, so it spawns the binary (RFC-0025 A9): no test moves or
@@ -243,4 +244,92 @@ fn a_condition_sees_the_directory_fs_cd_set() {
     assert_eq!(r.out, "end\n", "{}", r.err);
     let _ = std::fs::remove_dir_all(&d);
     let _ = std::fs::remove_dir_all(&other);
+}
+
+/// An executable `#!/bin/sh` script at `p`.
+fn script(p: &Path, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(p, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Criterion 8: a relative `PATH` entry while the VM's directory is
+/// inherited is joined to the process's directory, so the answer is
+/// absolute (§S3).
+#[test]
+fn which_joins_a_relative_entry_to_the_process_directory() {
+    let (d, canon) = scratch("which-rel");
+    std::fs::create_dir_all(d.join("bin")).unwrap();
+    script(&d.join("bin/bund2-tool"), "echo ran");
+    let r = run_in(
+        &d,
+        "\"PATH\" \"bin\" env.set \"bund2-tool\" proc.which 1 swap at println \
+         | \"bund2-tool\" fold proc.run \"stdout\" get print\n",
+        &[],
+        None,
+    );
+    assert_eq!(
+        r.out,
+        format!("{canon}/bin/bund2-tool\nran\n"),
+        "stderr: {}",
+        r.err
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Criterion 7: with standard input a pipe, `proc.exec`'s child reads
+/// nothing (R22), and its standard output and error are the process's,
+/// after a `print` made before the call (the flush).
+#[test]
+fn exec_inherits_output_and_reads_nothing_from_a_pipe() {
+    let (d, _) = scratch("exec");
+    let r = run_in(
+        &d,
+        "\"before \" print \
+         | 'cat; echo child; echo to-err >&2; exit 4' \"-c\" \"sh\" fold proc.exec println\n",
+        &[],
+        Some("secret\n"),
+    );
+    assert_eq!(r.out, "before child\n4\n", "stderr: {}", r.err);
+    assert_eq!(r.err, "to-err\n");
+    assert_eq!(r.code, Some(0));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Criteria 11 and 2: `bund2 script --noexec` stubs `proc.*` and
+/// `system.shell`, leaves the file and environment words on, and under
+/// `--noio` too reports `--noio`'s text (R7).
+#[test]
+fn script_noexec_stubs_the_process_words() {
+    let (d, _) = scratch("noexec");
+    for (src, want) in [
+        ("proc.pid", "bund PROC functions disabled with --noexec"),
+        (
+            "| \"true\" fold proc.run",
+            "bund PROC functions disabled with --noexec",
+        ),
+        (
+            "\"true\" system.shell",
+            "bund SYSTEM.SHELL functions disabled with --noexec",
+        ),
+    ] {
+        let r = run_with(&d, &format!("{src}\n"), &[], &["--noexec"], None);
+        let all = format!("{}{}", r.out, r.err);
+        assert!(all.contains(want), "{src}: {all}");
+        let r = run_with(&d, &format!("{src}\n"), &[], &["--noexec", "--noio"], None);
+        let all = format!("{}{}", r.out, r.err);
+        assert!(
+            all.contains("disabled with --noio"),
+            "{src} under both: {all}"
+        );
+    }
+    let r = run_with(
+        &d,
+        "\"x\" \"a.txt\" file.write \"a.txt\" fs.is_file println \"HOME\" env.has println\n",
+        &[],
+        &["--noexec"],
+        None,
+    );
+    assert_eq!(r.out, "true\ntrue\n", "stderr: {}", r.err);
+    let _ = std::fs::remove_dir_all(&d);
 }

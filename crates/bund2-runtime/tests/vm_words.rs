@@ -148,6 +148,38 @@ fn noeval_refuses_a_string_program_and_reaches_the_child() {
     assert!(e.contains("VM.JOIN") && e.contains("--noeval"), "{e}");
 }
 
+/// RFC-0025 criterion 11: a child inherits `--noexec`, so it cannot start
+/// a process either, through `proc.*` or `system.shell`; and under both
+/// flags the child reports `--noio`'s text (R7). Every combination of the
+/// four flags has its own instance (§S4).
+#[test]
+fn noexec_reaches_the_child() {
+    let noexec = HostOptions {
+        noexec: true,
+        ..HostOptions::default()
+    };
+    for word in ["proc.pid", "1 system.shell"] {
+        let e = run_with(noexec, &format!("{{ {word} }} list vm.spawn vm.join")).unwrap_err();
+        assert!(
+            e.contains("VM.JOIN") && e.ends_with("functions disabled with --noexec"),
+            "{word}: {e}"
+        );
+    }
+    let both = HostOptions {
+        noio: true,
+        noexec: true,
+        ..HostOptions::default()
+    };
+    let e = run_with(both, "{ proc.pid } list vm.spawn vm.join").unwrap_err();
+    assert!(
+        e.ends_with("bund PROC functions disabled with --noio"),
+        "{e}"
+    );
+    // And a child of an unrestricted parent can.
+    let s = run("{ proc.pid } list vm.spawn vm.join").unwrap();
+    assert_eq!(ints_on_top(&s), vec![i64::from(std::process::id())]);
+}
+
 /// The operands are checked before anything starts.
 #[test]
 fn spawn_checks_its_operands() {

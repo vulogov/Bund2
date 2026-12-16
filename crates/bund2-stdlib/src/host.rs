@@ -48,6 +48,10 @@ pub struct HostOptions {
     /// `--noeval`: `bund.eval` and `use` fail instead of evaluating
     /// (`reference/Bund/src/cmd/mod.rs:142-143`).
     pub noeval: bool,
+    /// `--noexec`: the words that start a process (`proc.*`, `system.shell`)
+    /// and SMYSL's library fail instead (RFC-0025 §S4). Under `--noio` too,
+    /// the `--noio` text is the one reported (R7). Bund2's own flag.
+    pub noexec: bool,
 }
 
 /// `bund.exit` — end the program (D52)
@@ -2018,14 +2022,19 @@ pub fn register(r: &mut Registry, opts: &HostOptions) {
         WordKind::Sync,
     );
 
-    // The gated words, as real words or as the reference's stubs.
+    // The gated words, as real words or as the reference's stubs. The flag
+    // is named in the text: `--noio`'s stubs are the reference's, and
+    // `--noexec`'s are RFC-0025 §S1's, which gain the flag's name.
     macro_rules! stub {
         ($name:literal, $group:literal, $e:expr) => {
+            stub!($name, $group, "--noio", $e)
+        };
+        ($name:literal, $group:literal, $flag:literal, $e:expr) => {
             r.register_native(
                 $name,
                 |_vm| {
                     Err(Error(
-                        concat!("bund ", $group, " functions disabled with --noio").into(),
+                        concat!("bund ", $group, " functions disabled with ", $flag).into(),
                     ))
                 },
                 $e,
@@ -2161,18 +2170,25 @@ pub fn register(r: &mut Registry, opts: &HostOptions) {
             eff(0, 0),
             WordKind::Sync,
         );
-        r.register_native(
-            "system.shell",
-            |vm| system_shell(vm, Side::Stack, "SYSTEM.SHELL"),
-            eff(1, 1),
-            WordKind::Sync,
-        );
-        r.register_native(
-            "system.shell.",
-            |vm| system_shell(vm, Side::Bench, "SYSTEM.SHELL."),
-            eff(0, 0),
-            WordKind::Sync,
-        );
+        if opts.noexec {
+            // RFC-0025 §S4: `--noexec` stubs the words that start a process.
+            // Under `--noio` too, the branch above has answered (R7).
+            stub!("system.shell", "SYSTEM.SHELL", "--noexec", eff(1, 1));
+            stub!("system.shell.", "SYSTEM.SHELL", "--noexec", eff(0, 0));
+        } else {
+            r.register_native(
+                "system.shell",
+                |vm| system_shell(vm, Side::Stack, "SYSTEM.SHELL"),
+                eff(1, 1),
+                WordKind::Sync,
+            );
+            r.register_native(
+                "system.shell.",
+                |vm| system_shell(vm, Side::Bench, "SYSTEM.SHELL."),
+                eff(0, 0),
+                WordKind::Sync,
+            );
+        }
         r.register_native(
             "system.setproctitle",
             |vm| setproctitle(vm, Side::Stack, "SYSTEM.SETPROCTITLE"),

@@ -39,19 +39,19 @@ fn eff(consumes: u8, produces: u8) -> StackEffect {
 }
 
 /// The shallow-stack check every new word makes before it pulls (§S1, F18).
-fn shallow(vm: &dyn Vm, word: &str, need: usize) -> Result<(), Error> {
+pub(crate) fn shallow(vm: &dyn Vm, word: &str, need: usize) -> Result<(), Error> {
     if vm.depth() < need {
         return Err(Error(format!("Stack is too shallow for inline {word}")));
     }
     Ok(())
 }
 
-fn fail(word: &str, reason: impl std::fmt::Display) -> Error {
+pub(crate) fn fail(word: &str, reason: impl std::fmt::Display) -> Error {
     Error(format!("{word} returns: {reason}"))
 }
 
 /// Operand `n`, which must be a STRING; `what` names it in the refusal.
-fn string(vm: &mut dyn Vm, word: &str, n: usize, what: &str) -> Result<String, Error> {
+pub(crate) fn string(vm: &mut dyn Vm, word: &str, n: usize, what: &str) -> Result<String, Error> {
     let v = operand(vm, word, n)?;
     v.as_str().ok_or_else(|| {
         fail(

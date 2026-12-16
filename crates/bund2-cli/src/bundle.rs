@@ -110,6 +110,10 @@ pub const SOURCE_NAME_BYTES: usize = 256;
 /// `flags`: D78's build-time floor. Run time may add, never remove.
 pub const FLAG_NOIO: u8 = 1 << 0;
 pub const FLAG_NOEVAL: u8 = 1 << 1;
+/// RFC-0025 §S4: no word starts a process. A runtime older than this bit
+/// refuses a bundle carrying it (`FLAGS_KNOWN`), so it never runs
+/// unrestricted.
+pub const FLAG_NOEXEC: u8 = 1 << 2;
 /// Every restriction this runtime can enforce.
 ///
 /// **A bit outside this is refused, not ignored.** Both readers tested the
@@ -118,7 +122,7 @@ pub const FLAG_NOEVAL: u8 = 1 << 1;
 /// unrestricted on an earlier one — the silent loosening D78 exists to
 /// prevent, reported by the tool D78 gives for seeing it. A restriction that
 /// cannot be enforced is a reason not to run.
-pub const FLAGS_KNOWN: u8 = FLAG_NOIO | FLAG_NOEVAL;
+pub const FLAGS_KNOWN: u8 = FLAG_NOIO | FLAG_NOEVAL | FLAG_NOEXEC;
 
 /// The reserved region, as it sits in the file and in memory.
 ///
@@ -448,6 +452,7 @@ pub struct Inspected {
     pub capacity: usize,
     pub noio: bool,
     pub noeval: bool,
+    pub noexec: bool,
     /// Restriction bits this bund2 does not define; zero for anything it built.
     pub unknown_flags: u8,
     pub bund2_version: String,
@@ -510,6 +515,7 @@ pub fn inspect(image: &[u8]) -> Result<Inspected, String> {
         capacity: CAPACITY,
         noio: flags & FLAG_NOIO != 0,
         noeval: flags & FLAG_NOEVAL != 0,
+        noexec: flags & FLAG_NOEXEC != 0,
         unknown_flags: flags & !FLAGS_KNOWN,
         bund2_version: field(at::VERSION, 32),
         features: field(at::FEATURES, 64),
