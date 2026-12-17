@@ -1,9 +1,12 @@
-# Build a standalone `bundsh` binary from bundsh.bund, a shell whose language
-# is Bund (RFC-0025 §S8, stage A).
+# Build standalone binaries of bundsh, a shell whose language is Bund
+# (RFC-0025 §S8): ./bundsh from bundsh.bund, stage A, and ./bundsh-b from
+# bundsh_b.bund, stage B.
 #
-#   make            build ./bundsh
-#   make run        build it and start a session
-#   make try        build it and drive one scripted session through a pipe
+#   make            build ./bundsh and ./bundsh-b
+#   make run        build stage A and start a session
+#   make run-b      build stage B and start a session
+#   make try        build stage A and drive one scripted session through a pipe
+#   make try-b      the same for stage B
 #   make clean
 #
 # `bund2 build` copies the bund2 binary that runs it and writes the program,
@@ -17,9 +20,9 @@ CARGO  ?= cargo
 
 BUND2  := $(ROOT)/target/release/bund2
 
-.PHONY: all run try clean FORCE
+.PHONY: all run run-b try try-b clean FORCE
 
-all: bundsh
+all: bundsh bundsh-b
 
 # Cargo decides whether anything needs rebuilding.
 $(BUND2): FORCE
@@ -28,11 +31,20 @@ $(BUND2): FORCE
 bundsh: bundsh.bund $(BUND2)
 	$(BUND2) build --file bundsh.bund --output $@
 
+bundsh-b: bundsh_b.bund $(BUND2)
+	$(BUND2) build --file bundsh_b.bund --output $@
+
 run: bundsh
 	./bundsh
+
+run-b: bundsh-b
+	./bundsh-b
 
 try: bundsh
 	printf '1 2 +\nls\n!echo hello\n!ls | string.upper\nstack\nexit\n' | ./bundsh
 
+try-b: bundsh-b
+	printf 'ls -l\ncd ..\npwd\ncd -\n!echo hello\n!exit 3\nstatus\nexport X=1\nenv X\nwhich sh\n| 3 1 2 fold\npipe sort\nexit\n' | ./bundsh-b
+
 clean:
-	rm -f bundsh
+	rm -f bundsh bundsh-b

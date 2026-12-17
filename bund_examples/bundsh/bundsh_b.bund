@@ -1,0 +1,416 @@
+//
+// bundsh, stage B: a shell whose language is Bund, on the words RFC-0025
+// adds (§S8, M7). Stage A, `bundsh.bund`, is the same shell on the words
+// Bund2 had before; README.md lists the walls it met, and this stage is
+// what each milestone's words did to them.
+//
+// A line is Bund, handed to `bund.eval` and run in this same VM, so the
+// stack and every word you `register` carry over from line to line. A line
+// starting with `!` runs the rest in `/bin/sh` through `proc.run`, and one
+// starting with `!!` hands it the terminal through `proc.exec`. A line
+// whose first word is one of the shell's commands runs that command with
+// the rest of the line. Ctrl-D, `quit` or `exit` ends the session.
+//
+
+//
+// `a b sh.cat` is `a` followed by `b`. `+` on two STRINGs puts the top one
+// first, so the operands are swapped before it.
+//
+:sh.cat { swap + } register
+
+//
+// The last command's exit status, kept in the variable table, where name
+// resolution never looks, so it cannot shadow a word of yours.
+//
+:sh.status 0 var
+:sh.status! { :sh.status swap var } register
+
+//
+// The prompt: the VM's directory, and the last status when it is not 0,
+// coloured by `string.style`. Colour follows the reporter's rule, read
+// from the VM's environment, so `export NO_COLOR=1` turns it off for the
+// rest of the session. `rustyline` measures the escapes as zero columns,
+// so the cursor lands where it should. Off a terminal `input` prints no
+// prompt at all.
+//
+:sh.prompt {
+  fs.cwd "bold blue" string.style
+  :sh.status var? 0 ==
+  { " [" :sh.status var? convert.to_string sh.cat "]" sh.cat "red" string.style sh.cat }
+  { noop }
+  ?true*
+  " ❯ " "green" string.style sh.cat
+} register
+
+//
+// What `help` prints.
+//
+:sh.help {
+  "bundsh: a line is Bund; the stack carries over." println
+  "" println
+  "  help, ?          this text" println
+  "  stack, .s        show the stack" println
+  "  clear            empty the stack" println
+  "  cd [dir|-|~]     change directory; no operand is your home" println
+  "  pwd              print the directory" println
+  "  ls [-l] [dir]    the entries, sorted; -l draws a table" println
+  "  env [NAME]       the environment, or one variable" println
+  "  export NAME=val  set a variable; children see it" println
+  "  unset NAME       remove a variable" println
+  "  which NAME       where NAME is found on PATH" println
+  "  status           the last command's exit status" println
+  "  pipe w | w ...   run Bund stages over the LIST on top" println
+  "  !cmd             run cmd in /bin/sh, print its output" println
+  "  !cmd | words     run cmd, then words on each line" println
+  "  !!cmd            run cmd with the terminal, for vi and less" println
+  "  quit, exit [n]   leave (so does Ctrl-D)" println
+} register
+
+//
+// A failure caught by `?try` is a value whose `context` slot holds the
+// text. Each layer the failure came up through wraps it in "… returned
+// error: ", and the shell prints only the innermost reason, after the
+// last of them. A failed command leaves status 1.
+//
+:sh.error {
+  :context get
+  "returned error: " swap string.regex.split
+  len swap at
+  "error: " swap sh.cat eprintln
+  1 sh.status!
+} register
+
+//
+// `stack`: the stack as a LIST, top first, then put back as it was, as in
+// stage A.
+//
+:sh.stack { fold dup println unfold fold unfold } register
+
+//
+// `cd`: no operand is the home directory, `-` the previous one, printed
+// as a shell prints it, and anything else has a leading `~` expanded to
+// the VM's `HOME`. `fs.cd` sets `PWD` and `OLDPWD` itself.
+//
+:sh.cd.target {
+  dup "" ==
+  {
+    dup "-" ==
+    { system.path.expand }
+    { drop "OLDPWD" env.get dup println }
+    ?true*
+  }
+  { drop env.home }
+  ?true*
+} register
+
+:sh.cd {
+  ?try
+    :try    { sh.cd.target fs.cd 0 sh.status! } set
+    :except { sh.error } set
+  !
+} register
+
+//
+// `ls`: the entries of a directory, sorted, a directory's name ending in
+// `/`. `ls -l` draws them with `console.table`, one MAP per entry from
+// `fs.stat`; a table's columns are the keys in byte order. The mode is
+// written in octal by hand, since no word formats a number in base 8.
+//
+:sh.mod8 { dup 8 swap / 8 * swap - } register
+:sh.div8 { 8 swap / } register
+:sh.octal {
+  dup sh.div8 sh.div8 sh.mod8 convert.to_string
+  swap dup sh.div8 sh.mod8 convert.to_string
+  swap sh.mod8 convert.to_string
+  sh.cat sh.cat
+} register
+
+//
+// `dir name sh.path` is `dir/name`, and `name` alone when `dir` is `.`.
+//
+:sh.path {
+  swap dup "." ==
+  { swap convert.to_list swap convert.to_list + system.path.join }
+  { drop }
+  ?true*
+} register
+
+:sh.ls.name {
+  dup :sh.ls.dir var? swap sh.path fs.is_dir
+  { noop }
+  { "/" sh.cat }
+  ?true*
+  println
+} register
+
+:sh.ls.row {
+  :sh.ls.n swap var
+  :sh.ls.dir var? :sh.ls.n var? sh.path fs.stat
+  :sh.ls.st swap var
+  dict
+  "name" :sh.ls.n var? set
+  "kind" :sh.ls.st var? "kind" get set
+  "size" :sh.ls.st var? "size" get set
+  "mode" :sh.ls.st var? "mode" get sh.octal set
+} register
+
+//
+// The operand is "", "-l", a directory, or "-l" and a directory.
+//
+:sh.ls {
+  "\s+" swap string.regex.split
+  dup 1 swap at "-l" ==
+  {
+    1 swap at dup "" == { noop } { drop "." } ?true*
+    :sh.ls.dir swap var
+    :sh.ls.dir var? fs.list sort { sh.ls.name } loop
+  }
+  {
+    len 2 == { drop "." } { 2 swap at } ?true*
+    :sh.ls.dir swap var
+    | :sh.ls.dir var? fs.list sort { sh.ls.row } loop fold
+    | swap unfold fold
+    console.table println
+  }
+  ?true*
+} register
+
+:sh.ls.try {
+  ?try
+    :try    { sh.ls 0 sh.status! } set
+    :except { sh.error } set
+  !
+} register
+
+//
+// The environment, read and written through the VM's own copy: a child
+// started by `!` sees what `export` set here, and the process bundsh runs
+// in is never touched.
+//
+:sh.env.line { dup 1 swap at "=" sh.cat swap 2 swap at sh.cat println } register
+
+:sh.env {
+  ?try
+    :try {
+      dup "" ==
+      { env.get println }
+      { drop env.all dict.entries { sh.env.line } loop }
+      ?true*
+      0 sh.status!
+    } set
+    :except { sh.error } set
+  !
+} register
+
+:sh.export {
+  ?try
+    :try {
+      dup "^[^=]*=" swap string.regex.split 2 swap at
+      swap "=.*$" swap string.regex.split 1 swap at
+      swap env.set 0 sh.status!
+    } set
+    :except { sh.error } set
+  !
+} register
+
+:sh.unset {
+  ?try
+    :try    { env.unset 0 sh.status! } set
+    :except { sh.error } set
+  !
+} register
+
+//
+// `which`: the first match on the VM's `PATH`, or status 1 and a line on
+// standard error, as a shell's `command -v` would.
+//
+:sh.which {
+  ?try
+    :try {
+      dup proc.which
+      len 0 ==
+      { 1 swap at println drop 0 sh.status! }
+      { drop ": not found" sh.cat eprintln 1 sh.status! }
+      ?true*
+    } set
+    :except { sh.error } set
+  !
+} register
+
+//
+// `pipe w1 | w2 | …`: each stage is Bund over the whole LIST, run by the
+// word `pipe` on the LIST on top of the stack. The stages become lambdas
+// by building `[ { w1 } { w2 } ] pipe` as text and evaluating it.
+//
+:sh.pipe.stage { "{ " swap sh.cat " } " sh.cat sh.cat } register
+
+:sh.pipe {
+  "\s+\|\s+" swap string.regex.split
+  "[ " swap { sh.pipe.stage } loop
+  "] pipe" sh.cat
+  ?try
+    :try    { bund.eval 0 sh.status! sh.show } set
+    :except { sh.error } set
+  !
+} register
+
+//
+// `exit` and `quit`: the status given, or 0.
+//
+:sh.exit {
+  dup "" ==
+  { convert.to_int }
+  { drop 0 }
+  ?true*
+  "bye" println bund.exit
+} register
+
+//
+// The shell's commands: a dictionary from a line's first word to the
+// lambda that handles it. The lambda finds the rest of the line, trimmed
+// of the space after the word, on top of the stack.
+//
+:sh.commands {
+  dict
+  "help"   { drop sh.help } set
+  "?"      { drop sh.help } set
+  "stack"  { drop sh.stack } set
+  ".s"     { drop sh.stack } set
+  "clear"  { drop clear } set
+  "cd"     { sh.cd } set
+  "pwd"    { drop fs.cwd println } set
+  "ls"     { sh.ls.try } set
+  "env"    { sh.env } set
+  "export" { sh.export } set
+  "unset"  { sh.unset } set
+  "which"  { sh.which } set
+  "status" { drop :sh.status var? println } set
+  "pipe"   { sh.pipe } set
+  "quit"   { sh.exit } set
+  "exit"   { sh.exit } set
+} register
+
+//
+// Bund: evaluate the line, then show what is on top, if anything is. A
+// line that runs leaves status 0, and one that fails status 1.
+//
+:sh.show {
+  ?try
+    :try    { dup "=> " print println } set
+    :except { drop } set
+  !
+} register
+
+:sh.bund {
+  ?try
+    :try    { bund.eval 0 sh.status! sh.show } set
+    :except { sh.error } set
+  !
+} register
+
+//
+// `!cmd`: `/bin/sh -c cmd` through `proc.run`, which answers
+// `{status, stdout, stderr}` and never fails on an exit status. Output
+// goes to standard output, errors to standard error, and the status is
+// kept for the prompt. `!cmd | words` runs `words` on each line of the
+// output, as in stage A.
+//
+:sh.argv { convert.to_list [ "/bin/sh" "-c" ] + } register
+
+:sh.ran {
+  dup "status" get sh.status!
+  dup "stderr" get eprint
+} register
+
+:sh.stage.each { sh.stage println } register
+
+:sh.run {
+  "\s+\|\s+" swap string.regex.split
+  len 1 ==
+  {
+    dup 2 swap at
+    ":sh.stage { " swap sh.cat " } register" sh.cat bund.eval
+    1 swap at sh.argv proc.run sh.ran
+    "stdout" get lines { sh.stage.each } loop
+  }
+  { 1 swap at sh.argv proc.run sh.ran "stdout" get print }
+  ?true*
+} register
+
+//
+// `!!cmd`: `/bin/sh -c cmd` through `proc.exec`, which hands the child
+// the terminal, so `!!vi notes.txt` works. Its standard input is the
+// terminal only when bundsh's is one, so a scripted session's lines are
+// never read by it.
+//
+:sh.exec { sh.argv proc.exec sh.status! } register
+
+:sh.bang {
+  ?try
+    :try {
+      dup "!!" swap string.prefix
+      {
+        2 swap "^!" swap string.regex.split at
+        sh.run
+      }
+      {
+        2 swap "^!!" swap string.regex.split at
+        sh.exec
+      }
+      ?true*
+    } set
+    :except { sh.error } set
+  !
+} register
+
+//
+// One line, as `input` hands it over: already trimmed, on top of the
+// stack. An empty line does nothing; a `!` line goes to the shell; a line
+// whose first word is a command runs its lambda with the rest; anything
+// else is Bund. `?true*` runs the lambda on top when the condition is true
+// and the one below it when false.
+//
+:sh.word { "\s+" swap string.regex.split 1 swap at } register
+:sh.rest { "^\S+\s*" swap string.regex.split 2 swap at } register
+
+:sh.line {
+  dup "" ==
+  {
+    dup "!" swap string.prefix
+    {
+      dup sh.word sh.commands swap ?key
+      { drop sh.bund }
+      { drop dup sh.rest swap sh.word sh.commands swap get ! }
+      ?true*
+    }
+    { sh.bang }
+    ?true*
+  }
+  { drop }
+  ?true*
+} register
+
+//
+// The loop. The prompt changes with the directory and the status, so each
+// line is read by `input`, with a new prompt, rather than by `input*`,
+// which takes one prompt for the session. `input` pushes nothing at Ctrl-D,
+// so a NODATA is pushed first: if it is still on top, the session is over.
+// `while` reads a fresh condition after each turn.
+//
+:sh.next {
+  nodata sh.prompt input
+  type "NODATA" ==
+  { swap drop sh.line true }
+  { drop false }
+  ?true*
+} register
+
+"bundsh" io.banner println
+:welcome
+fmt
+  :welcome "**bundsh**, stage B: a shell whose language is *Bund*.
+Type *help* for the commands, Ctrl-D to leave." ,
+display
+true { sh.next } while
+"" println
+"bye" println

@@ -2,10 +2,11 @@
 
 `bundsh.bund` is a shell in which a line you type is Bund, and a line that
 starts with `!` is handed to `/bin/sh`. This is stage A of RFC-0025's
-`bundsh` (§S8): it uses only the words Bund2 has today, and it shows where
-those words stop. Stage B, built on the words RFC-0025 adds, comes with its
-last milestone. `MANUAL.md` is the reference for using it: every kind of
-line, the commands, errors and limits.
+`bundsh` (§S8): it uses only the words Bund2 had before RFC-0025, and it
+shows where those words stop. `bundsh_b.bund` is stage B, the same shell
+on the words RFC-0025 adds ([Stage B](#stage-b), below). `MANUAL.md` is
+stage A's reference and `MANUAL_B.md` stage B's: every kind of line, the
+commands, errors and limits.
 
     $ ./bundsh
      █▄▄ █ █ █▄ █ █▀▄ █▀▀ █ █
@@ -97,9 +98,65 @@ a milestone of RFC-0025:
 `fs.stat` give directories, kinds and sizes, and stage B's `ls -l` draws
 them with `console.table`.
 
+## Stage B
+
+`bundsh_b.bund` keeps stage A's idea, a line is Bund and `!` goes to the
+shell, and takes each wall down with the words the milestone added:
+
+    $ ./bundsh-b
+    /tmp/demo ❯ ls -l docs
+    ╭──────┬──────┬──────────┬──────╮
+    │ kind ┆ mode ┆ name     ┆ size │
+    ╞══════╪══════╪══════════╪══════╡
+    │ file ┆ 644  ┆ guide.md ┆ 8    │
+    ├╌╌╌╌╌╌┼╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌┤
+    │ file ┆ 755  ┆ tool.sh  ┆ 5    │
+    ╰──────┴──────┴──────────┴──────╯
+    /tmp/demo ❯ cd src
+    /tmp/demo/src ❯ !exit 3
+    /tmp/demo/src [3] ❯ export GREETING=hi there
+    /tmp/demo/src ❯ !echo "$GREETING"
+    hi there
+    /tmp/demo/src ❯ !!vi notes.txt
+    /tmp/demo/src ❯ | 3 1 2 fold
+    => [ 2 ::  1 ::  3 :: ]
+    /tmp/demo/src ❯ pipe sort | { 10 * } map
+    => [ 10 ::  20 ::  30 :: ]
+
+| Stage A's wall | Stage B | Words |
+|---|---|---|
+| No `cd` | `cd dir`, `cd ~`, `cd -`, `pwd`; the prompt shows the directory | M2: `fs.cd`, `fs.cwd`, `system.path.expand` (M4) |
+| No environment | `env`, `env NAME`, `export NAME=value`, `unset NAME`; `!` commands see them | M2: `env.get`, `env.set`, `env.unset`, `env.all`, `env.home` |
+| No status | `!cmd`'s status is kept, shown in the prompt and by `status`; `which` | M3: `proc.run`, `proc.which` |
+| No `vi` | `!!cmd` hands the command the terminal | M3: `proc.exec` |
+| `ls` lists files only | `ls` lists every entry, `ls -l` draws kinds, modes and sizes | M4: `fs.list`, `fs.stat`, `fs.is_dir`, `system.path.join`; M6: `console.table` |
+| | `pipe w1 \| w2` runs Bund stages over a LIST | M5: `pipe` |
+| | a coloured prompt that follows `NO_COLOR` in the shell's own environment | M6: `string.style` |
+
+Four things in `bundsh_b.bund` are worth reading:
+
+- **The loop reads one line at a time.** The prompt changes with the
+  directory and the status, so each line is read by `input` with a fresh
+  prompt instead of by `input*`, which takes one prompt for a session.
+  `input` pushes nothing at Ctrl-D, so `sh.next` pushes a NODATA first and
+  looks at what is on top; `true { sh.next } while` runs it until it
+  answers `false`.
+- **A command takes the rest of its line.** The commands dictionary is
+  keyed by a line's first word, and the lambda finds the rest of the line
+  on top of the stack.
+- **State lives in the variable table.** The last status is
+  `:sh.status var?`, a table name resolution never consults, so it cannot
+  shadow a word of yours.
+- **`pipe` builds its stages from text**, as stage A's pipeline does: `w1
+  | w2` becomes `[ { w1 } { w2 } ] pipe`, evaluated by `bund.eval`.
+
+What stage B still cannot do is in `MANUAL_B.md`'s Limits: no job control,
+which RFC-0025 leaves out (§S9), and Ctrl-C ends the session.
+
 ## Running it without building
 
     cd somewhere && bund2 /path/to/bund_examples/bundsh/bundsh.bund
+    cd somewhere && bund2 /path/to/bund_examples/bundsh/bundsh_b.bund
 
 The program reads its lines from standard input, so a session can also be
 scripted:
@@ -112,17 +169,27 @@ command inherits it, and would read the script's later lines.
 ## Building a standalone binary
 
     cd bund_examples/bundsh
-    make          # ./bundsh
-    make run      # start a session
-    make try      # drive a scripted session through a pipe
+    make          # ./bundsh and ./bundsh-b
+    make run      # start a stage A session
+    make run-b    # start a stage B session
+    make try      # drive a scripted stage A session through a pipe
+    make try-b    # the same for stage B
     make clean
 
 As with `bund_repl`, `bund2 build` compiles nothing: it copies the `bund2`
 that runs it and writes the program into a region reserved inside the copy.
 
-## The test
+## The tests
 
 `crates/bund2-cli/tests/bundsh.rs` makes a scratch directory with three
 files and a subdirectory, runs `bund2 script --file bundsh.bund` there with
 `NO_COLOR=1` and `COLUMNS=80`, feeds it a scripted session, and compares
 standard output with `expected.txt`.
+
+Stage B's test does the same with `bundsh_b.bund`, a `docs/` directory of
+two files with known sizes and modes, and `PATH=/bin`. It compares
+standard output with `expected_b.txt`, the scratch directory's real path
+written `<dir>`, and standard error with the three errors the session
+provokes. A second test runs `!!exit 7` and `!!cat`, which reads nothing
+off a terminal, and `exit 5`, and checks the statuses kept and the exit
+code. Neither session has a line that reads standard input.

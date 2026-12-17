@@ -1,0 +1,57 @@
+
+
+ █▄▄ █ █ █▄ █ █▀▄ █▀▀ █ █
+ █▄█ █▄█ █ ▀█ █▄▀ ▄▄█ █▀█
+
+
+[1mbundsh[0m, stage B: a shell whose language is [3mBund[0m.
+Type [3mhelp[0m for the commands, Ctrl-D to leave.
+bundsh: a line is Bund; the stack carries over.
+
+  help, ?          this text
+  stack, .s        show the stack
+  clear            empty the stack
+  cd [dir|-|~]     change directory; no operand is your home
+  pwd              print the directory
+  ls [-l] [dir]    the entries, sorted; -l draws a table
+  env [NAME]       the environment, or one variable
+  export NAME=val  set a variable; children see it
+  unset NAME       remove a variable
+  which NAME       where NAME is found on PATH
+  status           the last command's exit status
+  pipe w | w ...   run Bund stages over the LIST on top
+  !cmd             run cmd in /bin/sh, print its output
+  !cmd | words     run cmd, then words on each line
+  !!cmd            run cmd with the terminal, for vi and less
+  quit, exit [n]   leave (so does Ctrl-D)
+=> 3
+docs/
+notes.txt
+plan.md
+run.sh
+src/
+╭──────┬──────┬──────────┬──────╮
+│ kind ┆ mode ┆ name     ┆ size │
+╞══════╪══════╪══════════╪══════╡
+│ file ┆ 644  ┆ guide.md ┆ 8    │
+├╌╌╌╌╌╌┼╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌┤
+│ file ┆ 755  ┆ tool.sh  ┆ 5    │
+╰──────┴──────┴──────────┴──────╯
+<dir>/src
+<dir>
+hello from sh
+3
+DOCS
+NOTES.TXT
+PLAN.MD
+RUN.SH
+SRC
+hi there
+hi there
+1
+/bin/sh
+=> [ 2 ::  1 ::  3 :: ]
+=> [ 10 ::  20 ::  30 :: ]
+[ [ 10 ::  20 ::  30 :: ] ::  3 :: ]
+
+bye
