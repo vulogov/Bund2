@@ -159,9 +159,221 @@ impl Context {
     }
 }
 
+/// **Whether a new word styles its output** — RFC-0025 §S7, the reporter's
+/// colour rule reimplemented as one pure function, so the VM's `env` can
+/// answer where the reporter reads the process's (R14).
+///
+/// `lookup` answers a variable from the VM's environment. Each layer reads it
+/// as the layer it copies does:
+///
+/// 1. **`console` 0.15.11's own detection**, which reads with `env::var`, so
+///    a value that is not UTF-8 counts as unset (`is_a_color_terminal` in
+///    `console-0.15.11/src/unix_term.rs`; `default_colors_enabled` in
+///    `src/utils.rs`): on when `is_tty`, `NO_COLOR` is not set at all,
+///    `TERM` is set and is not `dumb`, and `CLICOLOR` is not `"0"`; or when
+///    `CLICOLOR_FORCE` is set and is not `"0"`.
+/// 2. **`bund2-cli`'s overrides** (`configure_colors` in `ui.rs`), which
+///    read with `var_os` and can only turn it off: `nocolor` (`--nocolor`,
+///    R26), or `NO_COLOR` or `BUND2_NOCOLOR` set to anything but empty or
+///    `"0"`.
+pub fn colour(is_tty: bool, nocolor: bool, lookup: impl Fn(&str) -> Option<OsString>) -> bool {
+    // Layer 1 reads as `env::var` does: a non-UTF-8 value is an `Err`.
+    let var = |name: &str| lookup(name).and_then(|v| v.into_string().ok());
+    let terminal = is_tty && var("NO_COLOR").is_none() && var("TERM").is_some_and(|t| t != "dumb");
+    let layer1 = (terminal && var("CLICOLOR").is_none_or(|v| v != "0"))
+        || var("CLICOLOR_FORCE").is_some_and(|v| v != "0");
+    // Layer 2 reads as `var_os` does: any value counts as set.
+    let off = |name: &str| lookup(name).is_some_and(|v| !v.is_empty() && v != "0");
+    layer1 && !nocolor && !off("NO_COLOR") && !off("BUND2_NOCOLOR")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RFC-0025 criterion 15's table: every case §"Output" lists, with the
+    /// reporter's measured answer.
+    #[test]
+    fn colour_agrees_with_the_reporters_table() {
+        use std::os::unix::ffi::OsStringExt;
+        let bad = || OsString::from_vec(vec![0xff, 0xfe]);
+        let term = ("TERM", Some(OsString::from("xterm-256color")));
+        // (case, is_tty, nocolor, variables, answer)
+        type Case<'a> = (&'a str, bool, bool, Vec<(&'a str, Option<OsString>)>, bool);
+        let cases: Vec<Case> = vec![
+            (
+                "a terminal, TERM set",
+                true,
+                false,
+                vec![term.clone()],
+                true,
+            ),
+            ("a pipe", false, false, vec![term.clone()], false),
+            (
+                "NO_COLOR=1",
+                true,
+                false,
+                vec![term.clone(), ("NO_COLOR", Some("1".into()))],
+                false,
+            ),
+            (
+                "NO_COLOR=0",
+                true,
+                false,
+                vec![term.clone(), ("NO_COLOR", Some("0".into()))],
+                false,
+            ),
+            (
+                "NO_COLOR empty",
+                true,
+                false,
+                vec![term.clone(), ("NO_COLOR", Some("".into()))],
+                false,
+            ),
+            (
+                "NO_COLOR not UTF-8",
+                true,
+                false,
+                vec![term.clone(), ("NO_COLOR", Some(bad()))],
+                false,
+            ),
+            (
+                "BUND2_NOCOLOR=1",
+                true,
+                false,
+                vec![term.clone(), ("BUND2_NOCOLOR", Some("1".into()))],
+                false,
+            ),
+            (
+                "BUND2_NOCOLOR=0",
+                true,
+                false,
+                vec![term.clone(), ("BUND2_NOCOLOR", Some("0".into()))],
+                true,
+            ),
+            (
+                "BUND2_NOCOLOR empty",
+                true,
+                false,
+                vec![term.clone(), ("BUND2_NOCOLOR", Some("".into()))],
+                true,
+            ),
+            (
+                "CLICOLOR=0",
+                true,
+                false,
+                vec![term.clone(), ("CLICOLOR", Some("0".into()))],
+                false,
+            ),
+            ("TERM unset", true, false, vec![], false),
+            (
+                "TERM=dumb",
+                true,
+                false,
+                vec![("TERM", Some("dumb".into()))],
+                false,
+            ),
+            (
+                "TERM empty",
+                true,
+                false,
+                vec![("TERM", Some("".into()))],
+                true,
+            ),
+            (
+                "a pipe, CLICOLOR_FORCE=1",
+                false,
+                false,
+                vec![("CLICOLOR_FORCE", Some("1".into()))],
+                true,
+            ),
+            (
+                "a pipe, CLICOLOR_FORCE empty",
+                false,
+                false,
+                vec![("CLICOLOR_FORCE", Some("".into()))],
+                true,
+            ),
+            (
+                "a pipe, CLICOLOR_FORCE=0",
+                false,
+                false,
+                vec![("CLICOLOR_FORCE", Some("0".into()))],
+                false,
+            ),
+            (
+                "a pipe, CLICOLOR_FORCE=1, NO_COLOR=1",
+                false,
+                false,
+                vec![
+                    ("CLICOLOR_FORCE", Some("1".into())),
+                    ("NO_COLOR", Some("1".into())),
+                ],
+                false,
+            ),
+            (
+                "a pipe, CLICOLOR_FORCE=1, NO_COLOR empty",
+                false,
+                false,
+                vec![
+                    ("CLICOLOR_FORCE", Some("1".into())),
+                    ("NO_COLOR", Some("".into())),
+                ],
+                true,
+            ),
+            (
+                "a pipe, CLICOLOR_FORCE not UTF-8",
+                false,
+                false,
+                vec![("CLICOLOR_FORCE", Some(bad()))],
+                false,
+            ),
+            (
+                "TERM not UTF-8",
+                true,
+                false,
+                vec![("TERM", Some(bad()))],
+                false,
+            ),
+            (
+                "CLICOLOR not UTF-8",
+                true,
+                false,
+                vec![term.clone(), ("CLICOLOR", Some(bad()))],
+                true,
+            ),
+            (
+                "CLICOLOR empty",
+                true,
+                false,
+                vec![term.clone(), ("CLICOLOR", Some("".into()))],
+                true,
+            ),
+            (
+                "BUND2_NOCOLOR not UTF-8",
+                true,
+                false,
+                vec![term.clone(), ("BUND2_NOCOLOR", Some(bad()))],
+                false,
+            ),
+            ("nocolor", true, true, vec![term.clone()], false),
+            (
+                "nocolor, forced",
+                false,
+                true,
+                vec![("CLICOLOR_FORCE", Some("1".into()))],
+                false,
+            ),
+        ];
+        for (case, tty, nocolor, vars, want) in cases {
+            let lookup = |name: &str| {
+                vars.iter()
+                    .find(|(n, _)| *n == name)
+                    .and_then(|(_, v)| v.clone())
+            };
+            assert_eq!(colour(tty, nocolor, lookup), want, "{case}");
+        }
+    }
 
     #[test]
     fn a_fresh_context_is_inherited_and_copies_nothing() {

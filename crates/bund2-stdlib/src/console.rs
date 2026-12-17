@@ -38,7 +38,7 @@ fn display(v: &BundValue) -> String {
 /// (`reference/rust_multistackvm/src/stdlib/print.rs:16`) and report what it
 /// says, so a PAIR — which no conversion arm admits — stops the program rather
 /// than printing something invented.
-fn as_text(v: &BundValue, prefix: &str) -> Result<String, Error> {
+pub(crate) fn as_text(v: &BundValue, prefix: &str) -> Result<String, Error> {
     if let Some(why) = v.conv_refusal() {
         return Err(Error(format!("{prefix} returns: {why}")));
     }

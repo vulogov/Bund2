@@ -13,7 +13,7 @@
 # crates/bund2-stdlib/src/lib.rs) and named below. Unlisted is the
 # conservative answer: promotion syncs before them as before an
 # embedder's native, which costs speed and never meaning.
-# 573 promotable of 582 reached, of 976 fixed-effect natives; 9 reached natives
+# 578 promotable of 587 reached, of 982 fixed-effect natives; 9 reached natives
 # observe beyond their operands (D55) and are never crossed.
 !=
 !=.
@@ -108,6 +108,7 @@ console.spinner.info
 console.spinner.stop
 console.spinner.success
 console.spinner.warning
+console.table
 console.text
 console.text.blue
 console.text.cyan
@@ -202,6 +203,8 @@ env.home
 env.set
 env.unset
 env.user
+eprint
+eprintln
 false
 filename
 float.+Inf
@@ -550,6 +553,8 @@ system.path.split
 system.path.split.
 tag
 tail
+term.is_tty
+term.size
 text
 time.now
 time.timestamp
@@ -978,6 +983,7 @@ vec.sub.
 # not reached: stat.test.wilcoxon.paired.opts.
 # not reached: string.expressionmatch
 # not reached: string.expressionmatch.
+# not reached: string.style
 # not reached: surv.cox
 # not reached: surv.cox.
 # not reached: surv.km

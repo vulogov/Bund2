@@ -103,6 +103,9 @@ pub mod os;
 pub mod files;
 // `filter`, `pipe` and `pipe.bound`: pipes a LIST at a time (RFC-0025 §S5).
 pub mod pipes;
+// `string.style`, `console.table`, `term.*`, `eprint`, `eprintln`
+// (RFC-0025 §S7).
+pub mod decor;
 // `proc.*`: running programs without a shell (RFC-0025 §S3).
 pub mod proc;
 // Ids, random integers and strings, and `generator`.
@@ -219,6 +222,7 @@ pub fn register_all_with(r: &mut bund2_api::Registry, opts: &host::HostOptions) 
     conditional::register(r);
     seq::register(r);
     pipes::register(r);
+    decor::register(r, opts);
     oop::register(r);
     convert::register_words(r);
     sort::register(r);
@@ -1034,6 +1038,115 @@ mod honesty_tests {
         }
     }
 
+    /// RFC-0025's forty words, M2 to M6 (criterion 2).
+    const RFC_0025_WORDS: [&str; 40] = [
+        "fs.cd",
+        "env.get",
+        "env.has",
+        "env.set",
+        "env.unset",
+        "env.all",
+        "env.home",
+        "env.user",
+        "proc.run",
+        "proc.exec",
+        "proc.which",
+        "proc.pid",
+        "fs.list",
+        "fs.glob",
+        "fs.stat",
+        "fs.exists",
+        "fs.is_dir",
+        "fs.mkdir",
+        "fs.rmdir",
+        "fs.touch",
+        "file.read",
+        "file.append",
+        "fs.symlink",
+        "fs.readlink",
+        "fs.realpath",
+        "fs.chmod",
+        "fs.tempdir",
+        "system.path.join",
+        "system.path.parent",
+        "system.path.ext",
+        "system.path.expand",
+        "filter",
+        "pipe",
+        "pipe.bound",
+        "string.style",
+        "console.table",
+        "term.is_tty",
+        "term.size",
+        "eprint",
+        "eprintln",
+    ];
+
+    /// The ten §S4 leaves ungated under `--noio` (R8, D303, R16).
+    const RFC_0025_UNGATED: [&str; 10] = [
+        "system.path.join",
+        "system.path.parent",
+        "system.path.ext",
+        "string.style",
+        "console.table",
+        "filter",
+        "pipe",
+        "pipe.bound",
+        "eprint",
+        "eprintln",
+    ];
+
+    /// **RFC-0025 criterion 12.** Under `--noio`, on an empty stack, every
+    /// one of the forty words is a stub answering its namespace's text
+    /// (R24), except exactly the ten of §S4. Under `--noexec` the stubs are
+    /// exactly `proc.*` (§S4). All forty are registered.
+    #[test]
+    fn rfc_0025s_registry_sweep_under_noio_and_noexec() {
+        let sweep = |opts: crate::host::HostOptions, flag: &str| -> Vec<String> {
+            let mut stubbed = Vec::new();
+            for w in RFC_0025_WORDS {
+                let mut i = Interp::new();
+                crate::register_all_with(&mut i.registry, &opts);
+                assert!(i.registry.effect_of(w).is_some(), "{w} is not registered");
+                let stream = bund2_syntax::compile(w).expect("a word compiles");
+                let Err(e) = i.eval(&stream) else {
+                    continue;
+                };
+                if e.0.ends_with(&format!("functions disabled with {flag}")) {
+                    let group = w.rsplit_once('.').map_or(w, |(g, _)| g).to_uppercase();
+                    assert!(
+                        e.0.ends_with(&format!("bund {group} functions disabled with {flag}")),
+                        "{w}: {}",
+                        e.0
+                    );
+                    stubbed.push(w.to_string());
+                }
+            }
+            stubbed
+        };
+        let noio = sweep(
+            crate::host::HostOptions {
+                noio: true,
+                ..crate::host::HostOptions::default()
+            },
+            "--noio",
+        );
+        let want: Vec<String> = RFC_0025_WORDS
+            .iter()
+            .filter(|w| !RFC_0025_UNGATED.contains(w))
+            .map(|w| w.to_string())
+            .collect();
+        assert_eq!(noio, want);
+        let noexec = sweep(
+            crate::host::HostOptions {
+                noexec: true,
+                ..crate::host::HostOptions::default()
+            },
+            "--noexec",
+        );
+        assert_eq!(noexec, ["proc.run", "proc.exec", "proc.which", "proc.pid"]);
+    }
+
     /// **RFC-0005's assumption 23, scanned.** Criterion 28's palette varies a
     /// native's top two operands, or its top operand and the workbench for a
     /// workbench form, and puts `7` in every operand beneath those. So a
@@ -1590,7 +1703,15 @@ mod honesty_tests {
         // RFC-0025 criterion 10: `env.home` answers `Err` where `HOME` is
         // unset and `env.user` where `USER` and `LOGNAME` both are, so they
         // are listed from a host that has them.
-        const HOST_DECIDED: [&str; 4] = ["system.ipv6", "system.locale", "env.home", "env.user"];
+        // RFC-0025 criterion 10: `term.size` answers `Err` off a terminal, so
+        // the list is regenerated at one.
+        const HOST_DECIDED: [&str; 5] = [
+            "system.ipv6",
+            "system.locale",
+            "env.home",
+            "env.user",
+            "term.size",
+        ];
         let absent_here: Vec<&str> = HOST_DECIDED
             .iter()
             .copied()
