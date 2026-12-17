@@ -1295,7 +1295,10 @@ impl<'a> Walker<'a> {
             // or for `map.` from the workbench; each element pushed, the body
             // run, one value pulled as its outcome, and the outcomes pushed
             // back where the list came from as one value.
-            "map" | "map." => self.map(name, stack, at, via, level),
+            // RFC-0025 §S5: `filter` takes `map`'s operands, runs its body the
+            // same way and leaves one LIST, so it is walked as `map` is.
+            // `pipe` has no arm: what it leaves depends on its stages.
+            "map" | "map." | "filter" => self.map(name, stack, at, via, level),
             // `execute.rs:7-99`: `execute.` pulls what it runs from the
             // workbench, and a LAMBDA runs on the stack (`:97-99`); `!.` is
             // its alias (`create_aliases.rs:6`).
@@ -2875,6 +2878,8 @@ mod tests {
         assert!(!rep.findings[0].workbench, "{rep:?}");
         clean("[ 1 2 ] . { 1 + } map. take println");
         clean("[ 1 2 ] { 1 + } map println");
+        // RFC-0025 criterion 13: `filter` is walked as `map`.
+        clean("[ 1 2 ] { 1 < } filter println");
         clean("{ 1 2 + } . execute. println");
         clean("{ 1 2 + } . !. println");
         // A body that leaves its counter behind leaves a depth that depends
@@ -2882,6 +2887,9 @@ mod tests {
         assert_eq!(check_src("3 . { 1 drop } times. println").abandoned, 1);
         // A body that drops its element leaves no outcome to pull.
         assert_eq!(check_src("[ 1 2 ] { drop } map println").abandoned, 1);
+        assert_eq!(check_src("[ 1 2 ] { drop } filter println").abandoned, 1);
+        // `pipe` has no arm, so the walk ends there.
+        assert_eq!(check_src("[ 1 2 ] list pipe println").abandoned, 1);
         // Nothing on the workbench to govern or to run.
         assert_eq!(
             on_bench(&check_src("{ drop } times.")),

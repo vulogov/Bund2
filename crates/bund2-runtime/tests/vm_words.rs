@@ -281,3 +281,20 @@ fn a_child_starts_in_the_parents_directory_and_environment() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// **RFC-0025 criterion 13**: `pipe.bound` set in a parent is the bound in
+/// the child `vm.spawn` makes, since it lives in the context the child is
+/// handed (R11).
+#[test]
+fn a_child_inherits_the_pipe_bound() {
+    let e = run("3 pipe.bound { | 4 3 2 1 fold | { sort } fold pipe } list vm.spawn vm.join")
+        .unwrap_err();
+    assert!(
+        e.contains("PIPE returns: the input has 4 values, over the bound of 3"),
+        "{e}"
+    );
+    // At the default, the same pipe runs.
+    let s = run("{ | 4 3 2 1 fold | { sort } fold pipe } list vm.spawn vm.join").unwrap();
+    let joined = s.last().and_then(|v| v.as_list()).expect("a LIST");
+    assert_eq!(ints_on_top(joined), vec![1, 2, 3, 4]);
+}

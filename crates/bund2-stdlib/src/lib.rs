@@ -99,8 +99,11 @@ pub mod host;
 mod http;
 // `fs.cd` and `env.*`: the VM's directory and environment (RFC-0025 §S2).
 pub mod os;
-// `proc.*`: running programs without a shell (RFC-0025 §S3).
+// The filesystem and path words (RFC-0025 §S6).
 pub mod files;
+// `filter`, `pipe` and `pipe.bound`: pipes a LIST at a time (RFC-0025 §S5).
+pub mod pipes;
+// `proc.*`: running programs without a shell (RFC-0025 §S3).
 pub mod proc;
 // Ids, random integers and strings, and `generator`.
 pub mod random;
@@ -215,6 +218,7 @@ pub fn register_all_with(r: &mut bund2_api::Registry, opts: &host::HostOptions) 
     control::register(r);
     conditional::register(r);
     seq::register(r);
+    pipes::register(r);
     oop::register(r);
     convert::register_words(r);
     sort::register(r);
@@ -2063,7 +2067,7 @@ mod honesty_tests {
     /// outside this crate (RFC-0005 assumption 24).
     #[test]
     fn every_reentering_function_is_named() {
-        const REENTERING: [&str; 35] = [
+        const REENTERING: [&str; 37] = [
             // RFC-0008 §W2: a line typed at a debugger stop, applied value by
             // value. Called from a safepoint and never from a native.
             "lib.rs: eval_line",
@@ -2096,6 +2100,10 @@ mod honesty_tests {
             // way.
             "oop.rs: operate_one",
             "oop.rs: run_init",
+            // RFC-0025 §S5: `filter` runs its lambda per element, and `pipe`
+            // runs each stage, a LAMBDA or a STRING applied as a CALL.
+            "pipes.rs: filter_word",
+            "pipes.rs: pipe_word",
             "seq.rs: loop_base",
             "seq.rs: loop_over_base",
             "seq.rs: map_base",

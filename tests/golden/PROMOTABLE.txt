@@ -13,7 +13,7 @@
 # crates/bund2-stdlib/src/lib.rs) and named below. Unlisted is the
 # conservative answer: promotion syncs before them as before an
 # embedder's native, which costs speed and never meaning.
-# 572 promotable of 581 reached, of 975 fixed-effect natives; 9 reached natives
+# 573 promotable of 582 reached, of 976 fixed-effect natives; 9 reached natives
 # observe beyond their operands (D55) and are never crossed.
 !=
 !=.
@@ -365,6 +365,7 @@ or
 or.
 pair
 pair.
+pipe.bound
 popgen.hwe
 popgen.hwe.
 popgen.ld
