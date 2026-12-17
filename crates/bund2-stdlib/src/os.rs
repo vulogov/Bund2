@@ -66,7 +66,7 @@ pub(crate) fn string(vm: &mut dyn Vm, word: &str, n: usize, what: &str) -> Resul
 
 /// A variable's value as a STRING: `NAME is not set` or `NAME is not UTF-8`
 /// otherwise (R5).
-fn value_of(vm: &dyn Vm, word: &str, name: &str) -> Result<String, Error> {
+pub(crate) fn value_of(vm: &dyn Vm, word: &str, name: &str) -> Result<String, Error> {
     match vm.context().var_os(OsStr::new(name)) {
         None => Err(fail(word, format!("{name} is not set"))),
         Some(v) => v

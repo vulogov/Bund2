@@ -664,6 +664,7 @@ dependencies = [
  "fastrand",
  "fs_extra",
  "fuzzy-matcher",
+ "glob",
  "graphitesql",
  "grok",
  "hexdump",

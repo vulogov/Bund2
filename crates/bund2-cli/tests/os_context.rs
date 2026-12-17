@@ -1,5 +1,5 @@
 //! **RFC-0025 at process level: the VM's directory and environment (M2),
-//! `proc.*` and `--noexec` (M3).**
+//! `proc.*` and `--noexec` (M3), the filesystem words (M4).**
 //!
 //! Each test here needs the process's own directory, or a console, or a
 //! `--profile` run, so it spawns the binary (RFC-0025 A9): no test moves or
@@ -331,5 +331,83 @@ fn script_noexec_stubs_the_process_words() {
         None,
     );
     assert_eq!(r.out, "true\ntrue\n", "stderr: {}", r.err);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Criterion 14's tree, with `d/up` a link to `..`.
+fn glob_tree(root: &Path) {
+    for f in [
+        "a.txt",
+        ".hidden.txt",
+        "sub/a.txt",
+        "sub/deep/b.txt",
+        "a/b/x",
+        "br[1]/in.txt",
+        "br1/decoy.txt",
+    ] {
+        let p = root.join(f);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, f).unwrap();
+    }
+    std::fs::create_dir_all(root.join("d")).unwrap();
+    std::os::unix::fs::symlink("..", root.join("d/up")).unwrap();
+}
+
+/// Criterion 14, the "before" half (A9): `fs.glob` run in the tree with no
+/// `fs.cd` answers what it answers after `fs.cd` into the tree from
+/// elsewhere.
+#[test]
+fn glob_answers_the_same_before_and_after_fs_cd() {
+    let (tree, canon) = scratch("globtree");
+    glob_tree(&tree);
+    let (elsewhere, _) = scratch("globelse");
+    let patterns = [
+        "*.txt",
+        ".*.txt",
+        "./sub/*.txt",
+        "sub*/a.txt",
+        "sub/../*.txt",
+        "br[[]1[]]/*.txt",
+        "**/a.txt",
+        "d/**",
+        "d/up/*.txt",
+        "sub/**",
+        "a/**/**/x",
+        "sub//",
+        ".",
+        "*/",
+    ];
+    let body: String = patterns
+        .iter()
+        .map(|p| format!("\"{p}\" fs.glob println\n"))
+        .collect();
+    let before = run_in(&tree, &body, &[], None);
+    let after = run_in(&elsewhere, &format!("\"{canon}\" fs.cd\n{body}"), &[], None);
+    assert_eq!(before.code, Some(0), "{}", before.err);
+    assert_eq!(before.out.lines().count(), patterns.len(), "{}", before.out);
+    assert_eq!(before.out, after.out, "{}", after.err);
+    assert!(before.out.contains("br[1]/in.txt"), "{}", before.out);
+    let _ = std::fs::remove_dir_all(&tree);
+    let _ = std::fs::remove_dir_all(&elsewhere);
+}
+
+/// Criterion 14 (A9, Q74): in a process whose directory the program removed,
+/// `"*"` answers `[ ]`, `"./"` and `"."` `[ . ]`, and `".."` `[ .. ]`, on
+/// every platform; a refusal on Linux fails here and answers Q74.
+#[test]
+fn glob_in_a_directory_the_program_removed() {
+    let (d, _) = scratch("globgone");
+    let inner = d.join("inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    let src = format!(
+        "\"{}\" fs.rmdir\n\"*\" fs.glob len println\n\
+         \"./\" fs.glob len println \"./\" fs.glob 1 swap at println\n\
+         \".\" fs.glob len println \".\" fs.glob 1 swap at println\n\
+         \"..\" fs.glob len println \"..\" fs.glob 1 swap at println\n",
+        inner.display()
+    );
+    let r = run_in(&inner, &src, &[], None);
+    assert_eq!(r.out, "0\n1\n.\n1\n.\n1\n..\n", "{}", r.err);
+    assert_eq!(r.code, Some(0));
     let _ = std::fs::remove_dir_all(&d);
 }

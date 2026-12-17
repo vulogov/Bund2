@@ -100,6 +100,7 @@ mod http;
 // `fs.cd` and `env.*`: the VM's directory and environment (RFC-0025 §S2).
 pub mod os;
 // `proc.*`: running programs without a shell (RFC-0025 §S3).
+pub mod files;
 pub mod proc;
 // Ids, random integers and strings, and `generator`.
 pub mod random;
@@ -193,6 +194,7 @@ pub fn register_all(r: &mut bund2_api::Registry) {
 pub fn register_all_with(r: &mut bund2_api::Registry, opts: &host::HostOptions) {
     host::register(r, opts);
     os::register(r, opts);
+    files::register(r, opts);
     proc::register(r, opts);
     random::register(r);
     terminal::register(r, opts);
@@ -411,7 +413,7 @@ mod honesty_tests {
         const RESOLVES: [&str; 2] = [".resolve(", "Context::resolve"];
         // `crate/file: function`, each with the reason it may open a path it
         // did not resolve.
-        const ALLOWED: [&str; 20] = [
+        const ALLOWED: [&str; 26] = [
             // Helpers handed a path their caller already resolved.
             "bund2-stdlib/data.rs: read_frame",        // run_csv
             "bund2-stdlib/host.rs: fetch_uri_in",      // absolute file:// only
@@ -422,6 +424,14 @@ mod honesty_tests {
             "bund2-stdlib/smysl/model.rs: configuration", // refuses a relative path
             "bund2-stdlib/world.rs: open_world",       // world_path resolved it
             "bund2-cli/profile.rs: place_text",        // debug.profile, --profile
+            // RFC-0025 M4: fs.glob's walk below the start it resolved (D310), and
+            // fs.chmod's and fs.tempdir's helpers, handed a resolved path.
+            "bund2-stdlib/files.rs: is_directory",
+            "bund2-stdlib/files.rs: entries",
+            "bund2-stdlib/files.rs: from",
+            "bund2-stdlib/files.rs: below",
+            "bund2-stdlib/files.rs: set_mode",
+            "bund2-stdlib/files.rs: make_private_dir",
             // Test probes, compiled only under test features.
             "bund2-stdlib/smysl/probe.rs: at_pause",
             "bund2-stdlib/smysl/script.rs: complete",
@@ -828,12 +838,20 @@ mod honesty_tests {
     // safety: the spawn had already happened by then, and a palette string
     // that happened to name a real command would have run it. Listed for
     // what it does, not for what it managed to do.
-    const ACTS_ON_HOST: [&str; 27] = [
+    const ACTS_ON_HOST: [&str; 34] = [
         "system.shell",
         "system.shell.",
         // RFC-0025's words that start a process (criterion 10).
         "proc.run",
         "proc.exec",
+        // RFC-0025 M4's words that write to the host (criterion 10).
+        "fs.mkdir",
+        "fs.rmdir",
+        "fs.touch",
+        "file.append",
+        "fs.symlink",
+        "fs.chmod",
+        "fs.tempdir",
         "fs.rm",
         "fs.cp",
         "fs.mv",
@@ -987,12 +1005,23 @@ mod honesty_tests {
     /// **RFC-0025 criterion 10.** Every word RFC-0025 adds that writes to
     /// the host or starts a process is in `ACTS_ON_HOST`, so the palette
     /// audits never run it; each is named here by the milestone that
-    /// registers it. M3: `proc.run` and `proc.exec`.
+    /// registers it. M3: `proc.run` and `proc.exec`. M4: `fs.mkdir`, `fs.rmdir`,
+    /// `fs.touch`, `file.append`, `fs.symlink`, `fs.chmod` and `fs.tempdir`.
     #[test]
     fn rfc_0025s_words_that_act_on_the_host_are_listed() {
         let mut i = Interp::new();
         crate::register_all(&mut i.registry);
-        for w in ["proc.run", "proc.exec"] {
+        for w in [
+            "proc.run",
+            "proc.exec",
+            "fs.mkdir",
+            "fs.rmdir",
+            "fs.touch",
+            "file.append",
+            "fs.symlink",
+            "fs.chmod",
+            "fs.tempdir",
+        ] {
             assert!(i.registry.effect_of(w).is_some(), "{w} is not registered");
             assert!(
                 ACTS_ON_HOST.contains(&w),
