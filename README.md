@@ -5,22 +5,25 @@ dynamically typed, metaprogramming, with a tiered execution model.
 
 Bund syntax and logic are preserved 100%.
 
-## Latest release: 0.61.0
+## Latest release: 0.62.0
 
-The release of generalised linear mixed models and chain summaries
-(RFC-0023), and of provenance and explanation over knowledge bases
-(RFC-0024). `fit.glmm` is MASS's `glmmPQL`, and `mcmc.summary`,
-`mcmc.hpd` and `mcmc.geweke` are coda's, each checked against R 4.6.2.
-Rings and clause tags (`kb.ring`, `kb.tag`) carry how far an answer can
-be trusted, `kb.explain` says why a goal failed, and `kb.contrary` and
-`kb.verdict` judge an answer against its contraries. Every word is
-Bund2's own and new; no existing word changes what it answers. SMYSL
-moves to 1.22.0.
+The release of Bund as an operating-system shell (RFC-0025). Each VM has
+its own working directory and environment, which every path word
+resolves against and children inherit (`fs.cd`, `env.*`). `proc.run`
+runs a program and answers its status as a value, `proc.exec` hands it
+the terminal, and a new `--noexec` forbids starting processes. There are
+filesystem and path words (`fs.list`, `fs.glob`, `fs.stat`,
+`system.path.*`), pipes a LIST at a time (`filter`, `pipe`), and
+decoration that follows the reporter's colour rule (`string.style`,
+`console.table`, `term.*`). Forty words are Bund2's own and new; no
+existing word changes what it answers, and `system.shell` is kept
+exactly.
 
 conform 143/159, CEILING 143/159; IMPLEMENTED 597/602, COVERAGE 577/602.
 
-The notes are in `docs/release_notes/0.61.0.md`; the examples are in
-`bund_examples/`, `glmm_mcmc` and `epistemic_ledger` among them.
+The notes are in `docs/release_notes/0.62.0.md`; the examples are in
+`bund_examples/`, `bundsh` among them: a shell whose language is Bund,
+in two stages.
 
 ## Layout
 
