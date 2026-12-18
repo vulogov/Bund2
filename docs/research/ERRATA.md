@@ -456,3 +456,16 @@ Format: `<document> §<section> -> superseded by <RFC> §<section> (<reason>)`
   RFC-0026 §S7, "Strict parsing".
   - *Ruled, 2026-12-18* (D314 T4): the field or byte stands for the
     position; Bund2 computes no offset.
+
+- `09-time-and-calendar.md` §4.2 (line 148) -> corrected by RFC-0026
+  revision 4, recorded here on 2026-12-18 (RFC-0026's second review, N1):
+  the table says "A TIME inside a LIST currently makes the whole LIST
+  unprintable". It does not: the reference's LIST conversion skips an
+  element whose own conversion fails
+  (`reference/rust_dynamic/src/conv.rs:343-351`), and the MAP conversion
+  does the same (`reference/rust_dynamic/src/conv.rs:639-648`), so the
+  container prints and the TIME is left out of its text. In Bund2 0.63.0
+  `list time.now + println` prints `[]`, and
+  `dict "a" 1 set "t" time.now set println` prints `{ a=1 :: }`
+  (measured 2026-12-18). The loss is silent, not a refusal. RFC-0026
+  "Current behaviour" and its Preservation analysis, which keep it (D103).
