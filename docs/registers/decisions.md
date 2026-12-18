@@ -20261,3 +20261,55 @@ choices answering its eighteenth review
 SMYSL's `--noexec` stubs carry SM06, the code its `--noio` stubs carry;
 and the two dated notes above glossing reading 30 (its scope, and what
 "follows" means) are the owner's reading.
+
+## D313 — Research 09's questions Q1–Q14: time, dates and the calendar
+
+**Raised 2026-12-17** by `docs/research/09-time-and-calendar.md` §7, on the
+owner's request "review current Bund stdlib words related to time, date
+and calendar features, research missing features and words for
+comprehensive time/date/calendar functionality and arithmetic". Findings
+that bear on the rulings:
+
+- **A TIME is write-only.** `time.now` and `time.timestamp` make one
+  (`reference/rust_multistackvm/src/stdlib/time/timestamp.rs:5-30`); it
+  compares and sorts, and `conv` and `numeric_op` refuse it
+  (`reference/rust_dynamic/src/conv.rs:743`,
+  `reference/rust_dynamic/src/math.rs:403`). D103 preserved that.
+- **The reference held chrono and exposed none of it.**
+  `reference/rust_dynamic/src/timestamp.rs:46-57` makes a
+  `DateTime<Utc>`; only the crate's tests call it
+  (`reference/rust_dynamic/tests/general-test.rs:38-44`).
+- **A TIME is unsigned**, so no instant before 1970 is one, and
+  `-1 time.timestamp` wraps (D103).
+- **No word names a date, a duration, a zone or a calendar**, in the
+  reference or in Bund2 (`bund2 words`, 1390 names on 0.63.0).
+
+- Blocks: RFC-0026
+- Depends on: D2, D21, D30, D37, D72, D103, D106, D109, D299 (Z0),
+  D301 (Q7, Q9)
+- Status: **RESOLVED** by the repository owner, 2026-12-17, every
+  question as recommended: "accept all recommendations; draft the RFC".
+  Ruling these does not accept RFC-0026.
+
+| | Question | Options | Ruled |
+|---|---|---|---|
+| **Q1** | Representation | **A** TIME plus MAPs and INTEGERs. **B** new DATE, DURATION, ZONED types. **C** TIME gains conversions; civil dates and times are MAPs `{year month day …}`, exact durations INTEGER nanoseconds, calendar spans MAPs `{years months days …}` | **C** |
+| **Q2** | Printing a TIME | **A** `println` and `convert.*` keep refusing it exactly; new words (`time.format`, `time.iso`) make text. **B** `conv` prints and converts it | **A** |
+| **Q3** | `+` and `-` on TIME | **A** words only (`time.add`, `time.sub`, `time.diff`). **B** admit TIME into `numeric_op` | **A** |
+| **Q4** | Names | **A** `time.*` instants and exact arithmetic, `date.*` civil dates, `dur.*` durations as text, `tz.*` zones, `cal.*` layout. **B** all under `time.*` | **A** |
+| **Q5** | Zones | **A** the system database (`/usr/share/zoneinfo`). **B** embedded. **C** system, embedded as fallback. Default: UTC unless a zone is named; "local" is the VM's `TZ`, then `/etc/localtime` | **A**, with that default |
+| **Q6** | Calendar arithmetic | At a month end clamp, overflow or refuse; in a DST gap or fold earlier, later or refuse | **Clamp; "compatible"; an `.opts` form may choose refuse** |
+| **Q7** | Durations | **A** exact only. **B** exact and calendar as one type. **C** two forms: exact INTEGER nanoseconds, calendar MAP span | **C** |
+| **Q8** | Formats | **A** RFC 3339 / ISO 8601 only. **B** also RFC 2822 and `strftime`. Strict parsing naming the position; English names only | **B**, strict, English |
+| **Q9** | Range | **A** TIME unchanged and unsigned; date MAPs cover years −9999 to 9999; new words refuse a negative instant; `time.timestamp` keeps its wrap; exact differences signed INTEGERs. **B** TIME signed | **A** |
+| **Q10** | A settable clock | **A** none. **B** an embedder seam in `HostOptions`. **C** B and a command-line flag | **B** |
+| **Q11** | Integration | **A** none. **B** `console.table` renders TIME as RFC 3339; `bundsh` gains `cal`; `fs.stat` unchanged. **C** B, and `fs.stat`, `ts.*` and JSON | **B** |
+| **Q12** | Gates | **A** no new word gated. **B** zone-reading words under `--noio` | **A** |
+| **Q13** | Library | **A** `jiff`, conditional on the RFC's measurement of size, licence and Q6's edge cases. **B** `chrono` with `chrono-tz`. **C** by hand | **A** |
+| **Q14** | Business calendars | **A** in scope. **B** later, recorded in `docs/plan.md` | **B** |
+
+**The order of work, ruled with them:** M1 TIME to and from numbers, a
+monotonic clock and elapsed time, `sleep.ms`, RFC 3339 in UTC; M2 dates,
+fields, exact arithmetic and the calendar questions; M3 zones and
+calendar arithmetic across DST; M4 integration, `strftime`, durations as
+text and `cal`.

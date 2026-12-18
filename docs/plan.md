@@ -62,6 +62,23 @@ are `crossbeam_channel::unbounded`.
 - Measurements: memory and throughput against `pipe` on a large input,
   macOS and Linux (D301 Q9).
 
+### Business calendars
+
+- **Source:** D313 Q14, ruled "later"
+  (`docs/research/09-time-and-calendar.md` §4.5, §7 Q14).
+- **Added:** 2026-12-17, by that ruling, during 0.63.0.
+- **Status:** not drafted; waits on RFC-0026.
+
+**What it is.** Working days and holidays over RFC-0026's date MAPs:
+counting working days between two dates, adding n working days, the next
+working day. Holidays are data the program supplies (a LIST of dates), not
+a table Bund2 ships: they are national and change by decree.
+
+**What an RFC must settle.** Which days are the weekend (Saturday and
+Sunday, or a set the program gives); whether a holiday list is an operand
+or a value kept in the VM's context, as `pipe.bound` is; and the rule
+when a date added to lands on a non-working day.
+
 ## Out of scope, recorded
 
 - **Job control** (background jobs, `fg`/`bg`, signal forwarding). D301

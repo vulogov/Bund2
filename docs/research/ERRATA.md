@@ -443,3 +443,14 @@ Format: `<document> §<section> -> superseded by <RFC> §<section> (<reason>)`
     It adds none, but a cell's own escapes, such as a STRING styled by
     `string.style` before colour was turned off, pass through whatever
     colour says (D312, 2026-12-13).
+
+- `09-time-and-calendar.md` §4.2 (line 145) -> corrected by RFC-0026
+  revision 2, recorded here on 2026-12-18 (RFC-0026's first review, C3):
+  the table lists "Parse the same forms, strictly, with a refusal that
+  names the position" as a gap to close, assuming a library supplies the
+  position. `jiff` 0.2.46, the library D313 Q13 chose, names the failing
+  field or byte instead (`parameter 'month' is not in the required range
+  of 1..=12`, `expected to match literal byte '-' from format string, but
+  found byte 'x' in input`, measured 2026-12-17). Whether that suffices or
+  Bund2 computes the offset itself is RFC-0026's T4, open for the owner.
+  RFC-0026 §S7, "Strict parsing".
