@@ -13,6 +13,7 @@ Expected contents, in order:
     06-biomathematics-and-genetics.md
     07-statistical-research.md
     08-os-shell.md
+    09-time-and-calendar.md
     ERRATA.md
 
 When an RFC contradicts one of these, record the supersession in `ERRATA.md`
