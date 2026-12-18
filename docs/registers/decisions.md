@@ -20313,3 +20313,52 @@ monotonic clock and elapsed time, `sleep.ms`, RFC 3339 in UTC; M2 dates,
 fields, exact arithmetic and the calendar questions; M3 zones and
 calendar arithmetic across DST; M4 integration, `strftime`, durations as
 text and `cal`.
+
+## D314 — RFC-0026's author's choices T1–T17
+
+**Raised 2026-12-18** by RFC-0026 revision 2's Open questions: the
+choices the draft makes that D313 does not rule. Findings that bear on
+the rulings, each measured or cited in the RFC:
+
+- **`-` and `<` take the top first.** The reference's `-` pulls the top
+  first and computes first minus second
+  (`reference/rust_multistackvm/src/stdlib/math/math_op.rs:40,45`,
+  `reference/rust_dynamic/src/math.rs:79`), so `10 3 -` is −7; `<` asks
+  whether the top is below the one beneath
+  (`reference/rust_multistackvm/src/stdlib/logic/logic_compare_fun.rs:158,164`).
+- **`jiff` silently negates a mixed-sign span**: one month with −1 day
+  set becomes `-P1M1D` (measured, `jiff` 0.2.46).
+- **`jiff`'s parse refusals name the field or the byte, not a position**
+  (measured); research 09 §4.2 assumed otherwise (`docs/research/ERRATA.md`).
+- **RFC-0016's `.opts` words refuse with E101** (RFC-0016 §S1); RFC-0025's
+  words, which this family follows, use `<NAME> returns: <reason>`.
+
+- Blocks: RFC-0026
+- Depends on: D313, D103, RFC-0015 §S3, RFC-0016 §S1, RFC-0025 §S1, §S5
+- Status: **RESOLVED** by the repository owner, 2026-12-18, every choice
+  as recommended: "accept all recommendations; record D314". Ruling
+  these does not accept RFC-0026.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **T1** | Order of a difference | **A** `a b time.diff` is `b − a`, top minus beneath, as `-`; `date.days`, `date.diff`, `time.diff.in`, `date.cmp` follow. **B** `a − b` | **A** |
+| **T2** | Loose date MAPs | **A** other keys ignored; absent time fields 0. **B** unknown keys refused | **A** |
+| **T3** | Mixed-sign spans | **A** refused. **B** normalised by hand | **A** |
+| **T4** | Parsing | An offset: **A** required for an instant. **B** absent read as UTC. The position: **A** `jiff`'s field or byte stands for D313 Q8's "position". **B** Bund2 computes an offset | **A**, **A** |
+| **T5** | `time.mono`'s answer | **A** INTEGER. **B** TIME | **A** |
+| **T6** | `time.round`'s tie | **A** up. **B** to even | **A** |
+| **T7** | `time.fields`'s keys | **A** `year month day hour minute second nanosecond weekday yday offset zone`. **B** fewer. **C** `isoweek` too | **A** |
+| **T8** | `date.add` and units below a day | **A** refused. **B** whole days of hours accepted | **A** |
+| **T9** | Span answers | **A** every unit key present, zeros included. **B** zero keys omitted | **A** |
+| **T10** | `date.days_in_month`'s operands | **A** two INTEGERs. **B** a date MAP | **A** |
+| **T11** | First day of the week | **A** Monday (ISO 8601). **B** Sunday. **C** an option | **A** |
+| **T12** | `date.range`'s steps | **A** `start + n·step`. **B** each from the previous | **A** |
+| **T13** | `date.range`'s bound | **A** the VM's pipe bound. **B** its own | **A** |
+| **T14** | `time.iso.in`'s form | **A** RFC 3339 with the offset, no `[zone]`. **B** RFC 9557 with `[zone]` | **A** |
+| **T15** | No local zone found | **A** refuse. **B** fall back to UTC | **A** |
+| **T16** | `dur.format` and `dur.iso` operands | **A** INTEGER or span MAP, by type. **B** separate words | **A** |
+| **T17** | The `.opts` words' refusals | **A** RFC-0016 §S1's options MAP, refused in `<NAME> returns: <reason>`. **B** E101 | **A** |
+
+**Consequence for D313 Q8.** Its "strict parsing naming the position" is
+met by `jiff`'s refusal naming the failing field or byte (T4); no
+character offset is computed.

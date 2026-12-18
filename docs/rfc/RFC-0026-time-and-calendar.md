@@ -1,6 +1,8 @@
 # RFC-0026: Time, dates and the calendar
 
-- Status: **Draft** (2026-12-17), revision 2 (2026-12-18).
+- Status: **Draft** (2026-12-17), revision 3 (2026-12-18).
+- Revision 3 records D314's rulings on T1–T17, every one as recommended;
+  no design text changes.
 - Revision 2 answers `docs/rfc/reviews/RFC-0026-review-2026-12-18.md`
   (R1–R4, P1–P6, A1–A4, C1, C3 and its §6): `sleep.seconds` refuses a
   negative count already; the clock seam's crate, equality, constructor and
@@ -25,9 +27,10 @@
 - **Rulings: D313, Q1–Q14**, **RESOLVED** by the repository owner on
   2026-12-17, every question as recommended. Each dependent passage is
   marked **[Q*n*]**.
-- **Author's choices: T1–T17**, the choices this draft makes that D313
-  does not rule. Each is marked **[T*n*]** and listed under Open
-  questions for the owner. None is adopted until ruled.
+- **Rulings: D314, T1–T17**, **RESOLVED** by the repository owner on
+  2026-12-18, every choice as recommended: the choices this draft made
+  that D313 does not rule. Each dependent passage is marked **[T*n*]**;
+  the table under Open questions records them.
 - Reference SHA: `reference/Bund` 21b40b0213a7,
   `reference/rust_multistackvm` 4605832678d4, `reference/rust_dynamic`
   ceb27c96fa10, `reference/rust_multistack` 9a97675ee5d8
@@ -461,9 +464,8 @@ the byte, not a position**: `failed to parse two digit integer as month:
 parameter 'month' is not in the required range of 1..=12`, `expected to
 match literal byte '-' from format string, but found byte 'x' in input`
 (both measured). The refusal is `<NAME> returns: <text>: <jiff's reason>`.
-D313 Q8 asked for "the position"; whether the field or byte suffices, or
-Bund2 must compute an offset, is put to the owner as **T4's second
-part**. Research 09 §4 listed a refusal naming the position as something
+D313 Q8 asked for "the position"; **D314 T4 rules that the field or
+byte stands for it**, and Bund2 computes no offset. Research 09 §4 listed a refusal naming the position as something
 the set needs; the measurement contradicts its assumption that a library
 gives one, and `docs/research/ERRATA.md` records it.
 
@@ -758,11 +760,10 @@ the words added so far. In an operand or an answer, `{ … }` is a MAP and
 
 ## Open questions
 
-**Author's choices, for the owner to rule** (to be recorded as a
-D-entry). Each is the draft's recommendation; none is adopted until
-ruled.
+**Author's choices, ruled by D314** (2026-12-18), every one as
+recommended. The table keeps the alternatives for the record.
 
-| | Choice | Recommendation | Alternative |
+| | Choice | Ruled (D314) | Alternative |
 |---|---|---|---|
 | **T1** | Order of a difference | `a b time.diff` is `b − a`, as `-` is top minus beneath; `date.days`, `date.diff`, `time.diff.in` and `date.cmp` follow | `a − b`, reading left to right |
 | **T2** | Loose date MAPs | Other keys ignored, so `time.fields`'s MAP feeds date words; absent time fields are 0 | Refuse unknown keys |

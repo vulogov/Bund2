@@ -454,3 +454,5 @@ Format: `<document> §<section> -> superseded by <RFC> §<section> (<reason>)`
   found byte 'x' in input`, measured 2026-12-17). Whether that suffices or
   Bund2 computes the offset itself is RFC-0026's T4, open for the owner.
   RFC-0026 §S7, "Strict parsing".
+  - *Ruled, 2026-12-18* (D314 T4): the field or byte stands for the
+    position; Bund2 computes no offset.
