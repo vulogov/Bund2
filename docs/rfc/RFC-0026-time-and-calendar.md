@@ -1,6 +1,13 @@
 # RFC-0026: Time, dates and the calendar
 
-- Status: **Draft** (2026-12-17), revision 6 (2026-12-19).
+- Status: **Draft** (2026-12-17), revision 7 (2026-12-19).
+- Revision 7 answers `docs/rfc/reviews/RFC-0026-review-2026-12-19-r2.md`
+  (N1–N3), from `jiff` 0.2.46's source: `"UTC"` is Bund2's own operand,
+  any case, resolved without the database, because `jiff`'s empty
+  database refuses it; §S6's host without `tzdata` corrected and Q75's
+  second half answered; the process's `TZDIR` chooses the database,
+  once; `"Etc/Unknown"` accepted and unlisted; criterion 10's `"LOCAL"`
+  case pins only `no time zone`.
 - Revision 6 answers `docs/rfc/reviews/RFC-0026-review-2026-12-19.md`
   (N1–N3, A1), taking its option A for N1, so no new ruling: T18's round
   trip holds except in a fold's second occurrence, where
@@ -359,11 +366,23 @@ from the system database; or a POSIX `TZ` rule such as
 `"EST5EDT,M3.2.0,M11.1.0"`, which `jiff` accepts (measured). An unknown
 one is `<NAME> returns: no time zone <z>` **[Q5]**. **`"local"` is
 Bund2's own word, matched exactly as written**; `"LOCAL"` is not it, and
-goes to `jiff` like any other name. **Every other operand goes to
-`jiff`, whose lookup ignores case**: `"america/new_york"` and `"utc"` are
-found, and their names come back as `America/New_York` and `UTC`
-(measured, `jiff` 0.2.46), which is the name `time.fields.in`'s `zone`
-gives (§S5, T18).
+goes to `jiff` like any other name. **`"UTC"` is Bund2's own too,
+matched without regard to case**, and resolved to `jiff`'s
+`TimeZone::UTC` without consulting the database: `jiff`'s own lookup
+special-cases `UTC` only inside a database that exists
+(`jiff-0.2.46/src/tz/db/zoneinfo/enabled.rs:98-100`), and with no
+database it refuses every name, `UTC` included
+(`jiff-0.2.46/src/tz/db/mod.rs:510-516`), so a host without one would
+otherwise have no `"UTC"` (§S6). The words that work in UTC when no zone
+is named build `TimeZone::UTC` directly and never look up a name.
+**Every other operand goes to `jiff`, whose lookup ignores case**:
+`"america/new_york"` is found, and its name comes back as
+`America/New_York` (measured, `jiff` 0.2.46), which is the name
+`time.fields.in`'s `zone` gives (§S5, T18); `"utc"`'s is `UTC`.
+**`"Etc/Unknown"`, in any case, is accepted** where a database exists:
+`jiff` maps it to its "unknown" zone
+(`jiff-0.2.46/src/tz/db/mod.rs:861-863`), which behaves as UTC and is
+named `Etc/Unknown`. It is not in `tz.list`. Bund2 lets it stand.
 
 ### S3. M1: the instant as a number, the clocks, RFC 3339 in UTC
 
@@ -480,6 +499,14 @@ constructor `TimeZone::posix` for a rule (`EST5EDT,M3.2.0,M11.1.0`
 accepted), and `TimeZone::tzif` for `/etc/localtime`'s bytes (accepted).
 `jiff`'s database handle and its cache are the process's, shared by VMs
 on every thread; a `tzdata` update during a run may or may not be seen.
+**The database is chosen by the process's `TZDIR`, once.** `jiff` reads
+`TZDIR` from the process's environment and tries that directory first
+(`jiff-0.2.46/src/tz/db/zoneinfo/enabled.rs:43-56`), and `db()` builds
+the database once for the process (`jiff-0.2.46/src/tz/db/mod.rs:34`).
+So the process's `TZDIR` at the first zone lookup decides the database
+for every VM, and `"TZDIR" … env.set` in a VM changes nothing. It is the
+one place a process variable, not the VM's, decides what a word here
+answers; `tz.list`'s doc comment says so.
 
 **How it is tested.** The lookup is a function of two inputs, the VM's
 `TZ` and the path to read, and the word passes `/etc/localtime`. Its unit
@@ -492,8 +519,16 @@ depends on the host's own zone.
 `tzdb-zoneinfo`). `jiff` bundles a database only on Windows and wasm
 (`[target.'cfg(any(windows, target_family = "wasm"))'.dependencies.jiff-tzdb-platform]`
 in its `Cargo.toml`, read 2026-12-17), so on macOS and Linux nothing is
-bundled **[Q5 A]**. A Linux host without `tzdata` has no zones but UTC and
-POSIX rules **[UNGROUNDED, Q75]**.
+bundled **[Q5 A]**. **A host without a zone database** (none of
+`/usr/share/zoneinfo`, `/usr/share/lib/zoneinfo` and `/etc/zoneinfo`,
+`jiff-0.2.46/src/tz/db/zoneinfo/enabled.rs:25-26`, and no concatenated
+file) gets `jiff`'s empty database
+(`jiff-0.2.46/src/tz/db/mod.rs:296-339`), which refuses every name
+(`:510-516`). There Bund2 has `"UTC"` (its own, above), POSIX rules
+(`TimeZone::posix` needs no database), `"local"` only through a rule in
+`TZ` or a readable `/etc/localtime`, and no IANA names; `tz.list` is
+empty. This answers Q75's second half from `jiff`'s source; its first,
+whether CI's runner has `America/New_York`, stays open.
 
 **Reading the database is reading files**, and no word here is gated
 **[Q12]**. RFC-0006 §B3a's list of ungated names gains all fifty-seven on
@@ -870,7 +905,14 @@ the words added so far. In an operand or an answer, `{ … }` is a MAP and
     `time.from_fields.in.opts` with `{disambiguation "later"}` is
     `2026-11-01T06:30:00Z` (all measured). **Case**: instant 0
     `"america/new_york"` `time.fields.in` has `zone`
-    `"America/New_York"`, and `"LOCAL"` is refused as no time zone. §S6's lookup, given scratch
+    `"America/New_York"`, and `"LOCAL"` is refused, the test pinning
+    `no time zone` and not `jiff`'s reason after it, which differs on a
+    host with no database. **`"UTC"` without the database**: Bund2's
+    zone function takes the database as an input, as §S6's lookup takes
+    its path, and a unit test gives it `jiff`'s empty database,
+    `TimeZoneDatabase::none()`: `"UTC"`, `"utc"` and `"Utc"` each resolve
+    to `TimeZone::UTC`, a POSIX rule resolves, and `"America/New_York"`
+    is refused. §S6's lookup, given scratch
     files: a link into a `zoneinfo` directory names its zone; a copied
     TZif file has no name, and `tz.local` refuses it; a missing path is
     step 3's refusal **[T15]**. Run on macOS and in CI on Linux (Q75); if
@@ -967,7 +1009,8 @@ alternatives for the record.
 **Not grounded** (`docs/registers/open-questions.md`):
 
 - **Q75** — Does the Linux CI runner have `/usr/share/zoneinfo` with
-  `America/New_York`, and does a Linux host without `tzdata` leave only
-  UTC and POSIX rules? §S6 and criterion 10.
+  `America/New_York`? §S6 and criterion 10. Its second half, what a host
+  without `tzdata` has, is answered from `jiff`'s source (§S6,
+  revision 7).
 - **Q76** — What resolution does Linux's wall clock read? §"The clock"
   states macOS's (microseconds, measured).
