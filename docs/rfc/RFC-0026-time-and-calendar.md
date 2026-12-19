@@ -1,6 +1,14 @@
 # RFC-0026: Time, dates and the calendar
 
-- Status: **Draft** (2026-12-17), revision 4 (2026-12-18).
+- Status: **Draft** (2026-12-17), revision 5 (2026-12-19).
+- Revision 5 answers `docs/rfc/reviews/RFC-0026-review-2026-12-18-r3.md`
+  (N1–N7, A1–A3, its §6) and records D315: `push` refuses a TIME in
+  either place, recorded and preserved; `time.fields.in`'s `zone` names
+  the zone, or gives the operand when it has no name **[T18]**; a set
+  context clock wins over a set options clock **[T19]**; what
+  `time.parse.rfc2822` accepts, measured; Bund2's container drop cited;
+  `Clock` is `Eq`; `tz.list`'s contents measured; criterion 7's bundle
+  check, criterion 10's child test placed in `bund2-cli`, and new cases.
 - Revision 4 answers `docs/rfc/reviews/RFC-0026-review-2026-12-18-r2.md`
   (N1–N8, A1–A3, its §6): a TIME inside a LIST or MAP is dropped from
   the printed text, recorded and preserved, and research 09's "unprintable"
@@ -41,6 +49,9 @@
   2026-12-18, every choice as recommended: the choices this draft made
   that D313 does not rule. Each dependent passage is marked **[T*n*]**;
   the table under Open questions records them.
+- **Rulings: D315, T18–T19**, **RESOLVED** by the repository owner on
+  2026-12-19, both as recommended: the two choices RFC-0026's third
+  review found unruled.
 - Reference SHA: `reference/Bund` 21b40b0213a7,
   `reference/rust_multistackvm` 4605832678d4, `reference/rust_dynamic`
   ceb27c96fa10, `reference/rust_multistack` 9a97675ee5d8
@@ -135,6 +146,10 @@ and `times`, a loop (research 09 §2).
   and the MAP conversion does the same
   (`reference/rust_dynamic/src/conv.rs:639-648`). The container prints;
   the TIME is not in the text;
+- **not put into a LIST by `push`**: `push` converts both its operands
+  to LISTs (`reference/Bund/src/stdlib/functions/values/push.rs:34-45`),
+  and a TIME has no conversion, so it is refused whichever operand it
+  is. `+` appends one;
 - not added to (`reference/rust_dynamic/src/math.rs:403`), except that
   `+` onto a LIST appends it, as it appends anything
   (`reference/rust_dynamic/src/math.rs:390-394`).
@@ -170,7 +185,10 @@ The same names, under D103 and F103:
   refuses a TIME the same way.
 - **A TIME inside a LIST or MAP is dropped, not refused**, as in the
   reference: `as_text` refuses only a TIME it is given, and a container's
-  text leaves out what it cannot convert. So `list time.now + println`
+  text leaves out what it cannot convert. `BundValue::conv_refusal`
+  (`crates/bund2-value/src/lib.rs`) is the test both use: its doc comment
+  says a container "asks it of each member, and leaves out the ones it
+  names". So `list time.now + println`
   prints `[]`, and a `console.table` cell that is a LIST holding a TIME
   draws as `[]` (measured below).
 - An INTEGER is an `i64` (`BundValue::int`, `crates/bund2-value/src/lib.rs`),
@@ -198,8 +216,10 @@ Measured:
 | `list time.now + println` | `[]` |
 | `dict "a" 1 set "t" time.now set println` | `{ a=1 :: }` |
 | `list dict "a" 1 set "t" list time.now + set + console.table println` | a table whose `t` cell is `[]` |
+| `list time.now push` | `PUSH casting of list returned: Can not convert Value from 13` |
+| `time.now list push` | `PUSH casting of list returned: Can not convert Value from 13` |
 
-The last three were measured 2026-12-18.
+The last five were measured 2026-12-18 and 2026-12-19.
 
 **Other times Bund2 produces.** `fs.stat`'s `modified` is an INTEGER of
 whole seconds, negative before the epoch (`fs_stat` in
@@ -345,7 +365,7 @@ one is `<NAME> returns: no time zone <z>` **[Q5]**.
 | `time.mono` | 0 → 1 | INTEGER nanoseconds on a monotonic clock, from an origin fixed at the process's first reading. Not a TIME: it names no instant on the calendar, and it never steps backwards. **The origin is the process's**, shared by its VMs on every thread, so a reading means something to any VM of the same process, through the bus included, and nothing to another process: one sent elsewhere is a number with no origin. **Under a set clock (§S8) the origin is the embedder's**: `time.mono` answers `Clock.mono`, whatever that counts from. |
 | `time.elapsed` | 1 → 1 | INTEGER from `time.mono` → INTEGER nanoseconds since it. `time.mono … time.elapsed` times a section. |
 | `sleep.ms` | 1 → 0 | Waits INTEGER milliseconds through `spin_sleep`, as `sleep.seconds` does. **A negative count is refused**, `SLEEP.MS returns: the count is negative`, before anything else. `sleep.seconds` refuses one too, but only because the wrapped count overflows the clock, and in F103's text, which names the count as a wait (Current behaviour); `sleep.ms` names what is wrong instead and has no cast to wrap **[Q9]**. A positive count the clock cannot hold is `SLEEP.MS returns: the clock cannot wait <n> ms`, tested as `sleep.seconds` tests it. Joins `ACTS_ON_HOST`. |
-| `time.iso` | 1 → 1 | TIME → STRING, RFC 3339 in UTC: `2026-12-17T21:51:31.5Z`, the fraction's trailing zeros dropped and the fraction absent when zero (`jiff`'s `Timestamp` display, measured). Its doc comment says that a TIME inside a LIST or MAP is left out of that container's printed text (Current behaviour), and that `time.iso` is how to keep it. |
+| `time.iso` | 1 → 1 | TIME → STRING, RFC 3339 in UTC: `2026-12-17T21:51:31.5Z`, the fraction's trailing zeros dropped and the fraction absent when zero (`jiff`'s `Timestamp` display, measured). Its doc comment says that a TIME inside a LIST or MAP is left out of that container's printed text (Current behaviour), and that `time.iso` is how to keep it; and that `push` refuses a TIME, so a LIST of instants is built with `+`. |
 | `time.parse` | 1 → 1 | STRING → TIME. RFC 3339: `T`, `t` or a space between date and time, `Z`, `z` or a numeric offset, a fraction of up to nine digits, and an RFC 9557 `[zone]` annotation, which is read past (all measured with `jiff`). **An offset is required**: `2026-12-17T16:51:31` is refused, `failed to find offset component, which is required for parsing a timestamp` (measured) **[T4]**. **A leap second is read as the second before it**: `2016-12-31T23:59:60Z` is `2016-12-31T23:59:59Z` (measured, `jiff` 0.2.46 under §S10's features); a TIME has no leap seconds to hold one. |
 
 **Why `time.mono` is an INTEGER.** A TIME compares with other TIMEs; a
@@ -369,7 +389,7 @@ kept out of the type **[T5]**.
 | Word | Effect | Does |
 |---|---|---|
 | `time.fields` | 1 → 1 | TIME → MAP `{year month day hour minute second nanosecond weekday yday offset zone}`: `weekday` 1 (Monday) to 7, ISO 8601; `yday` 1 to 366; `offset` 0, seconds east of UTC; `zone` `"UTC"` **[T7]**. |
-| `time.from_fields` | 1 → 1 | Date-time MAP, read as UTC → TIME. **`offset` and `zone` are ignored** with every other extra key **[T2]**, so a MAP from `time.fields.in` (M3) gives the wrong instant here: `t "America/New_York" time.fields.in time.from_fields` is `t` minus five hours in New York's winter, the wall clock being five hours behind UTC (instant 0's fields there are 1969-12-31 19:00, measured; read as UTC, that is 18 000 s before instant 0, which a TIME cannot hold, so this case is refused). The doc comment says so and names the right word, `time.from_fields.in` with the MAP's `zone`. |
+| `time.from_fields` | 1 → 1 | Date-time MAP, read as UTC → TIME. **`offset` and `zone` are ignored** with every other extra key **[T2]**, so a MAP from `time.fields.in` (M3) gives the wrong instant here. `t "America/New_York" time.fields.in time.from_fields` is `t` minus five hours in New York's winter, the wall clock being five hours behind UTC: for `t` = 2026-12-17T21:51:31.5Z the MAP holds 16:51:31.5, read back as 2026-12-17T16:51:31.5Z. Within five hours of the epoch the result would precede it and is refused instead (instant 0's fields there are 1969-12-31 19:00, measured). The doc comment says so and names the right word, `time.from_fields.in` with the MAP's `zone`. |
 
 **Civil dates**, no zone involved:
 
@@ -396,9 +416,9 @@ kept out of the type **[T5]**.
 | Word | Effect | Does |
 |---|---|---|
 | `tz.local` | 0 → 1 | The name of the local zone, a STRING (§S6). |
-| `tz.list` | 0 → 1 | LIST of the IANA names in the system database, sorted. 599 on the owner's macOS (measured, under §S10's features too). The count is the host's and changes with the OS and its `tzdata`; no test pins it. |
+| `tz.list` | 0 → 1 | LIST of the names `jiff` finds in the system database, sorted by Bund2: `jiff` does not answer them in order (measured). 599 on the owner's macOS (measured, under §S10's features too). They hold no `posix/` or `right/` names, and they do hold the database's own `Factory` and `posixrules` (measured 2026-12-19); Bund2 lists what the database holds and filters nothing. The count is the host's and changes with the OS and its `tzdata`; no test pins it. |
 | `tz.offset` | 2 → 1 | TIME, zone → INTEGER seconds east of UTC at that instant. |
-| `time.fields.in` | 2 → 1 | TIME, zone → `time.fields`'s MAP in that zone, `offset` and `zone` filled. |
+| `time.fields.in` | 2 → 1 | TIME, zone → `time.fields`'s MAP in that zone, `offset` filled. **`zone` names the zone**: its IANA name when it has one, `"local"` resolving to a named zone included; otherwise the operand as given, so a POSIX rule gives the rule, `"local"` resolving to a rule in `TZ` gives that rule, and `"local"` resolving to a TZif with no name gives `"local"`. Either way `time.from_fields.in` with the MAP's `zone` gives the instant back **[T18]**. `jiff` gives a POSIX zone no name (`iana_name()` is `None`, measured), so Bund2 keeps the operand. |
 | `time.from_fields.in` | 2 → 1 | Date-time MAP, zone → TIME. A time in a gap or fold is resolved **"compatible"** **[Q6]**. |
 | `time.from_fields.in.opts` | 3 → 1 | As `time.from_fields.in`, an options MAP on top (RFC-0016 §S1): `disambiguation` is `"compatible"`, `"earlier"`, `"later"` or `"reject"`. An unknown key, or a value that is not one of the four, is refused naming the key: `<NAME> returns: unknown option <k>` and `<NAME> returns: option disambiguation must be "compatible", "earlier", "later" or "reject"` **[T17]**. |
 | `time.iso.in` | 2 → 1 | TIME, zone → STRING, RFC 3339 with the zone's offset: `1969-12-31T19:00:00-05:00` in New York for instant 0 (measured), no `[zone]` annotation **[T14]**. |
@@ -485,7 +505,7 @@ the host has.
 | `dur.iso` | 1 → 1 | INTEGER nanoseconds or span MAP → STRING, ISO 8601: `PT1H30M`, `P1Y2M3DT4H` (measured) **[T16]**. |
 | `cal.month` | 2 → 1 | INTEGER year, INTEGER month → LIST of weeks, each a LIST of seven INTEGERs, Monday first, 0 for a day outside the month **[T11]**. |
 | `time.rfc2822` | 1 → 1 | TIME → STRING, RFC 2822 in UTC, through `jiff::fmt::rfc2822`: `Thu, 17 Dec 2026 21:51:31 +0000` (measured). The format has no fraction, so a sub-second part is dropped. The instant is written as a UTC zoned time, giving `+0000`; `jiff`'s printer for a bare timestamp writes `-0000`, RFC 2822's "offset unknown" (measured), which Bund2 does not use. |
-| `time.parse.rfc2822` | 1 → 1 | STRING → TIME, through `jiff::fmt::rfc2822::parse`: reads a weekday or none, `GMT` and the other obsolete zone names, and a trailing comment such as `(UTC)` (each measured). |
+| `time.parse.rfc2822` | 1 → 1 | STRING → TIME, through `jiff::fmt::rfc2822::parse`. Measured, `jiff` 0.2.46: a weekday or none; a trailing comment such as `(UTC)`; the zones `GMT`, `UT` and `Z` as +00:00, `EST` as −05:00 and `PDT` as −07:00; a two-digit year (`26` is 2026); lower-case names; a time without seconds (`21:51` is `21:51:00`). **Two forms read an unknown offset as UTC without a word**: `-0000`, RFC 2822's "offset unknown", and a one-letter military zone such as `A`; the doc comment says so. A date before 1970 is refused (§S2). |
 
 **RFC 2822, settled by measurement** **[Q8]**. Revision 3 left it to M4
 whether `time.format`'s pattern `%a, %d %b %Y %H:%M:%S %z` serves, and
@@ -545,8 +565,10 @@ pub struct Clock {
   does the debugger's child; and an embedder that sets
   `HostOptions.clock` and passes a context with none, such as a fresh
   `Context::inherited()`, keeps its own. Keeping the context's
-  unconditionally would lose the second. No new `vm.spawn` instance is
-  needed.
+  unconditionally would lose the second. **When both are set, the
+  context's wins** **[T19]**: a `vm.spawn` child and the debugger's child
+  must keep their parent's clock whatever options they are built with.
+  No new `vm.spawn` instance is needed.
 - **Every shipped `HostOptions` literal names `clock`.** A bundle's run
   writes `clock: None` at its exhaustive literal (Current behaviour): a
   bundle has no embedder, so it runs on the real clock, and D78's floor
@@ -559,9 +581,10 @@ pub struct Clock {
   `unpredictable_function_pointer_comparisons` warning (measured on the
   toolchain, 1.95.0), which criterion 16's `-D warnings` makes an error.
   `Clock`'s `eq` compares both pointers with `std::ptr::fn_addr_eq`, the
-  form the lint asks for, and its doc comment says what the lint says:
-  two clocks equal by address are the same functions, and two unequal ones
-  may still be.
+  form the lint asks for, and `impl Eq for Clock {}` sits beside it,
+  since `Context` derives `Eq` as well. Its doc comment says what the
+  lint says: two clocks equal by address are the same functions, and two
+  unequal ones may still be.
 - `time.now`, `date.today`, `date.today.in`, `time.mono` and
   `time.elapsed` read the context's clock when it is set. **With it unset,
   `time.now` is exactly today's word.** `sleep.seconds` and `sleep.ms`
@@ -666,6 +689,7 @@ repository:
 | `conv` refusing TIME: every `as_text` caller named in Current behaviour but `console.table`, and `convert.*` | **Preserved exactly** **[Q2]**. |
 | A LIST or MAP holding a TIME printing without it (`[]`, `{ a=1 :: }`), by every `as_text` caller, `console.table`'s cells that are containers included | **Preserved exactly** (D103): the container conversion is the reference's, and changing it would move every container's text. `time.iso`'s doc comment names the loss (§S3). |
 | `numeric_op` refusing TIME; `+` appending one to a LIST | **Preserved exactly** **[Q3]**. |
+| `push` refusing a TIME, in either operand | **Preserved exactly** (D103); `time.iso`'s doc comment names `+` (§S3). |
 | `console.table` refusing a TIME cell | **Deliberately changed**: shown as RFC 3339 **[Q11]**. A Bund2 word (RFC-0025), so no reference behaviour moves; D313 Q11 is the sign-off. |
 | `fs.stat`, `fs.touch`, `ts.*`, METRICS stamps, the bus | **Preserved exactly**; `fs.touch` and METRICS stamps stay on the real clock under a set seam (§S8). |
 | `os::Context`'s equality | **Extended**: a `clock` field compared by `fn` address (§S8); two contexts with no clock compare as today. |
@@ -720,7 +744,9 @@ the words added so far. In an operand or an answer, `{ … }` is a MAP and
    `time.now println`, `time.now convert.to_int` and `time.now 1 +`
    refusing with the texts in "Current behaviour"; `time.now 5 <` and
    `5 time.now <` both `true`; `list time.now + println` printing `[]`
-   and `dict "a" 1 set "t" time.now set println` printing `{ a=1 :: }`.
+   and `dict "a" 1 set "t" time.now set println` printing `{ a=1 :: }`;
+   `list time.now push` and `time.now list push` refusing with the text
+   in "Current behaviour".
 5. **Round trips** (M1). For instants 0, 1, 10⁹−1 and 1 797 544 291 500
    000 000: `time.from_ns time.ns` and `time.iso time.parse` are the
    identity; `time.from_secs time.secs` is the identity on whole seconds.
@@ -746,8 +772,13 @@ the words added so far. In an operand or an answer, `{ … }` is a MAP and
    `with_options_and_context`, keeps it; a runtime built by
    `with_options_and_context` from those options and
    `Context::inherited()`, which has no clock, answers it too (§S8's
-   rule); a context whose clock is set wins over options with another.
-   A bundle's run answers the real clock. With it unset, `time.now` is
+   rule); a context whose clock is set wins over options with another
+   **[T19]**. Nothing can set a bundle's clock, so its check is the
+   literal: the bundle's `HostOptions` in `crates/bund2-cli/src/main.rs`
+   names `clock: None`, which review of M1's diff checks, the literal
+   being exhaustive so that it cannot compile without naming `clock`;
+   and one bundle run's `time.now` is within a second of
+   `SystemTime::now`. With it unset, `time.now` is
    within a second of `SystemTime::now`. Two `Context`s with the same
    `Clock` compare equal, and the crate builds under criterion 16's
    clippy with no `unpredictable_function_pointer_comparisons` warning.
@@ -789,7 +820,11 @@ the words added so far. In an operand or an answer, `{ … }` is a MAP and
     `1969-12-31T19:00:00-05:00`; `time.fields.in` at instant 0 is
     `{day 31 hour 19 minute 0 month 12 nanosecond 0 offset -18000 second
     0 weekday 3 yday 365 year 1969 zone "America/New_York"}`, and
-    `time.from_fields` of that MAP is refused as before the epoch (§S4);
+    `time.from_fields` of that MAP is refused as before the epoch (§S4),
+    while `time.from_fields.in` of it with its `zone` is instant 0;
+    `time.fields.in` at instant 0 in `"EST5EDT,M3.2.0,M11.1.0"` has
+    `offset` −18000 and `zone` that rule, and `time.from_fields.in` of it
+    with its `zone` is instant 0 **[T18]**;
     `time.diff.in` from noon on 03-07 to noon on 03-08 is `{days 1}` with
     every other unit 0, though 23 hours pass **[T9]**; 02:30 on 03-07
     `{days 1}` `time.add.in.opts` lands in the gap and gives 03:30 −04:00
@@ -800,7 +835,11 @@ the words added so far. In an operand or an answer, `{ … }` is a MAP and
     workspace is edition 2024, where `std::env::set_var` is `unsafe` and
     races with parallel tests. So "after `env.unset`, `/etc/localtime`,
     not the process's `TZ`" is checked by running the `bund2` binary as a
-    child with `TZ=Asia/Tokyo` in its environment: `tz.local` answers
+    child with `TZ=Asia/Tokyo` in its environment, from `bund2-cli`'s
+    integration tests, the one place `CARGO_BIN_EXE_bund2` is defined. It
+    rests on RFC-0025 §S2: a VM whose environment is `Inherited` reads the
+    process's, and `env.unset` copies it once into `Owned` and edits the
+    copy. In the child, `tz.local` answers
     `Asia/Tokyo`, and after `"TZ" env.unset` it answers what §S6's lookup
     gives for no `TZ` and `/etc/localtime`, computed by the test, or the
     same refusal;
@@ -829,7 +868,10 @@ the words added so far. In an operand or an answer, `{ … }` is a MAP and
     1 797 544 291 500 000 000 is `Thu, 17 Dec 2026 21:51:31 +0000`, the
     fraction dropped; `time.parse.rfc2822` reads that text,
     `17 Dec 2026 21:51:31 GMT` and `Thu, 17 Dec 2026 21:51:31 +0000 (UTC)`
-    as 1 797 544 291 000 000 000; `time.format` with §S7's pattern gives
+    as 1 797 544 291 000 000 000, `Thu, 17 Dec 2026 21:51:31 EST` as
+    18 000 s later, and `Thu, 17 Dec 2026 21:51:31 -0000` as
+    1 797 544 291 000 000 000, UTC; `Wed, 17 Dec 1969 21:51:31 +0000` is
+    refused as before the epoch (§S2); `time.format` with §S7's pattern gives
     the same text as `time.rfc2822`. **Strict parsing**: a weekday that
     contradicts the date, `Wed, 17 Dec 2026 21:51:31 +0000`, is refused
     by `time.parse.rfc2822` and by `time.parse.format` with §S7's
@@ -874,10 +916,11 @@ the words added so far. In an operand or an answer, `{ … }` is a MAP and
 
 ## Open questions
 
-**Author's choices, ruled by D314** (2026-12-18), every one as
-recommended. The table keeps the alternatives for the record.
+**Author's choices, ruled by D314** (2026-12-18, T1–T17) **and D315**
+(2026-12-19, T18–T19), every one as recommended. The table keeps the
+alternatives for the record.
 
-| | Choice | Ruled (D314) | Alternative |
+| | Choice | Ruled (D314, D315) | Alternative |
 |---|---|---|---|
 | **T1** | Order of a difference | `a b time.diff` is `b − a`, as `-` is top minus beneath; `date.days`, `date.diff`, `time.diff.in` and `date.cmp` follow | `a − b`, reading left to right |
 | **T2** | Loose date MAPs | Other keys ignored, so `time.fields`'s MAP feeds date words; absent time fields are 0 | Refuse unknown keys |
@@ -896,6 +939,8 @@ recommended. The table keeps the alternatives for the record.
 | **T15** | No local zone found | Refuse | Fall back to UTC |
 | **T16** | `dur.format` and `dur.iso` operands | INTEGER or span MAP, by type | Separate words for each |
 | **T17** | The `.opts` words' refusals | RFC-0016 §S1's options MAP (STRING keys, an unknown key refused naming it), refused in this RFC's `<NAME> returns: <reason>` shape, as RFC-0025's words refuse; RFC-0016's E-codes are RFC-0015's statistical family's, and this family has none | E101, as RFC-0016's `.opts` words refuse |
+| **T18** | `time.fields.in`'s `zone` | The zone's IANA name when it has one, else the operand as given, so the MAP's `zone` gets the instant back | The operand always; the key absent for an unnamed zone |
+| **T19** | Two set clocks | The context's wins; the options' only when the context has none | The options' wins |
 
 **Not grounded** (`docs/registers/open-questions.md`):
 

@@ -20362,3 +20362,29 @@ the rulings, each measured or cited in the RFC:
 **Consequence for D313 Q8.** Its "strict parsing naming the position" is
 met by `jiff`'s refusal naming the failing field or byte (T4); no
 character offset is computed.
+
+## D315 — RFC-0026's author's choices T18–T19
+
+**Raised 2026-12-18** by RFC-0026's third review
+(`docs/rfc/reviews/RFC-0026-review-2026-12-18-r3.md`, N2 and N3): two
+choices revision 4 left unstated or made without a ruling. Findings that
+bear on them:
+
+- **A POSIX-rule zone has no IANA name in `jiff`**:
+  `TimeZone::posix("EST5EDT,M3.2.0,M11.1.0")`'s `iana_name()` is `None`,
+  and a zoned time in it displays as `[-05:00]` (measured, `jiff` 0.2.46).
+  RFC-0026 §S6's `"local"` may also be a TZif with no name.
+- **Round 2 (N2) asked only for a fallback**: an embedder's options clock
+  must survive a context with none. Which clock wins when both are set
+  was decided by revision 4 without a ruling.
+
+- Blocks: RFC-0026
+- Depends on: D313 (Q5, Q10), D314 (T2, T7)
+- Status: **RESOLVED** by the repository owner, 2026-12-19, both choices
+  as recommended: "T18 and T19 follow recommendation". Ruling these does
+  not accept RFC-0026.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **T18** | `time.fields.in`'s `zone` key | **A** the operand as given. **B** the zone's IANA name when it has one, else the operand as given (a POSIX rule; `"local"` resolving to `TZ`'s rule gives that rule; an unnamed TZif gives `"local"`), so `time.from_fields.in` with the MAP's `zone` gives the instant back. **C** the key absent when the zone has no name | **B** |
+| **T19** | Precedence between two set clocks in `Runtime::with_options_and_context` | **A** the context's clock wins; the options' is used only when the context has none. **B** the options' clock wins | **A** |
