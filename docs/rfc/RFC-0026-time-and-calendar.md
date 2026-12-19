@@ -1,6 +1,13 @@
 # RFC-0026: Time, dates and the calendar
 
-- Status: **Draft** (2026-12-17), revision 5 (2026-12-19).
+- Status: **Draft** (2026-12-17), revision 6 (2026-12-19).
+- Revision 6 answers `docs/rfc/reviews/RFC-0026-review-2026-12-19.md`
+  (N1–N3, A1), taking its option A for N1, so no new ruling: T18's round
+  trip holds except in a fold's second occurrence, where
+  `time.from_fields.in.opts` with `"later"` restores it, measured and
+  tested; zone names other than `"local"` are matched without regard to
+  case and come back canonical; a `zone` of `"local"` is resolved where
+  the MAP is read; criterion 7's bundle check is stated as a review.
 - Revision 5 answers `docs/rfc/reviews/RFC-0026-review-2026-12-18-r3.md`
   (N1–N7, A1–A3, its §6) and records D315: `push` refuses a TIME in
   either place, recorded and preserved; `time.fields.in`'s `zone` names
@@ -350,7 +357,13 @@ silently negated (measured). So Bund2 checks before it builds **[T3]**.
 **A zone operand** is a STRING: `"UTC"`; `"local"` (§S6); an IANA name
 from the system database; or a POSIX `TZ` rule such as
 `"EST5EDT,M3.2.0,M11.1.0"`, which `jiff` accepts (measured). An unknown
-one is `<NAME> returns: no time zone <z>` **[Q5]**.
+one is `<NAME> returns: no time zone <z>` **[Q5]**. **`"local"` is
+Bund2's own word, matched exactly as written**; `"LOCAL"` is not it, and
+goes to `jiff` like any other name. **Every other operand goes to
+`jiff`, whose lookup ignores case**: `"america/new_york"` and `"utc"` are
+found, and their names come back as `America/New_York` and `UTC`
+(measured, `jiff` 0.2.46), which is the name `time.fields.in`'s `zone`
+gives (§S5, T18).
 
 ### S3. M1: the instant as a number, the clocks, RFC 3339 in UTC
 
@@ -418,7 +431,7 @@ kept out of the type **[T5]**.
 | `tz.local` | 0 → 1 | The name of the local zone, a STRING (§S6). |
 | `tz.list` | 0 → 1 | LIST of the names `jiff` finds in the system database, sorted by Bund2: `jiff` does not answer them in order (measured). 599 on the owner's macOS (measured, under §S10's features too). They hold no `posix/` or `right/` names, and they do hold the database's own `Factory` and `posixrules` (measured 2026-12-19); Bund2 lists what the database holds and filters nothing. The count is the host's and changes with the OS and its `tzdata`; no test pins it. |
 | `tz.offset` | 2 → 1 | TIME, zone → INTEGER seconds east of UTC at that instant. |
-| `time.fields.in` | 2 → 1 | TIME, zone → `time.fields`'s MAP in that zone, `offset` filled. **`zone` names the zone**: its IANA name when it has one, `"local"` resolving to a named zone included; otherwise the operand as given, so a POSIX rule gives the rule, `"local"` resolving to a rule in `TZ` gives that rule, and `"local"` resolving to a TZif with no name gives `"local"`. Either way `time.from_fields.in` with the MAP's `zone` gives the instant back **[T18]**. `jiff` gives a POSIX zone no name (`iana_name()` is `None`, measured), so Bund2 keeps the operand. |
+| `time.fields.in` | 2 → 1 | TIME, zone → `time.fields`'s MAP in that zone, `offset` filled. **`zone` names the zone**: its IANA name when it has one, `"local"` resolving to a named zone included; otherwise the operand as given, so a POSIX rule gives the rule, `"local"` resolving to a rule in `TZ` gives that rule, and `"local"` resolving to a TZif with no name gives `"local"`. `time.from_fields.in` with the MAP's `zone` gives the instant back **[T18]**, **except in the second occurrence of a wall time that occurs twice**: `time.from_fields.in` ignores the MAP's `offset` (T2) and resolves a fold "compatible", the first occurrence. Measured in New York: `2026-11-01T06:30:00Z` has fields 01:30 −05:00, the second 01:30; `time.from_fields.in` gives `2026-11-01T05:30:00Z`, an hour early, and `time.from_fields.in.opts` with `{disambiguation "later"}` gives the instant back. The doc comment says so: when the MAP's `offset` is the fold's later one, pass `"later"`. **A `zone` of `"local"` is resolved where the MAP is read**, not where it was made: in a VM whose `TZ` differs, after `env.set "TZ"`, or across the bus, it names another zone, and the doc comment says so, as §S3 says of `time.mono`. An IANA name and a POSIX rule carry their meaning with them. `jiff` gives a POSIX zone no name (`iana_name()` is `None`, measured), so Bund2 keeps the operand. |
 | `time.from_fields.in` | 2 → 1 | Date-time MAP, zone → TIME. A time in a gap or fold is resolved **"compatible"** **[Q6]**. |
 | `time.from_fields.in.opts` | 3 → 1 | As `time.from_fields.in`, an options MAP on top (RFC-0016 §S1): `disambiguation` is `"compatible"`, `"earlier"`, `"later"` or `"reject"`. An unknown key, or a value that is not one of the four, is refused naming the key: `<NAME> returns: unknown option <k>` and `<NAME> returns: option disambiguation must be "compatible", "earlier", "later" or "reject"` **[T17]**. |
 | `time.iso.in` | 2 → 1 | TIME, zone → STRING, RFC 3339 with the zone's offset: `1969-12-31T19:00:00-05:00` in New York for instant 0 (measured), no `[zone]` annotation **[T14]**. |
@@ -775,9 +788,11 @@ the words added so far. In an operand or an answer, `{ … }` is a MAP and
    rule); a context whose clock is set wins over options with another
    **[T19]**. Nothing can set a bundle's clock, so its check is the
    literal: the bundle's `HostOptions` in `crates/bund2-cli/src/main.rs`
-   names `clock: None`, which review of M1's diff checks, the literal
-   being exhaustive so that it cannot compile without naming `clock`;
-   and one bundle run's `time.now` is within a second of
+   names `clock: None`. **That is checked once, by review of M1's diff,
+   not by a test**: the literal is exhaustive, so it cannot compile
+   without naming `clock`, and nothing can set a bundle's clock at run
+   time, so no test could observe a wrong value beyond what the run
+   below sees. One bundle run's `time.now` is within a second of
    `SystemTime::now`. With it unset, `time.now` is
    within a second of `SystemTime::now`. Two `Context`s with the same
    `Clock` compare equal, and the crate builds under criterion 16's
@@ -848,7 +863,14 @@ the words added so far. In an operand or an answer, `{ … }` is a MAP and
     on 2026-03-08 by `"day"` is midnight −05:00 in New York and, where
     midnight falls in the gap, `2026-03-08T01:00:00-04:00` in
     `America/Havana` (both measured, `jiff` 0.2.46); `tz.list` is sorted and
-    holds `America/New_York` and `UTC`. §S6's lookup, given scratch
+    holds `America/New_York` and `UTC`. **The fold's second occurrence**
+    (§S5, T18): `2026-11-01T06:30:00Z` `"America/New_York"`
+    `time.fields.in` has `hour` 1, `minute` 30 and `offset` −18000;
+    `time.from_fields.in` of it with its `zone` is `2026-11-01T05:30:00Z`;
+    `time.from_fields.in.opts` with `{disambiguation "later"}` is
+    `2026-11-01T06:30:00Z` (all measured). **Case**: instant 0
+    `"america/new_york"` `time.fields.in` has `zone`
+    `"America/New_York"`, and `"LOCAL"` is refused as no time zone. §S6's lookup, given scratch
     files: a link into a `zoneinfo` directory names its zone; a copied
     TZif file has no name, and `tz.local` refuses it; a missing path is
     step 3's refusal **[T15]**. Run on macOS and in CI on Linux (Q75); if
