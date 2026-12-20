@@ -1,6 +1,11 @@
 # RFC-0026: Time, dates and the calendar
 
-- Status: **Draft** (2026-12-17), revision 7 (2026-12-19).
+- Status: **Accepted** (2026-12-19) by the repository owner ("record
+  RFC-0026 as Accepted"), at revision 7, after five reviews and their
+  amendments; drafted 2026-12-17. The owner's rulings are D313
+  (Q1–Q14), D314 (T1–T17) and D315 (T18–T19). Q75's first half,
+  whether CI has `America/New_York`, stays open and is answered by the
+  work item that adds criterion 10's zone cases.
 - Revision 7 answers `docs/rfc/reviews/RFC-0026-review-2026-12-19-r2.md`
   (N1–N3), from `jiff` 0.2.46's source: `"UTC"` is Bund2's own operand,
   any case, resolved without the database, because `jiff`'s empty

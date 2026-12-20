@@ -67,7 +67,8 @@ are `crossbeam_channel::unbounded`.
 - **Source:** D313 Q14, ruled "later"
   (`docs/research/09-time-and-calendar.md` §4.5, §7 Q14).
 - **Added:** 2026-12-17, by that ruling, during 0.63.0.
-- **Status:** not drafted; waits on RFC-0026.
+- **Status:** not drafted; waits on RFC-0026 (Accepted 2026-12-19)
+  being built.
 
 **What it is.** Working days and holidays over RFC-0026's date MAPs:
 counting working days between two dates, adding n working days, the next
