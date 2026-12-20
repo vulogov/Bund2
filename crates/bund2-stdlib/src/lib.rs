@@ -108,6 +108,8 @@ pub mod pipes;
 pub mod decor;
 // `proc.*`: running programs without a shell (RFC-0025 §S3).
 pub mod proc;
+// The instant as a number, the clocks, RFC 3339 (RFC-0026 §S3).
+pub mod time;
 // Ids, random integers and strings, and `generator`.
 pub mod random;
 // `input`, `input*`, `password`, `bund.prompt`, `io.banner`, the host table.
@@ -202,6 +204,7 @@ pub fn register_all_with(r: &mut bund2_api::Registry, opts: &host::HostOptions) 
     os::register(r, opts);
     files::register(r, opts);
     proc::register(r, opts);
+    time::register(r);
     random::register(r);
     terminal::register(r, opts);
     data::register(r, opts);
@@ -846,7 +849,7 @@ mod honesty_tests {
     // safety: the spawn had already happened by then, and a palette string
     // that happened to name a real command would have run it. Listed for
     // what it does, not for what it managed to do.
-    const ACTS_ON_HOST: [&str; 34] = [
+    const ACTS_ON_HOST: [&str; 35] = [
         "system.shell",
         "system.shell.",
         // RFC-0025's words that start a process (criterion 10).
@@ -866,6 +869,9 @@ mod honesty_tests {
         "file.write",
         "file.write.",
         "sleep.seconds",
+        // RFC-0026 §S3: the palette's `7` would wait, as it would for
+        // `sleep.seconds` (criterion 15).
+        "sleep.ms",
         "system.setproctitle",
         "system.setproctitle.",
         "password",

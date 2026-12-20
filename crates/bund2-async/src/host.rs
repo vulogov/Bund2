@@ -277,6 +277,10 @@ impl Host {
     /// unless the VMs it spawns carry it too. Host-wide rather than per
     /// spawn, as the threshold is; D165 leaves a per-spawn form for when one
     /// is needed.
+    ///
+    /// **A clock set in `options` reaches every VM this host builds**
+    /// (RFC-0026 §S8), as the restrictions do: an async host's VMs share its
+    /// time.
     pub fn with_options(mut self, options: bund2_runtime::HostOptions) -> Self {
         self.options = options;
         self

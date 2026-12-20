@@ -950,6 +950,9 @@ fn run_carried(carried: &bundle::Carried, argv: Vec<String>) -> ExitCode {
         noeval: carried.flags & bundle::FLAG_NOEVAL != 0 || env_set("BUND2_NOEVAL"),
         nocolor: env_set("BUND2_NOCOLOR"),
         noexec: carried.flags & bundle::FLAG_NOEXEC != 0 || env_set("BUND2_NOEXEC"),
+        // RFC-0026 §S8: a bundle has no embedder, so it runs on the real
+        // clock.
+        clock: None,
     };
 
     // **`BUND2_VERBOSE` and `BUND2_REPORT`, since the flags are the

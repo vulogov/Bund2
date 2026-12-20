@@ -1041,6 +1041,34 @@ are RFC-0025's design; its criterion 12 measures them by a registry sweep
 under each flag as each milestone lands, as the list above was measured,
 and a difference is a defect in the build or in this paragraph.
 
+**Amended 2026-12-19, on RFC-0026's acceptance (its §S1 and criteria 3
+and 17).** RFC-0026 adds fifty-seven names, all Bund2's own, and **no flag
+gates any of them** (D313 Q12): under `--noio`, `--noeval` and `--noexec`
+each is registered as its real native. None reads or writes a file, opens
+a socket or starts a process; `sleep.ms` waits, as `sleep.seconds` does,
+and the zone words read the system's zone database, and `tz.local`
+`/etc/localtime` (RFC-0026 §S6), as reading the clock reads the host. By milestone:
+
+- M1: `time.ns` `time.ms` `time.secs` `time.from_ns` `time.from_ms`
+  `time.from_secs` `time.mono` `time.elapsed` `sleep.ms` `time.iso`
+  `time.parse`
+- M2: `time.add` `time.sub` `time.diff` `time.trunc` `time.round`
+  `time.fields` `time.from_fields` `date.today` `date.parse` `date.iso`
+  `date.add` `date.diff` `date.days` `date.cmp` `date.weekday` `date.yday`
+  `date.isoweek` `date.is_leap` `date.days_in_month` `date.start_of`
+  `date.end_of` `date.range`
+- M3: `tz.local` `tz.list` `tz.offset` `time.fields.in`
+  `time.from_fields.in` `time.from_fields.in.opts` `time.iso.in`
+  `date.today.in` `time.add.in` `time.add.in.opts` `time.diff.in`
+  `time.start_of.in`
+- M4: `time.format` `time.format.in` `time.parse.format` `date.format`
+  `date.parse.format` `dur.parse` `dur.span` `dur.format` `dur.iso`
+  `cal.month` `time.rfc2822` `time.parse.rfc2822`
+
+This list is RFC-0026's design; its criterion 3 measures it by a registry
+sweep under each flag as each milestone lands, and a difference is a
+defect in the build or in this paragraph.
+
 **What `--noexec` leaves ungated.** Under `--noexec` alone a program can
 still fetch and run code (`url`, `use`, `bund.eval-file`) and read and
 write files, through every word but SMYSL's, which `--noexec` stubs as

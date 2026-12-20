@@ -1669,3 +1669,20 @@ fn a_bundle_is_traced_through_the_environment() {
     assert!(!trace.exists(), "an empty BUND2_TRACE traces nothing");
     let _ = std::fs::remove_file(&exe);
 }
+
+/// **RFC-0026 criterion 7**: a bundle runs on the real clock. Its
+/// `HostOptions` literal names `clock: None` and nothing can set it at run
+/// time, so its `time.now` is within a second of `SystemTime::now`.
+#[test]
+fn a_bundle_runs_on_the_real_clock() {
+    let exe = build("time.now time.secs println\n", "clock", &[]);
+    let (code, out) = run(&exe, &[], &[]);
+    assert_eq!(code, Some(0), "output was: {out}");
+    let real = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let said: i64 = out.trim().parse().unwrap_or_else(|_| panic!("{out}"));
+    assert!((real - said).abs() <= 1, "{said} against {real}");
+    let _ = std::fs::remove_file(&exe);
+}

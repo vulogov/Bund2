@@ -238,6 +238,9 @@ fn spawn<const NOIO: bool, const NOEVAL: bool, const NOCOLOR: bool, const NOEXEC
             noeval: NOEVAL,
             nocolor: NOCOLOR,
             noexec: NOEXEC,
+            // RFC-0026 §S8: none here, so the child keeps the clock its
+            // parent's context carries (T19).
+            clock: None,
         };
         // RFC-0025 §S2: the parent's directory and environment as they are
         // now, moved into the child as they are. An inherited parent has an

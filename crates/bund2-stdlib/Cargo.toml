@@ -235,6 +235,12 @@ rand_distr = "=0.4.3"
 # dependency of the optional `grok`; direct now, pinned to the version the
 # lock held (D38). Pure Rust, so D10 and D40 are not touched.
 glob = "=0.3.4"
+# RFC-0026's time, date and calendar words (§S10, D313 Q13 A). Unlicense OR
+# MIT. The zone database is the system's (D313 Q5 A): `tz-system` and
+# `tzdb-zoneinfo`, never a compiled-in one, so `jiff-tzdb-platform` and
+# `jiff-tzdb` are in the lock only through jiff's Windows and wasm edge and
+# are built on neither macOS nor Linux (criterion 14).
+jiff = { version = "=0.2.46", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 # RFC-0015 §S4's math.erf and math.erfc: fdlibm's, to within an ulp, where
 # statrs 0.18's are off by about 1e-10 (erf 0.5 = 0.52049987776 against
 # 0.52049987781). Compiled already through humansize; direct now, pinned to

@@ -178,6 +178,12 @@ impl Runtime {
     ///
     /// The context's `nocolor` is overwritten from `opts`, and its `cwd`,
     /// `env` and `pipe_bound` kept, so `--nocolor` has one source per VM.
+    ///
+    /// **The clock is the context's if it has one, else the options'**
+    /// (RFC-0026 §S8, T19): a `vm.spawn` child, whose options are rebuilt
+    /// with `clock: None`, and the debugger's child keep their parent's
+    /// clock, and an embedder that sets `HostOptions.clock` and passes a
+    /// context with none keeps its own.
     pub fn with_options_and_context(
         opts: &bund2_stdlib::host::HostOptions,
         context: bund2_api::os::Context,
@@ -185,6 +191,7 @@ impl Runtime {
         let mut rt = Self::with_options(opts);
         *bund2_api::Vm::context_mut(&mut rt.interp) = bund2_api::os::Context {
             nocolor: opts.nocolor,
+            clock: context.clock.or(opts.clock),
             ..context
         };
         rt
@@ -251,6 +258,8 @@ impl Runtime {
         // RFC-0025 §S2, R26: `--nocolor` reaches the context from the VM's
         // own options, its one source.
         bund2_api::Vm::context_mut(&mut interp).nocolor = opts.nocolor;
+        // RFC-0026 §S8: the embedder's clock, by the same road.
+        bund2_api::Vm::context_mut(&mut interp).clock = opts.clock;
         #[cfg_attr(not(feature = "jit"), allow(unused_mut))]
         let mut startup_defect = None;
         bund2_stdlib::register_all_with(&mut interp.registry, opts);

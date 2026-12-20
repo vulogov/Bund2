@@ -45,7 +45,8 @@ pub enum Env {
     Owned(BTreeMap<OsString, OsString>),
 }
 
-/// A VM's directory, environment, pipe bound and `--nocolor` (RFC-0025 §S2).
+/// A VM's directory, environment, pipe bound and `--nocolor` (RFC-0025 §S2),
+/// and its clock (RFC-0026 §S8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Context {
     pub cwd: Cwd,
@@ -55,7 +56,45 @@ pub struct Context {
     /// `--nocolor`, from the VM's own host options (R26). One source per VM:
     /// whoever builds the VM overwrites it from the options.
     pub nocolor: bool,
+    /// The embedder's clock, or `None` for the real one (RFC-0026 §S8).
+    /// `Runtime::with_options_and_context` keeps a clock set here over the
+    /// options' (T19), so a `vm.spawn` child and the debugger's child keep
+    /// their parent's.
+    pub clock: Option<Clock>,
 }
+
+/// **A clock the embedder supplies** (RFC-0026 §S8, D313 Q10 B).
+///
+/// `time.now` and RFC-0026's clock-reading words read it when it is set, and
+/// the real clocks when it is not. It does not reach a value's lazy stamp
+/// (D2, `.timestamp`), a METRICS sample's stamp or `fs.touch`: those are
+/// made where no VM is in reach, so under a set clock `time.now` and
+/// `.timestamp` can disagree.
+///
+/// **It carries no state.** A `fn() -> u128` captures nothing, so a clock
+/// that advances keeps its state in a `static`, and two runtimes in one
+/// process with different clocks need different functions.
+#[derive(Debug, Clone, Copy)]
+pub struct Clock {
+    /// Nanoseconds since the Unix epoch, as `time.now` reads them.
+    pub wall: fn() -> u128,
+    /// Nanoseconds on a clock that never steps backwards, from an origin the
+    /// embedder chooses: `time.mono` answers it as it is.
+    pub mono: fn() -> u128,
+}
+
+/// **Equal by address.** Two clocks whose functions are at the same
+/// addresses are the same functions; two that are not may still be, since
+/// the compiler may duplicate or merge a function
+/// (`unpredictable_function_pointer_comparisons`). Written by hand so the
+/// comparison is the one that lint asks for (§S8).
+impl PartialEq for Clock {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::fn_addr_eq(self.wall, other.wall) && std::ptr::fn_addr_eq(self.mono, other.mono)
+    }
+}
+
+impl Eq for Clock {}
 
 impl Default for Context {
     fn default() -> Self {
@@ -71,6 +110,7 @@ impl Context {
             env: Env::Inherited,
             pipe_bound: DEFAULT_PIPE_BOUND,
             nocolor: false,
+            clock: None,
         }
     }
 

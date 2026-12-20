@@ -401,7 +401,7 @@ named `Etc/Unknown`. It is not in `tz.list`. Bund2 lets it stand.
 | `time.from_secs` | 1 → 1 | INTEGER seconds → TIME. `"f" fs.stat "modified" get time.from_secs` is the bridge from `fs.stat` **[Q11]**. |
 | `time.mono` | 0 → 1 | INTEGER nanoseconds on a monotonic clock, from an origin fixed at the process's first reading. Not a TIME: it names no instant on the calendar, and it never steps backwards. **The origin is the process's**, shared by its VMs on every thread, so a reading means something to any VM of the same process, through the bus included, and nothing to another process: one sent elsewhere is a number with no origin. **Under a set clock (§S8) the origin is the embedder's**: `time.mono` answers `Clock.mono`, whatever that counts from. |
 | `time.elapsed` | 1 → 1 | INTEGER from `time.mono` → INTEGER nanoseconds since it. `time.mono … time.elapsed` times a section. |
-| `sleep.ms` | 1 → 0 | Waits INTEGER milliseconds through `spin_sleep`, as `sleep.seconds` does. **A negative count is refused**, `SLEEP.MS returns: the count is negative`, before anything else. `sleep.seconds` refuses one too, but only because the wrapped count overflows the clock, and in F103's text, which names the count as a wait (Current behaviour); `sleep.ms` names what is wrong instead and has no cast to wrap **[Q9]**. A positive count the clock cannot hold is `SLEEP.MS returns: the clock cannot wait <n> ms`, tested as `sleep.seconds` tests it. Joins `ACTS_ON_HOST`. |
+| `sleep.ms` | 1 → 0 | Waits INTEGER milliseconds through `spin_sleep`, as `sleep.seconds` does. **A negative count is refused**, `SLEEP.MS returns: the count is negative`, before anything else. `sleep.seconds` refuses one too, but only because the wrapped count overflows the clock, and in F103's text, which names the count as a wait (Current behaviour); `sleep.ms` names what is wrong instead and has no cast to wrap **[Q9]**. A positive count the clock cannot hold is `SLEEP.MS returns: the clock cannot wait <n> ms`, tested as `sleep.seconds` tests it. Joins `ACTS_ON_HOST`. *(Dated note 2026-12-19, M1, the owner's ruling: no INTEGER count reaches that refusal, so `sleep.ms` has no upper refusal; see criterion 6's note. The check stays as a guard.)* |
 | `time.iso` | 1 → 1 | TIME → STRING, RFC 3339 in UTC: `2026-12-17T21:51:31.5Z`, the fraction's trailing zeros dropped and the fraction absent when zero (`jiff`'s `Timestamp` display, measured). Its doc comment says that a TIME inside a LIST or MAP is left out of that container's printed text (Current behaviour), and that `time.iso` is how to keep it; and that `push` refuses a TIME, so a LIST of instants is built with `+`. |
 | `time.parse` | 1 → 1 | STRING → TIME. RFC 3339: `T`, `t` or a space between date and time, `Z`, `z` or a numeric offset, a fraction of up to nine digits, and an RFC 9557 `[zone]` annotation, which is read past (all measured with `jiff`). **An offset is required**: `2026-12-17T16:51:31` is refused, `failed to find offset component, which is required for parsing a timestamp` (measured) **[T4]**. **A leap second is read as the second before it**: `2016-12-31T23:59:60Z` is `2016-12-31T23:59:59Z` (measured, `jiff` 0.2.46 under §S10's features); a TIME has no leap seconds to hold one. |
 
@@ -818,6 +818,17 @@ the words added so far. In an operand or an answer, `{ … }` is a MAP and
    `time.mono 10 sleep.ms time.elapsed` is at least 10 000 000; `-1
    sleep.ms` is refused and returns at once; the largest INTEGER is
    refused by `sleep.ms` as a count the clock cannot hold.
+   *(Dated note 2026-12-19, M1. The last clause was wrong, and the owner
+   ruled that `sleep.ms` has no upper refusal. `sleep.seconds`'s largest
+   count is refused because 2⁶³ seconds overflows `Instant`; 2⁶³
+   milliseconds is about 292 million years, which `Instant` holds:
+   `Instant::now().checked_add(Duration::from_millis(i64::MAX as u64))`
+   is `Some` on macOS and the seconds form `None` (measured). Linux's
+   `Instant` has the same signed-seconds layout, so the same is expected
+   there, not measured. Every non-negative count therefore waits, and M1's
+   first test of the clause slept until it was stopped. The check stays in
+   `sleep.ms` as a guard for a narrower `Instant`; the test asserts instead
+   that the largest count is a wait `Instant` holds.)*
 7. **The clock seam** (M1, M2, M3). With `HostOptions.clock` set to a
    fixed wall of 1 797 544 291 500 000 000 ns: `time.now time.ns` answers
    it; `date.today date.iso` answers `2026-12-17`; a `vm.spawn` child's
@@ -960,6 +971,15 @@ the words added so far. In an operand or an answer, `{ … }` is a MAP and
     = "wasm"))` edge, and `cargo tree -e normal -i jiff-tzdb-platform`
     on macOS and on Linux finds nothing; the release binary's growth is
     stated in M1's commit.
+    *(Dated note 2026-12-19, M1. `jiff-tzdb-platform` and `jiff-tzdb` are
+    not in the lock at all: `jiff` declares the first optional
+    (`jiff-0.2.46/Cargo.toml:245-247`), enabled only by its
+    `tzdb-bundle-platform` feature (`:126-129`), a default feature that
+    §S10's `default-features = false` turns off. So both `cargo tree -i
+    jiff-tzdb-platform` checks answer that no package matches, which
+    meets the criterion's aim more strongly than its text, and `cargo deny
+    check` passes with the lock as it is. The lock gained `jiff`,
+    `jiff-core` and `jiff-static`.)*
 15. **`PROMOTABLE.txt`** *(per milestone)*. Regenerated through
     `BUND2_UPDATE_PROMOTABLE`. `sleep.ms` joins `ACTS_ON_HOST`. A word
     that fails on a host without a local zone (`tz.local`) joins

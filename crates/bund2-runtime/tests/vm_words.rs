@@ -298,3 +298,113 @@ fn a_child_inherits_the_pipe_bound() {
     let joined = s.last().and_then(|v| v.as_list()).expect("a LIST");
     assert_eq!(ints_on_top(joined), vec![1, 2, 3, 4]);
 }
+
+/// RFC-0026 criterion 7's fixed wall: 2026-12-17T21:51:31.5Z.
+const FIXED: u128 = 1_797_544_291_500_000_000;
+
+fn fixed_wall() -> u128 {
+    FIXED
+}
+
+fn fixed_mono() -> u128 {
+    42
+}
+
+fn other_wall() -> u128 {
+    7
+}
+
+fn other_mono() -> u128 {
+    9
+}
+
+const FIXED_CLOCK: bund2_api::os::Clock = bund2_api::os::Clock {
+    wall: fixed_wall,
+    mono: fixed_mono,
+};
+
+const OTHER_CLOCK: bund2_api::os::Clock = bund2_api::os::Clock {
+    wall: other_wall,
+    mono: other_mono,
+};
+
+fn with_clock(clock: bund2_api::os::Clock) -> HostOptions {
+    HostOptions {
+        clock: Some(clock),
+        ..HostOptions::default()
+    }
+}
+
+/// **RFC-0026 criterion 7**: with `HostOptions.clock` set, `time.now` and
+/// `time.mono` answer it, and so does a `vm.spawn` child, whose options are
+/// rebuilt with `clock: None` and whose context carries the parent's.
+#[test]
+fn a_set_clock_reaches_time_now_and_a_spawned_child() {
+    let s = run_with(
+        with_clock(FIXED_CLOCK),
+        "time.now time.ns time.mono time.mono time.elapsed",
+    )
+    .unwrap();
+    let got: Vec<i64> = s.iter().map(|v| v.as_int().unwrap()).collect();
+    assert_eq!(got, vec![FIXED as i64, 42, 0]);
+    let s = run_with(
+        with_clock(FIXED_CLOCK),
+        "{ time.now time.ns } list vm.spawn vm.join",
+    )
+    .unwrap();
+    assert_eq!(ints_on_top(&s), vec![FIXED as i64]);
+}
+
+/// **RFC-0026 criterion 7, §S8's rule (T19)**: `with_options_and_context`,
+/// the debugger's road to its child, takes the options' clock when the
+/// context has none (`Context::inherited()`), and the context's when it has
+/// one, whatever the options say.
+#[test]
+fn the_context_s_clock_wins_and_the_options_fill_in() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let now = |rt: &mut bund2_runtime::Runtime| -> i64 {
+        rt.eval_str("time.now time.ns").unwrap();
+        rt.interp.pull().and_then(|v| v.as_int()).unwrap()
+    };
+    let mut rt = bund2_runtime::Runtime::with_options_and_context(
+        &with_clock(FIXED_CLOCK),
+        bund2_api::os::Context::inherited(),
+    );
+    assert_eq!(now(&mut rt), FIXED as i64);
+    let ctx = bund2_api::os::Context {
+        clock: Some(FIXED_CLOCK),
+        ..bund2_api::os::Context::inherited()
+    };
+    let mut rt = bund2_runtime::Runtime::with_options_and_context(&with_clock(OTHER_CLOCK), ctx);
+    assert_eq!(now(&mut rt), FIXED as i64);
+    // Neither set: the real clock.
+    let mut rt = bund2_runtime::Runtime::with_options_and_context(
+        &HostOptions::default(),
+        bund2_api::os::Context::inherited(),
+    );
+    let real = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos() as i64;
+    assert!((now(&mut rt) - real).abs() < 1_000_000_000);
+}
+
+/// **RFC-0026 criterion 7**: with no clock set, `time.now` is within a
+/// second of `SystemTime::now`; two contexts with the same clock are equal,
+/// and with different clocks are not.
+#[test]
+fn unset_the_clock_is_the_real_one_and_contexts_compare_by_clock() {
+    let s = run("time.now time.ns").unwrap();
+    let real = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos() as i64;
+    assert!((s[0].as_int().unwrap() - real).abs() < 1_000_000_000);
+    let with = |c| bund2_api::os::Context {
+        clock: Some(c),
+        ..bund2_api::os::Context::inherited()
+    };
+    assert_eq!(with(FIXED_CLOCK), with(FIXED_CLOCK));
+    assert_ne!(with(FIXED_CLOCK), with(OTHER_CLOCK));
+    assert_ne!(with(FIXED_CLOCK), bund2_api::os::Context::inherited());
+}

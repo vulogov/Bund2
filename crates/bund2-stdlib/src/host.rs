@@ -52,6 +52,10 @@ pub struct HostOptions {
     /// and SMYSL's library fail instead (RFC-0025 §S4). Under `--noio` too,
     /// the `--noio` text is the one reported (R7). Bund2's own flag.
     pub noexec: bool,
+    /// The embedder's clock (RFC-0026 §S8), `None` for the real one. No
+    /// command-line flag sets it (D313 Q10). It reaches the VM through its
+    /// context, where a clock the context already has wins (T19).
+    pub clock: Option<bund2_api::os::Clock>,
 }
 
 /// `bund.exit` — end the program (D52)
@@ -775,10 +779,9 @@ fn system_path(vm: &mut dyn Vm, side: Side, op: PathOp, prefix: &str) -> Result<
 ///
 /// No golden can hold the answer; only its type can be asked.
 fn time_now(vm: &mut dyn Vm) -> Result<(), Error> {
-    let at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| Error(format!("TIME.NOW returns: {e}")))?
-        .as_nanos();
+    // RFC-0026 §S8: the embedder's clock when one is set; with none, exactly
+    // `SystemTime` as before.
+    let at = crate::time::wall_ns(vm, "TIME.NOW")?;
     vm.push(BundValue::time(at));
     Ok(())
 }
