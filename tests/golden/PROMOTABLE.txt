@@ -13,7 +13,7 @@
 # crates/bund2-stdlib/src/lib.rs) and named below. Unlisted is the
 # conservative answer: promotion syncs before them as before an
 # embedder's native, which costs speed and never meaning.
-# 578 promotable of 587 reached, of 982 fixed-effect natives; 9 reached natives
+# 583 promotable of 592 reached, of 992 fixed-effect natives; 9 reached natives
 # observe beyond their operands (D55) and are never crossed.
 !=
 !=.
@@ -556,6 +556,11 @@ tail
 term.is_tty
 term.size
 text
+time.elapsed
+time.from_ms
+time.from_ns
+time.from_secs
+time.mono
 time.now
 time.timestamp
 time.timestamp.
@@ -991,6 +996,11 @@ vec.sub.
 # not reached: tag.
 # not reached: tail.
 # not reached: take
+# not reached: time.iso
+# not reached: time.ms
+# not reached: time.ns
+# not reached: time.parse
+# not reached: time.secs
 # not reached: ts.arima.predict
 # not reached: ts.arima.predict.
 # not reached: unwrap
