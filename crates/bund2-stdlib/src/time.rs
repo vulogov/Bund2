@@ -1,6 +1,7 @@
-//! **RFC-0026 M1 and M2: the instant as a number, the clocks, RFC 3339 in
+//! **RFC-0026 M1 to M3: the instant as a number, the clocks, RFC 3339 in
 //! UTC (§S3); exact arithmetic, fields, civil dates and the calendar
-//! questions (§S4)** — D313, D314.
+//! questions (§S4); zones, and calendar arithmetic across DST (§S5, §S6)** —
+//! D313, D314, D315.
 //!
 //! A TIME stays what it is, unsigned nanoseconds since the Unix epoch
 //! (`Payload::Time`), and gains conversions (D313 Q1 C). These words turn it
@@ -17,8 +18,8 @@
 //! that makes one refuses an instant before the epoch, which a TIME cannot
 //! hold, and one past `Timestamp::MAX`.
 //!
-//! **The clock seam** (§S8). `time.now`, `date.today`, `time.mono` and
-//! `time.elapsed` read
+//! **The clock seam** (§S8). `time.now`, `date.today`, `date.today.in`,
+//! `time.mono` and `time.elapsed` read
 //! the VM's [`bund2_api::os::Clock`] when the embedder set one, and the real
 //! clocks otherwise. `sleep.ms` always waits on the real clock.
 //!
@@ -28,13 +29,15 @@
 //! 0.2.46; CI runs the same tests on Linux (D301 Q9).
 
 use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
+use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bund2_api::{Error, Registry, StackEffect, Vm, WordKind};
 use bund2_value::BundValue;
 use jiff::civil::{Date, DateTime};
-use jiff::tz::TimeZone;
+use jiff::tz::{Disambiguation, TimeZone, TimeZoneDatabase};
 use jiff::{Span, Timestamp, Unit};
 
 use crate::os::{fail, shallow};
@@ -418,7 +421,12 @@ fn span_operand(vm: &mut dyn Vm, word: &str, n: usize) -> Result<(Span, [i64; 10
     if v.iter().any(|&x| x > 0) && v.iter().any(|&x| x < 0) {
         return Err(fail(word, "the span mixes signs"));
     }
-    let span = Span::new()
+    Ok((build_span(word, &v)?, v))
+}
+
+/// A `jiff` span from §S2's ten values, each within its unit's limit.
+fn build_span(word: &str, v: &[i64; 10]) -> Result<Span, Error> {
+    Span::new()
         .try_years(v[0])
         .and_then(|s| s.try_months(v[1]))
         .and_then(|s| s.try_weeks(v[2]))
@@ -429,8 +437,7 @@ fn span_operand(vm: &mut dyn Vm, word: &str, n: usize) -> Result<(Span, [i64; 10
         .and_then(|s| s.try_milliseconds(v[7]))
         .and_then(|s| s.try_microseconds(v[8]))
         .and_then(|s| s.try_nanoseconds(v[9]))
-        .map_err(|e| fail(word, format!("the span is {e}")))?;
-    Ok((span, v))
+        .map_err(|e| fail(word, format!("the span is {e}")))
 }
 
 /// **A date takes whole days** (T8): `jiff` adds a span's units below a day
@@ -539,6 +546,12 @@ fn time_fields(vm: &mut dyn Vm) -> Result<(), Error> {
     const W: &str = "TIME.FIELDS";
     shallow(vm, W, 1)?;
     let z = instant(vm, W, 1)?.to_zoned(TimeZone::UTC);
+    vm.push(fields_value(&z, "UTC"));
+    Ok(())
+}
+
+/// `time.fields`' MAP of a zoned instant, `zone` given.
+fn fields_value(z: &jiff::Zoned, zone: &str) -> BundValue {
     let mut m = ints(&[
         ("year", i64::from(z.year())),
         ("month", i64::from(z.month())),
@@ -551,9 +564,31 @@ fn time_fields(vm: &mut dyn Vm) -> Result<(), Error> {
         ("yday", i64::from(z.day_of_year())),
         ("offset", i64::from(z.offset().seconds())),
     ]);
-    m.insert("zone".to_string(), BundValue::str("UTC"));
-    vm.push(BundValue::map(m));
-    Ok(())
+    m.insert("zone".to_string(), BundValue::str(zone));
+    BundValue::map(m)
+}
+
+/// **A date-time MAP read** (§S2): a date MAP whose `hour`, `minute`,
+/// `second` and `nanosecond` default to 0 (T2); every other key ignored.
+fn civil_datetime(word: &str, m: &BTreeMap<String, BundValue>) -> Result<DateTime, Error> {
+    let d = civil_date(word, m)?;
+    let part = |key: &str| Ok::<_, Error>(field(word, m, "date", key)?.unwrap_or(0));
+    let (h, mi, s, ns) = (
+        part("hour")?,
+        part("minute")?,
+        part("second")?,
+        part("nanosecond")?,
+    );
+    DateTime::new(
+        d.year(),
+        d.month(),
+        d.day(),
+        narrow(h, i8::MAX),
+        narrow(mi, i8::MAX),
+        narrow(s, i8::MAX),
+        narrow(ns, i32::MAX),
+    )
+    .map_err(|e| fail(word, format!("the time is {e}")))
 }
 
 /// `time.from_fields` — date-time MAP, read as UTC → TIME (§S4).
@@ -568,24 +603,7 @@ fn time_from_fields(vm: &mut dyn Vm) -> Result<(), Error> {
     const W: &str = "TIME.FROM_FIELDS";
     shallow(vm, W, 1)?;
     let m = map_operand(vm, W, 1, "date")?;
-    let d = civil_date(W, &m)?;
-    let part = |key: &str| Ok::<_, Error>(field(W, &m, "date", key)?.unwrap_or(0));
-    let (h, mi, s, ns) = (
-        part("hour")?,
-        part("minute")?,
-        part("second")?,
-        part("nanosecond")?,
-    );
-    let dt = DateTime::new(
-        d.year(),
-        d.month(),
-        d.day(),
-        narrow(h, i8::MAX),
-        narrow(mi, i8::MAX),
-        narrow(s, i8::MAX),
-        narrow(ns, i32::MAX),
-    )
-    .map_err(|e| fail(W, format!("the time is {e}")))?;
+    let dt = civil_datetime(W, &m)?;
     let t = match dt.to_zoned(TimeZone::UTC) {
         Ok(z) => make(W, z.timestamp().as_nanosecond())?,
         // Past either end of `Timestamp`'s range.
@@ -877,7 +895,387 @@ fn date_range(vm: &mut dyn Vm) -> Result<(), Error> {
     Ok(())
 }
 
-/// §S3's eleven words and §S4's twenty-two: name, consumed, produced.
+// **M3 (§S5, §S6): zones, and calendar arithmetic across DST.** A zone
+// operand is a STRING (§S2): `"UTC"` in any case, Bund2's own; `"local"`,
+// exactly, §S6's lookup; an IANA name from the system database, in any case;
+// or a POSIX `TZ` rule.
+
+/// §S6's step 2 reads this file.
+const LOCALTIME: &str = "/etc/localtime";
+
+/// §S6's step 3.
+const NO_LOCAL: &str = "no local time zone: TZ is not set and /etc/localtime cannot be read";
+
+/// **A zone operand other than `"local"`**, against the database `db`
+/// (§S2): `"UTC"` in any case is `TimeZone::UTC` without the database,
+/// which refuses every name when there is none; then a name in `db`, its
+/// canonical IANA name answered; then a POSIX rule, answered as given.
+/// Answers the zone and the name `time.fields.in`'s `zone` gives (T18).
+fn named_zone(word: &str, z: &str, db: &TimeZoneDatabase) -> Result<(TimeZone, String), Error> {
+    if z.eq_ignore_ascii_case("UTC") {
+        return Ok((TimeZone::UTC, "UTC".to_string()));
+    }
+    if let Ok(tz) = db.get(z) {
+        // `Etc/Unknown` has no IANA name, and keeps the operand's.
+        let name = tz.iana_name().map_or_else(|| z.to_string(), String::from);
+        return Ok((tz, name));
+    }
+    if let Ok(tz) = TimeZone::posix(z) {
+        return Ok((tz, z.to_string()));
+    }
+    Err(fail(word, format!("no time zone {z}")))
+}
+
+/// The zone's name below a `zoneinfo` directory a link points into.
+fn zoneinfo_name(target: &Path) -> Option<String> {
+    let t = target.to_str()?;
+    let i = t.rfind("zoneinfo/")?;
+    let name = &t[i + "zoneinfo/".len()..];
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// **§S6's lookup**, a function of the VM's `TZ` and the path to read: the
+/// VM's `TZ`, a leading `:` dropped, as an IANA name or a POSIX rule; else
+/// the file at `path`, named when it is a link into a `zoneinfo` directory;
+/// else `NO_LOCAL`, never UTC (T15). Answers the zone and its name, if it
+/// has one.
+fn local_zone(
+    word: &str,
+    tz: Option<OsString>,
+    path: &Path,
+    db: &TimeZoneDatabase,
+) -> Result<(TimeZone, Option<String>), Error> {
+    if let Some(v) = tz {
+        let v = v.to_string_lossy();
+        let v = v.strip_prefix(':').unwrap_or(&v);
+        let (zone, name) = named_zone(word, v, db)?;
+        return Ok((zone, Some(name)));
+    }
+    let bytes = std::fs::read(path).map_err(|_| fail(word, NO_LOCAL))?;
+    let name = std::fs::read_link(path)
+        .ok()
+        .and_then(|t| zoneinfo_name(&t));
+    let zone =
+        TimeZone::tzif(name.as_deref().unwrap_or(""), &bytes).map_err(|_| fail(word, NO_LOCAL))?;
+    Ok((zone, name))
+}
+
+/// The VM's local zone: its own `TZ` (RFC-0025 §S2), not the process's,
+/// then `/etc/localtime`.
+fn vm_local(vm: &dyn Vm, word: &str) -> Result<(TimeZone, Option<String>), Error> {
+    local_zone(
+        word,
+        vm.context().var_os(OsStr::new("TZ")),
+        Path::new(LOCALTIME),
+        jiff::tz::db(),
+    )
+}
+
+/// Operand `n`, a zone (§S2), resolved: the zone and its name, `"local"`
+/// when the local zone has none.
+fn zone(vm: &mut dyn Vm, word: &str, n: usize) -> Result<(TimeZone, String), Error> {
+    let z = crate::os::string(vm, word, n, "zone")?;
+    if z == "local" {
+        let (tz, name) = vm_local(vm, word)?;
+        return Ok((tz, name.unwrap_or(z)));
+    }
+    named_zone(word, &z, jiff::tz::db())
+}
+
+/// **The options MAP** of the `.opts` forms (RFC-0016 §S1): only
+/// `disambiguation`, one of the four (T17).
+fn options(vm: &mut dyn Vm, word: &str, n: usize) -> Result<Disambiguation, Error> {
+    let m = map_operand(vm, word, n, "options")?;
+    let mut d = Disambiguation::Compatible;
+    for (k, v) in &m {
+        if k != "disambiguation" {
+            return Err(fail(word, format!("unknown option {k}")));
+        }
+        d = match v.as_str().as_deref() {
+            Some("compatible") => Disambiguation::Compatible,
+            Some("earlier") => Disambiguation::Earlier,
+            Some("later") => Disambiguation::Later,
+            Some("reject") => Disambiguation::Reject,
+            _ => {
+                return Err(fail(
+                    word,
+                    "option disambiguation must be \"compatible\", \"earlier\", \"later\" or \"reject\"",
+                ));
+            }
+        };
+    }
+    Ok(d)
+}
+
+/// A wall time in a zone → TIME, a gap or fold resolved by `d` (Q6).
+fn resolve(word: &str, tz: &TimeZone, dt: DateTime, d: Disambiguation) -> Result<BundValue, Error> {
+    let z = tz
+        .to_ambiguous_zoned(dt)
+        .disambiguate(d)
+        .map_err(|e| fail(word, e))?;
+    make(word, z.timestamp().as_nanosecond())
+}
+
+/// `tz.local` — the name of the local zone, a STRING (§S6): the VM's `TZ` as
+/// set (a leading `:` dropped, an IANA name in its canonical form), else the
+/// zone `/etc/localtime` links to. A zone with no name is `TZ.LOCAL returns:
+/// the local time zone has no name`, though `"local"` as an operand still
+/// works; no local zone at all is refused, never taken as UTC (T15).
+fn tz_local(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TZ.LOCAL";
+    let (_, name) = vm_local(vm, W)?;
+    let name = name.ok_or_else(|| fail(W, "the local time zone has no name"))?;
+    vm.push(BundValue::str(name));
+    Ok(())
+}
+
+/// `tz.list` — LIST of the zone names in the system database, sorted (§S5).
+/// Bund2 filters nothing, so the database's own `Factory` and `posixrules`
+/// are there. The count is the host's. **The database is chosen by the
+/// process's `TZDIR`, once** (§S6): `"TZDIR" … env.set` in a VM changes
+/// nothing. A host with no database answers an empty LIST.
+fn tz_list(vm: &mut dyn Vm) -> Result<(), Error> {
+    let mut names: Vec<String> = jiff::tz::db()
+        .available()
+        .map(|n| n.as_str().to_string())
+        .collect();
+    names.sort();
+    vm.push(BundValue::list(
+        names.into_iter().map(BundValue::str).collect(),
+    ));
+    Ok(())
+}
+
+/// `tz.offset` — TIME, zone → INTEGER seconds east of UTC at that instant
+/// (§S5).
+fn tz_offset(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TZ.OFFSET";
+    shallow(vm, W, 2)?;
+    let (tz, _) = zone(vm, W, 1)?;
+    let t = instant(vm, W, 2)?;
+    vm.push(BundValue::int(i64::from(tz.to_offset(t).seconds())));
+    Ok(())
+}
+
+/// `time.fields.in` — TIME, zone → `time.fields`' MAP in that zone, `offset`
+/// filled (§S5).
+///
+/// **`zone` names the zone** (T18): its IANA name when it has one, `"local"`
+/// resolving to a named zone included; otherwise the operand as given, so a
+/// POSIX rule gives the rule and a local zone with no name gives `"local"`.
+/// `time.from_fields.in` with the MAP's `zone` gives the instant back,
+/// **except in the second occurrence of a wall time that occurs twice**: it
+/// ignores the MAP's `offset` and resolves a fold to the first occurrence,
+/// so 2026-11-01T06:30:00Z, 01:30 −05:00 in New York, comes back an hour
+/// early. When the MAP's `offset` is the fold's later one, pass `{
+/// disambiguation "later" }` to `time.from_fields.in.opts`. **A `zone` of
+/// `"local"` is resolved where the MAP is read**: in a VM whose `TZ`
+/// differs, or across the bus, it names another zone.
+fn time_fields_in(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.FIELDS.IN";
+    shallow(vm, W, 2)?;
+    let (tz, name) = zone(vm, W, 1)?;
+    let z = instant(vm, W, 2)?.to_zoned(tz);
+    vm.push(fields_value(&z, &name));
+    Ok(())
+}
+
+/// A date-time MAP and zone, resolved by `d`.
+fn from_fields_in(vm: &mut dyn Vm, word: &str, d: Disambiguation) -> Result<(), Error> {
+    let (tz, _) = zone(vm, word, 1)?;
+    let m = map_operand(vm, word, 2, "date")?;
+    let dt = civil_datetime(word, &m)?;
+    let t = resolve(word, &tz, dt, d)?;
+    vm.push(t);
+    Ok(())
+}
+
+/// `time.from_fields.in` — date-time MAP, zone → TIME (§S5). A wall time in
+/// a gap or fold is resolved **"compatible"** (Q6): a gap's time moves later
+/// by the gap, a fold takes its first occurrence. The MAP's `offset` is
+/// ignored, so see `time.fields.in` on a fold's second occurrence.
+fn time_from_fields_in(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.FROM_FIELDS.IN";
+    shallow(vm, W, 2)?;
+    from_fields_in(vm, W, Disambiguation::Compatible)
+}
+
+/// `time.from_fields.in.opts` — as `time.from_fields.in`, an options MAP on
+/// top (§S5, T17): `disambiguation` is `"compatible"`, `"earlier"`,
+/// `"later"` or `"reject"`.
+fn time_from_fields_in_opts(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.FROM_FIELDS.IN.OPTS";
+    shallow(vm, W, 3)?;
+    let d = options(vm, W, 1)?;
+    let (tz, _) = zone(vm, W, 2)?;
+    let m = map_operand(vm, W, 3, "date")?;
+    let dt = civil_datetime(W, &m)?;
+    let t = resolve(W, &tz, dt, d)?;
+    vm.push(t);
+    Ok(())
+}
+
+/// `time.iso.in` — TIME, zone → STRING, RFC 3339 with the zone's offset:
+/// `1969-12-31T19:00:00-05:00` in New York for instant 0, with no `[zone]`
+/// annotation (§S5, T14).
+fn time_iso_in(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.ISO.IN";
+    shallow(vm, W, 2)?;
+    let (tz, _) = zone(vm, W, 1)?;
+    let t = instant(vm, W, 2)?;
+    vm.push(BundValue::str(
+        t.display_with_offset(tz.to_offset(t)).to_string(),
+    ));
+    Ok(())
+}
+
+/// `date.today.in` — zone → today's date there, a date MAP (§S5). It reads
+/// the VM's clock when the embedder set one (§S8). `"local" date.today.in`
+/// is today where the program is.
+fn date_today_in(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DATE.TODAY.IN";
+    shallow(vm, W, 1)?;
+    let (tz, _) = zone(vm, W, 1)?;
+    let ns = wall_ns(vm, W)?;
+    let t = i128::try_from(ns)
+        .ok()
+        .and_then(|n| Timestamp::from_nanosecond(n).ok())
+        .ok_or_else(|| {
+            fail(
+                W,
+                format!("the clock reads {ns} ns, past {}", Timestamp::MAX),
+            )
+        })?;
+    vm.push(date_value(t.to_zoned(tz).date()));
+    Ok(())
+}
+
+/// TIME, span, zone and a disambiguation → TIME: the span's calendar units,
+/// years to days, move the wall clock in the zone, the result resolved by
+/// `d`; then its exact units, hours to nanoseconds, move the instant. This is
+/// `jiff`'s own order for a zoned sum (measured).
+fn add_in(
+    word: &str,
+    t: Timestamp,
+    v: &[i64; 10],
+    tz: TimeZone,
+    d: Disambiguation,
+) -> Result<BundValue, Error> {
+    // The calendar units, years to days, and the exact ones.
+    let (mut calendar, mut exact) = ([0i64; 10], [0i64; 10]);
+    calendar[..4].copy_from_slice(&v[..4]);
+    exact[4..].copy_from_slice(&v[4..]);
+    let (calendar, exact) = (build_span(word, &calendar)?, build_span(word, &exact)?);
+    let wall = t
+        .to_zoned(tz.clone())
+        .datetime()
+        .checked_add(calendar)
+        .map_err(|e| fail(word, format!("the date is {e}")))?;
+    let z = tz
+        .to_ambiguous_zoned(wall)
+        .disambiguate(d)
+        .map_err(|e| fail(word, e))?;
+    let at = z
+        .timestamp()
+        .checked_add(exact)
+        .map_err(|e| fail(word, e))?;
+    make(word, at.as_nanosecond())
+}
+
+/// `time.add.in` — TIME, span MAP, zone → TIME (§S5). **Calendar units move
+/// the wall clock in the zone, exact units move the instant**: across New
+/// York's spring change, noon + `{days 1}` is noon the next day, 23 hours
+/// later, and noon + `{hours 24}` is 13:00. A wall time in a gap or fold is
+/// resolved "compatible" (Q6). A span whose units are all negative goes
+/// back.
+fn time_add_in(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.ADD.IN";
+    shallow(vm, W, 3)?;
+    let (tz, _) = zone(vm, W, 1)?;
+    let (_, v) = span_operand(vm, W, 2)?;
+    let t = instant(vm, W, 3)?;
+    let r = add_in(W, t, &v, tz, Disambiguation::Compatible)?;
+    vm.push(r);
+    Ok(())
+}
+
+/// `time.add.in.opts` — as `time.add.in`, with `time.from_fields.in.opts`'
+/// options on top (§S5, T17).
+fn time_add_in_opts(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.ADD.IN.OPTS";
+    shallow(vm, W, 4)?;
+    let d = options(vm, W, 1)?;
+    let (tz, _) = zone(vm, W, 2)?;
+    let (_, v) = span_operand(vm, W, 3)?;
+    let t = instant(vm, W, 4)?;
+    let r = add_in(W, t, &v, tz, d)?;
+    vm.push(r);
+    Ok(())
+}
+
+/// `time.diff.in` — TIME `a`, TIME `b`, zone → span MAP from `a` to `b` in
+/// that zone, every unit from `years` to `nanoseconds` present (§S5, T1,
+/// T9). From noon to noon across New York's spring change is `{days 1}`,
+/// though 23 hours pass; `weeks` is always 0.
+fn time_diff_in(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.DIFF.IN";
+    shallow(vm, W, 3)?;
+    let (tz, _) = zone(vm, W, 1)?;
+    let b = instant(vm, W, 2)?.to_zoned(tz.clone());
+    let a = instant(vm, W, 3)?.to_zoned(tz);
+    let s = a.until((Unit::Year, &b)).map_err(|e| fail(W, e))?;
+    let values = [
+        i64::from(s.get_years()),
+        i64::from(s.get_months()),
+        i64::from(s.get_weeks()),
+        i64::from(s.get_days()),
+        i64::from(s.get_hours()),
+        s.get_minutes(),
+        s.get_seconds(),
+        s.get_milliseconds(),
+        s.get_microseconds(),
+        s.get_nanoseconds(),
+    ];
+    let pairs: Vec<(&str, i64)> = UNITS.iter().copied().zip(values).collect();
+    vm.push(BundValue::map(ints(&pairs)));
+    Ok(())
+}
+
+/// `time.start_of.in` — TIME, unit `"day"`, `"week"`, `"month"` or `"year"`,
+/// zone → TIME of that period's first instant in the zone (§S5). A week
+/// starts on Monday (T11). **A day whose midnight falls in a gap starts at
+/// the first instant that exists**: in Havana, 2026-03-08 starts at
+/// 01:00 −04:00.
+fn time_start_of_in(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.START_OF.IN";
+    shallow(vm, W, 3)?;
+    let (tz, _) = zone(vm, W, 1)?;
+    let unit = crate::os::string(vm, W, 2, "unit")?;
+    let d = instant(vm, W, 3)?.to_zoned(tz.clone()).date();
+    let first = match unit.as_str() {
+        "day" => Ok(d),
+        "week" => Span::new()
+            .try_days(i64::from(d.weekday().to_monday_zero_offset()))
+            .and_then(|s| d.checked_sub(s)),
+        "month" => Ok(d.first_of_month()),
+        "year" => Ok(d.first_of_year()),
+        _ => {
+            return Err(fail(
+                W,
+                format!("the unit is {unit:?}, not \"day\", \"week\", \"month\" or \"year\""),
+            ));
+        }
+    }
+    .map_err(|e| fail(W, format!("the date is {e}")))?;
+    // Midnight, "compatible": in a gap, the first instant after it.
+    let z = first.to_zoned(tz).map_err(|e| fail(W, e))?;
+    let t = make(W, z.timestamp().as_nanosecond())?;
+    vm.push(t);
+    Ok(())
+}
+
+/// §S3's eleven words, §S4's twenty-two and §S5's twelve: name, consumed,
+/// produced.
 /// `time.now` is the reference's and stays in `host`.
 pub(crate) const WORDS: &[(&str, u8, u8)] = &[
     ("time.ns", 1, 1),
@@ -913,6 +1311,18 @@ pub(crate) const WORDS: &[(&str, u8, u8)] = &[
     ("date.start_of", 2, 1),
     ("date.end_of", 2, 1),
     ("date.range", 3, 1),
+    ("tz.local", 0, 1),
+    ("tz.list", 0, 1),
+    ("tz.offset", 2, 1),
+    ("time.fields.in", 2, 1),
+    ("time.from_fields.in", 2, 1),
+    ("time.from_fields.in.opts", 3, 1),
+    ("time.iso.in", 2, 1),
+    ("date.today.in", 1, 1),
+    ("time.add.in", 3, 1),
+    ("time.add.in.opts", 4, 1),
+    ("time.diff.in", 3, 1),
+    ("time.start_of.in", 3, 1),
 ];
 
 fn function(name: &str) -> Option<bund2_api::NativeFn> {
@@ -950,11 +1360,23 @@ fn function(name: &str) -> Option<bund2_api::NativeFn> {
         "date.start_of" => date_start_of,
         "date.end_of" => date_end_of,
         "date.range" => date_range,
+        "tz.local" => tz_local,
+        "tz.list" => tz_list,
+        "tz.offset" => tz_offset,
+        "time.fields.in" => time_fields_in,
+        "time.from_fields.in" => time_from_fields_in,
+        "time.from_fields.in.opts" => time_from_fields_in_opts,
+        "time.iso.in" => time_iso_in,
+        "date.today.in" => date_today_in,
+        "time.add.in" => time_add_in,
+        "time.add.in.opts" => time_add_in_opts,
+        "time.diff.in" => time_diff_in,
+        "time.start_of.in" => time_start_of_in,
         _ => return None,
     })
 }
 
-/// Register §S3's and §S4's words. Ungated: no flag stubs them (D313 Q12).
+/// Register §S3's, §S4's and §S5's words. Ungated: no flag stubs them (D313 Q12).
 pub fn register(r: &mut Registry) {
     for &(name, consumes, produces) in WORDS {
         if let Some(f) = function(name) {
@@ -1019,7 +1441,7 @@ mod tests {
     #[test]
     fn effects_shallow_stacks_and_check() {
         let i = interp(HostOptions::default());
-        assert_eq!(WORDS.len(), 33);
+        assert_eq!(WORDS.len(), 45);
         for &(name, consumes, produces) in WORDS {
             assert_eq!(
                 i.registry.effect_of(name),
@@ -1045,7 +1467,14 @@ mod tests {
                        dup dup date.cmp drop dup date.weekday drop dup date.yday drop \
                        dup date.isoweek drop 2024 date.is_leap drop 2024 2 \
                        date.days_in_month drop dup \"week\" date.start_of drop \
-                       dup \"month\" date.end_of dict \"days\" 1 set date.range drop";
+                       dup \"month\" date.end_of dict \"days\" 1 set date.range drop \
+                       tz.local drop tz.list drop 0 time.from_ns \"UTC\" tz.offset drop \
+                       0 time.from_ns \"UTC\" time.fields.in \"UTC\" time.from_fields.in \
+                       time.fields \"UTC\" dict time.from_fields.in.opts \
+                       \"UTC\" time.iso.in drop \"UTC\" date.today.in drop \
+                       0 time.from_ns dict \"UTC\" time.add.in dict \"UTC\" dict \
+                       time.add.in.opts dup dup \"UTC\" time.diff.in drop \
+                       \"day\" \"UTC\" time.start_of.in drop";
         let stream = bund2_syntax::compile(program).unwrap();
         let r = crate::check::check(&stream, &i.registry, 0);
         assert!(r.findings.is_empty() && r.abandoned == 0, "{r:?}");
@@ -1076,7 +1505,9 @@ mod tests {
                 "\"1970-01-01T00:00:01Z\" time.parse time.ns time.from_ns time.ms \
                  time.from_ms time.secs time.from_secs time.iso drop \
                  time.mono time.elapsed drop 0 sleep.ms \
-                 date.today dup dict \"days\" 1 set date.add date.days drop",
+                 date.today dup dict \"days\" 1 set date.add date.days drop \
+                 tz.list drop \"UTC\" date.today.in drop \
+                 0 time.from_ns \"UTC\" time.iso.in drop",
             )
             .unwrap_or_else(|e| panic!("{opts:?}: {e}"));
             assert_eq!(Vm::depth(&i), 0, "{opts:?}");
@@ -1742,5 +2173,374 @@ mod tests {
             e.ends_with("DATE.DAYS_IN_MONTH returns: the month 13 is not 1 to 12"),
             "{e}"
         );
+    }
+
+    /// A date-time MAP's source.
+    fn datetime(y: i64, mo: i64, d: i64, h: i64, mi: i64) -> String {
+        format!("{} \"hour\" {h} set \"minute\" {mi} set", date(y, mo, d))
+    }
+
+    /// The instant RFC 3339 text names, as source.
+    fn at(iso: &str) -> String {
+        format!("\"{iso}\" time.parse")
+    }
+
+    const NY: &str = "\"America/New_York\"";
+
+    /// **Criterion 10**: zones, gaps and folds, and calendar arithmetic
+    /// across DST, in America/New_York (measured, `jiff` 0.2.46). Needs the
+    /// system database to hold it (Q75).
+    #[test]
+    fn zones() {
+        // §S5's table, through `time.from_fields.in.opts`.
+        for (wall, cases) in [
+            (
+                datetime(2026, 3, 8, 2, 30),
+                [
+                    ("compatible", Some("2026-03-08T03:30:00-04:00")),
+                    ("earlier", Some("2026-03-08T01:30:00-05:00")),
+                    ("later", Some("2026-03-08T03:30:00-04:00")),
+                    ("reject", None),
+                ],
+            ),
+            (
+                datetime(2026, 11, 1, 1, 30),
+                [
+                    ("compatible", Some("2026-11-01T01:30:00-04:00")),
+                    ("earlier", Some("2026-11-01T01:30:00-04:00")),
+                    ("later", Some("2026-11-01T01:30:00-05:00")),
+                    ("reject", None),
+                ],
+            ),
+        ] {
+            for (d, want) in cases {
+                let src = format!(
+                    "{wall} {NY} dict \"disambiguation\" \"{d}\" set time.from_fields.in.opts"
+                );
+                match want {
+                    Some(w) => assert_eq!(text(&format!("{src} {NY} time.iso.in")), w, "{d}"),
+                    None => {
+                        let e = refusal(&src);
+                        assert!(
+                            e.contains("TIME.FROM_FIELDS.IN.OPTS returns: ")
+                                && (e.contains("falls into a gap between offsets -05 and -04")
+                                    || e.contains("falls into a fold between offsets -04 and -05")),
+                            "{e}"
+                        );
+                    }
+                }
+            }
+        }
+        // `time.from_fields.in` is "compatible".
+        assert_eq!(
+            text(&format!(
+                "{} {NY} time.from_fields.in {NY} time.iso.in",
+                datetime(2026, 3, 8, 2, 30)
+            )),
+            "2026-03-08T03:30:00-04:00"
+        );
+        // Noon + 1 day and + 24 hours across the spring change.
+        let noon = at("2026-03-07T17:00:00Z");
+        assert_eq!(
+            text(&format!(
+                "{noon} {} {NY} time.add.in {NY} time.iso.in",
+                span(&[("days", 1)])
+            )),
+            "2026-03-08T12:00:00-04:00"
+        );
+        assert_eq!(
+            text(&format!(
+                "{noon} {} {NY} time.add.in {NY} time.iso.in",
+                span(&[("hours", 24)])
+            )),
+            "2026-03-08T13:00:00-04:00"
+        );
+        assert_eq!(
+            text(&format!(
+                "{} {} {NY} time.add.in {NY} time.iso.in",
+                at("2026-03-08T16:00:00Z"),
+                span(&[("days", -1)])
+            )),
+            "2026-03-07T12:00:00-05:00"
+        );
+        assert_eq!(int(&format!("0 time.from_ns {NY} tz.offset")), -18_000);
+        assert_eq!(
+            text(&format!("0 time.from_ns {NY} time.iso.in")),
+            "1969-12-31T19:00:00-05:00"
+        );
+        assert_eq!(
+            fields(&format!("0 time.from_ns {NY} time.fields.in")),
+            "day=31 hour=19 minute=0 month=12 nanosecond=0 offset=-18000 second=0 \
+             weekday=3 yday=365 year=1969 zone=America/New_York"
+        );
+        let e = refusal(&format!(
+            "0 time.from_ns {NY} time.fields.in time.from_fields"
+        ));
+        assert!(
+            e.ends_with(
+                "TIME.FROM_FIELDS returns: 1969-12-31T19:00:00Z is before \
+                 1970-01-01T00:00:00Z, which a TIME cannot hold"
+            ),
+            "{e}"
+        );
+        assert_eq!(
+            int(&format!(
+                "0 time.from_ns {NY} time.fields.in {NY} time.from_fields.in time.ns"
+            )),
+            0
+        );
+        // A POSIX rule (T18).
+        let rule = "\"EST5EDT,M3.2.0,M11.1.0\"";
+        assert_eq!(
+            fields(&format!("0 time.from_ns {rule} time.fields.in")),
+            "day=31 hour=19 minute=0 month=12 nanosecond=0 offset=-18000 second=0 \
+             weekday=3 yday=365 year=1969 zone=EST5EDT,M3.2.0,M11.1.0"
+        );
+        assert_eq!(
+            int(&format!(
+                "0 time.from_ns {rule} time.fields.in {rule} time.from_fields.in time.ns"
+            )),
+            0
+        );
+        // Calendar difference: a day, though 23 hours pass (T9).
+        assert_eq!(
+            fields(&format!(
+                "{noon} {} {NY} time.diff.in",
+                at("2026-03-08T16:00:00Z")
+            )),
+            "days=1 hours=0 microseconds=0 milliseconds=0 minutes=0 months=0 \
+             nanoseconds=0 seconds=0 weeks=0 years=0"
+        );
+        // Landing in the gap, by option.
+        let two30 = at("2026-03-07T07:30:00Z");
+        for (d, want) in [
+            ("compatible", Some("2026-03-08T03:30:00-04:00")),
+            ("later", Some("2026-03-08T03:30:00-04:00")),
+            ("earlier", Some("2026-03-08T01:30:00-05:00")),
+            ("reject", None),
+        ] {
+            let src = format!(
+                "{two30} {} {NY} dict \"disambiguation\" \"{d}\" set time.add.in.opts",
+                span(&[("days", 1)])
+            );
+            match want {
+                Some(w) => assert_eq!(text(&format!("{src} {NY} time.iso.in")), w, "{d}"),
+                None => assert!(
+                    refusal(&src).contains("falls into a gap between offsets -05 and -04"),
+                    "{d}"
+                ),
+            }
+        }
+        // Options refused naming the key (T17).
+        for w in ["time.from_fields.in.opts", "time.add.in.opts"] {
+            let pre = if w == "time.add.in.opts" {
+                format!("{two30} dict")
+            } else {
+                datetime(2026, 1, 1, 0, 0)
+            };
+            let e = refusal(&format!("{pre} {NY} dict \"fold\" 1 set {w}"));
+            assert!(
+                e.ends_with(&format!(
+                    "{} returns: unknown option fold",
+                    w.to_uppercase()
+                )),
+                "{e}"
+            );
+            let e = refusal(&format!(
+                "{pre} {NY} dict \"disambiguation\" \"first\" set {w}"
+            ));
+            assert!(
+                e.ends_with(&format!(
+                    "{} returns: option disambiguation must be \"compatible\", \"earlier\", \
+                     \"later\" or \"reject\"",
+                    w.to_uppercase()
+                )),
+                "{e}"
+            );
+        }
+        // Periods; a midnight in a gap starts at the first instant that exists.
+        let noon8 = at("2026-03-08T16:00:00Z");
+        assert_eq!(
+            text(&format!(
+                "{noon8} \"day\" {NY} time.start_of.in {NY} time.iso.in"
+            )),
+            "2026-03-08T00:00:00-05:00"
+        );
+        let havana = "\"America/Havana\"";
+        assert_eq!(
+            text(&format!(
+                "{noon8} \"day\" {havana} time.start_of.in {havana} time.iso.in"
+            )),
+            "2026-03-08T01:00:00-04:00"
+        );
+        for (unit, want) in [
+            ("week", "2026-03-02T00:00:00-05:00"),
+            ("month", "2026-03-01T00:00:00-05:00"),
+            ("year", "2026-01-01T00:00:00-05:00"),
+        ] {
+            assert_eq!(
+                text(&format!(
+                    "{noon8} \"{unit}\" {NY} time.start_of.in {NY} time.iso.in"
+                )),
+                want,
+                "{unit}"
+            );
+        }
+        let e = refusal(&format!("{noon8} \"hour\" {NY} time.start_of.in"));
+        assert!(
+            e.ends_with(
+                "TIME.START_OF.IN returns: the unit is \"hour\", not \"day\", \"week\", \
+                 \"month\" or \"year\""
+            ),
+            "{e}"
+        );
+        // The fold's second occurrence (T18).
+        let second = at("2026-11-01T06:30:00Z");
+        let f = fields(&format!("{second} {NY} time.fields.in"));
+        assert!(
+            f.contains("hour=1 ") && f.contains("minute=30 ") && f.contains("offset=-18000 "),
+            "{f}"
+        );
+        assert_eq!(
+            text(&format!(
+                "{second} {NY} time.fields.in {NY} time.from_fields.in time.iso"
+            )),
+            "2026-11-01T05:30:00Z"
+        );
+        assert_eq!(
+            text(&format!(
+                "{second} {NY} time.fields.in {NY} dict \"disambiguation\" \"later\" set \
+                 time.from_fields.in.opts time.iso"
+            )),
+            "2026-11-01T06:30:00Z"
+        );
+        // Case: IANA names in any case, "UTC" in any case, "local" exactly.
+        assert!(
+            fields("0 time.from_ns \"america/new_york\" time.fields.in")
+                .ends_with("zone=America/New_York")
+        );
+        assert!(
+            fields("0 time.from_ns \"utc\" time.fields.in")
+                .ends_with("offset=0 second=0 weekday=4 yday=1 year=1970 zone=UTC")
+        );
+        for z in ["LOCAL", "Mars/Olympus"] {
+            let e = refusal(&format!("0 time.from_ns \"{z}\" tz.offset"));
+            assert!(
+                e.ends_with(&format!("TZ.OFFSET returns: no time zone {z}")),
+                "{e}"
+            );
+        }
+        // The database's names, sorted.
+        let list = top("tz.list");
+        let names: Vec<String> = list
+            .as_list()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert!(names.windows(2).all(|w| w[0] <= w[1]));
+        assert!(names.iter().any(|n| n == "America/New_York"));
+        assert!(names.iter().any(|n| n == "UTC"));
+    }
+
+    /// **Criterion 10**, the VM's `TZ`: `"local"` and `tz.local` follow
+    /// `env.set`, never the process's `TZ`, which no test sets.
+    #[test]
+    fn local_follows_the_vm_s_tz() {
+        fn wall() -> u128 {
+            1_797_544_291_500_000_000
+        }
+        fn mono() -> u128 {
+            0
+        }
+        for (tz, name, today) in [
+            ("Asia/Tokyo", "Asia/Tokyo", "2026-12-18"),
+            ("America/New_York", "America/New_York", "2026-12-17"),
+            (":asia/tokyo", "Asia/Tokyo", "2026-12-18"),
+            (
+                "EST5EDT,M3.2.0,M11.1.0",
+                "EST5EDT,M3.2.0,M11.1.0",
+                "2026-12-17",
+            ),
+        ] {
+            let mut i = interp(HostOptions::default());
+            Vm::context_mut(&mut i).clock = Some(bund2_api::os::Clock { wall, mono });
+            run(
+                &mut i,
+                &format!("\"TZ\" \"{tz}\" env.set tz.local \"local\" date.today.in date.iso"),
+            )
+            .unwrap();
+            let iso = Vm::pull(&mut i).and_then(|v| v.as_str());
+            let local = Vm::pull(&mut i).and_then(|v| v.as_str());
+            assert_eq!(local.as_deref(), Some(name), "{tz}");
+            assert_eq!(iso.as_deref(), Some(today), "{tz}");
+        }
+        let mut i = interp(HostOptions::default());
+        let e = run(&mut i, "\"TZ\" \"Mars/Olympus\" env.set tz.local").unwrap_err();
+        assert!(
+            e.ends_with("TZ.LOCAL returns: no time zone Mars/Olympus"),
+            "{e}"
+        );
+        // `"local"` names a rule in `TZ` by the rule.
+        assert!(
+            fields(
+                "\"TZ\" \"EST5EDT,M3.2.0,M11.1.0\" env.set 0 time.from_ns \"local\" time.fields.in"
+            )
+            .ends_with("zone=EST5EDT,M3.2.0,M11.1.0")
+        );
+    }
+
+    /// **Criterion 10**, `"UTC"` without the database: Bund2's zone function
+    /// takes the database, and `jiff`'s empty one refuses every name.
+    #[test]
+    fn utc_needs_no_database() {
+        let none = TimeZoneDatabase::none();
+        for z in ["UTC", "utc", "Utc"] {
+            let (tz, name) = named_zone("T", z, &none).unwrap();
+            assert_eq!(tz, TimeZone::UTC, "{z}");
+            assert_eq!(name, "UTC");
+        }
+        let (_, name) = named_zone("T", "EST5EDT,M3.2.0,M11.1.0", &none).unwrap();
+        assert_eq!(name, "EST5EDT,M3.2.0,M11.1.0");
+        let e = named_zone("T", "America/New_York", &none).unwrap_err().0;
+        assert_eq!(e, "T returns: no time zone America/New_York");
+    }
+
+    /// **Criterion 10**, §S6's lookup given scratch files (T15): a link into
+    /// a `zoneinfo` directory names its zone; a copied TZif file has no
+    /// name; a missing path is step 3's refusal.
+    #[test]
+    fn the_local_lookup() {
+        let db = jiff::tz::db();
+        let dir = std::env::temp_dir().join(format!("bund2-tz-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let zones = dir.join("zoneinfo/Test");
+        std::fs::create_dir_all(&zones).unwrap();
+        let tzif = std::fs::read("/usr/share/zoneinfo/America/New_York").unwrap();
+        std::fs::write(zones.join("Zone"), &tzif).unwrap();
+        let link = dir.join("localtime-link");
+        std::os::unix::fs::symlink(zones.join("Zone"), &link).unwrap();
+        let (tz, name) = local_zone("T", None, &link, db).unwrap();
+        assert_eq!(name.as_deref(), Some("Test/Zone"));
+        assert_eq!(tz.to_offset(Timestamp::UNIX_EPOCH).seconds(), -18_000);
+        let copy = dir.join("localtime-copy");
+        std::fs::write(&copy, &tzif).unwrap();
+        let (tz, name) = local_zone("T", None, &copy, db).unwrap();
+        assert_eq!(name, None, "a copy has no name, and tz.local refuses it");
+        assert_eq!(tz.to_offset(Timestamp::UNIX_EPOCH).seconds(), -18_000);
+        let e = local_zone("T", None, &dir.join("missing"), db)
+            .unwrap_err()
+            .0;
+        assert_eq!(e, format!("T returns: {NO_LOCAL}"));
+        // `TZ` wins over the file, a leading `:` dropped.
+        let (_, name) = local_zone(
+            "T",
+            Some(OsString::from(":Asia/Tokyo")),
+            &dir.join("missing"),
+            db,
+        )
+        .unwrap();
+        assert_eq!(name.as_deref(), Some("Asia/Tokyo"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

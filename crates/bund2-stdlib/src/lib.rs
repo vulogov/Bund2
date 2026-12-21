@@ -424,7 +424,7 @@ mod honesty_tests {
         const RESOLVES: [&str; 2] = [".resolve(", "Context::resolve"];
         // `crate/file: function`, each with the reason it may open a path it
         // did not resolve.
-        const ALLOWED: [&str; 26] = [
+        const ALLOWED: [&str; 27] = [
             // Helpers handed a path their caller already resolved.
             "bund2-stdlib/data.rs: read_frame",        // run_csv
             "bund2-stdlib/host.rs: fetch_uri_in",      // absolute file:// only
@@ -456,6 +456,8 @@ mod honesty_tests {
             "bund2-cli/main.rs: run_with_prelude",
             "bund2-stdlib/smysl/unlock.rs: unlock",
             "bund2-stdlib/terminal.rs: save",
+            // RFC-0026 M3: "local" reads the fixed absolute /etc/localtime (§S6).
+            "bund2-stdlib/time.rs: local_zone",
         ];
         const QUALIFIERS: [&str; 5] = ["pub", "const", "unsafe", "async", "extern"];
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -1244,7 +1246,7 @@ mod honesty_tests {
         // unless it passes the frame check (§S2), and its form's is too.
         // RFC-0023 §S9: `fit.glmm`'s first operand is a frame, read as
         // `fit.lme` reads it (§S2), and its form's is too.
-        const UNVARIED: [&str; 112] = [
+        const UNVARIED: [&str; 117] = [
             "bio.align",
             "bio.align.",
             "bio.align.score",
@@ -1357,6 +1359,11 @@ mod honesty_tests {
             "surv.km.",
             "tag",
             "tag.",
+            "time.add.in",
+            "time.add.in.opts",
+            "time.diff.in",
+            "time.from_fields.in.opts",
+            "time.start_of.in",
         ];
         const OTHER: &str = "zz_other";
         let mut setup = Interp::new();
