@@ -5,25 +5,24 @@ dynamically typed, metaprogramming, with a tiered execution model.
 
 Bund syntax and logic are preserved 100%.
 
-## Latest release: 0.62.0
+## Latest release: 0.63.0
 
-The release of Bund as an operating-system shell (RFC-0025). Each VM has
-its own working directory and environment, which every path word
-resolves against and children inherit (`fs.cd`, `env.*`). `proc.run`
-runs a program and answers its status as a value, `proc.exec` hands it
-the terminal, and a new `--noexec` forbids starting processes. There are
-filesystem and path words (`fs.list`, `fs.glob`, `fs.stat`,
-`system.path.*`), pipes a LIST at a time (`filter`, `pipe`), and
-decoration that follows the reporter's colour rule (`string.style`,
-`console.table`, `term.*`). Forty words are Bund2's own and new; no
-existing word changes what it answers, and `system.shell` is kept
-exactly.
+The release of time, dates and the calendar (RFC-0026). A TIME stays the
+instant it was, and fifty-seven new words turn it into numbers and text
+and back: civil dates as MAPs, exact durations in nanoseconds and
+calendar spans, arithmetic across month ends and daylight saving, time
+zones from the system's database (`tz.*`, the `.in` forms), `strftime`,
+RFC 3339 and RFC 2822 formats and strict parsing, durations as text
+(`dur.*`) and a month laid out by `cal.month`. Every new word is Bund2's
+own and ungated; no existing word changes what it answers, except that
+`console.table` now draws a TIME cell. Embedders get a clock seam
+(`HostOptions.clock`).
 
 conform 143/159, CEILING 143/159; IMPLEMENTED 597/602, COVERAGE 577/602.
 
-The notes are in `docs/release_notes/0.62.0.md`; the examples are in
-`bund_examples/`, `bundsh` among them: a shell whose language is Bund,
-in two stages.
+The notes are in `docs/release_notes/0.63.0.md`; the examples are in
+`bund_examples/`, where `bundsh`, a shell whose language is Bund, gains
+`cal`.
 
 ## Layout
 
