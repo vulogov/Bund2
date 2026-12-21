@@ -132,6 +132,7 @@ shell, and takes each wall down with the words the milestone added:
 | `ls` lists files only | `ls` lists every entry, `ls -l` draws kinds, modes and sizes | M4: `fs.list`, `fs.stat`, `fs.is_dir`, `system.path.join`; M6: `console.table` |
 | | `pipe w1 \| w2` runs Bund stages over a LIST | M5: `pipe` |
 | | a coloured prompt that follows `NO_COLOR` in the shell's own environment | M6: `string.style` |
+| | `cal`, `cal YYYY MM`: a month, Monday first | RFC-0026 M4: `cal.month`, `date.format`, `date.today.in` |
 
 Four things in `bundsh_b.bund` are worth reading:
 

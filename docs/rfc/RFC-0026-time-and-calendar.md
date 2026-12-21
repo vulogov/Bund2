@@ -964,6 +964,18 @@ the words added so far. In an operand or an answer, `{ … }` is a MAP and
     other `as_text` caller named in Current behaviour finds each still
     refusing a TIME with `Can not convert Value from 13`. A cell that is a
     LIST holding a TIME still draws as `[]` (Preservation analysis).
+    *(Dated note 2026-12-21, M4. Current behaviour's list of `as_text`
+    callers names the words that ask `BundValue::conv_refusal`. Only
+    `print`, `println`, `eprint`, `eprintln` and `console.table` call
+    `as_text`; `console.text`, `spinner.text`, `convert.to_string`,
+    `string.upper` and `display` ask `conv_refusal` themselves. The sweep
+    covers all nine, and each still refuses a TIME. One of the two words
+    in `singles.rs` is `len`, which does not refuse: a value
+    `conv_refusal` names has length 1 (F171), and `time.now len` is 1,
+    unchanged and pinned beside the sweep. §S7's parse refusal,
+    `<NAME> returns: <text>: <jiff's reason>`, is read with `<text>` as
+    the operand quoted: `TIME.PARSE.FORMAT returns: "2026-12-17
+    21:51:31": offset required to parse timestamp`.)*
 14. **The library** (M1). `jiff` is pinned `=0.2.46` with the features
     §S10 names; `cargo deny check` passes with `jiff-tzdb-platform` and
     `jiff-tzdb` in the lock; `cargo tree --target all -i jiff-tzdb-platform`

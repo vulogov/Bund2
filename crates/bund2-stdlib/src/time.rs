@@ -1,7 +1,7 @@
-//! **RFC-0026 M1 to M3: the instant as a number, the clocks, RFC 3339 in
+//! **RFC-0026 M1 to M4: the instant as a number, the clocks, RFC 3339 in
 //! UTC (§S3); exact arithmetic, fields, civil dates and the calendar
-//! questions (§S4); zones, and calendar arithmetic across DST (§S5, §S6)** —
-//! D313, D314, D315.
+//! questions (§S4); zones, and calendar arithmetic across DST (§S5, §S6);
+//! formats, durations as text and the calendar (§S7)** — D313, D314, D315.
 //!
 //! A TIME stays what it is, unsigned nanoseconds since the Unix epoch
 //! (`Payload::Time`), and gains conversions (D313 Q1 C). These words turn it
@@ -37,8 +37,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use bund2_api::{Error, Registry, StackEffect, Vm, WordKind};
 use bund2_value::BundValue;
 use jiff::civil::{Date, DateTime};
+use jiff::fmt::{rfc2822, strtime};
 use jiff::tz::{Disambiguation, TimeZone, TimeZoneDatabase};
-use jiff::{Span, Timestamp, Unit};
+use jiff::{SignedDuration, Span, Timestamp, Unit};
 
 use crate::os::{fail, shallow};
 use crate::pull::operand;
@@ -92,6 +93,12 @@ fn instant(vm: &mut dyn Vm, word: &str, n: usize) -> Result<Timestamp, Error> {
             ),
         )
     })?;
+    timestamp(word, at)
+}
+
+/// A TIME's count as a `jiff` instant, refusing one past `Timestamp::MAX`
+/// (§S2).
+fn timestamp(word: &str, at: u128) -> Result<Timestamp, Error> {
     i128::try_from(at)
         .ok()
         .and_then(|ns| Timestamp::from_nanosecond(ns).ok())
@@ -101,6 +108,12 @@ fn instant(vm: &mut dyn Vm, word: &str, n: usize) -> Result<Timestamp, Error> {
                 format!("the instant {at} ns is past {}", Timestamp::MAX),
             )
         })
+}
+
+/// **A TIME's text as `time.iso` writes it**, for `console.table`'s cells
+/// (§S9); `word` names the asker in a refusal.
+pub(crate) fn iso_text(word: &str, at: u128) -> Result<String, Error> {
+    Ok(timestamp(word, at)?.to_string())
 }
 
 /// Operand `n`, which must be an INTEGER; `what` names it in the refusal.
@@ -404,8 +417,13 @@ const UNITS: [&str; 10] = [
 /// empty MAP is the zero span. Answers the span and its ten values.
 fn span_operand(vm: &mut dyn Vm, word: &str, n: usize) -> Result<(Span, [i64; 10]), Error> {
     let m = map_operand(vm, word, n, "span")?;
+    span_of(word, &m)
+}
+
+/// A span MAP's span and its ten values, as `span_operand` reads them.
+fn span_of(word: &str, m: &BTreeMap<String, BundValue>) -> Result<(Span, [i64; 10]), Error> {
     let mut v = [0i64; 10];
-    for (k, x) in &m {
+    for (k, x) in m {
         let i = UNITS
             .iter()
             .position(|u| u == k)
@@ -1224,6 +1242,13 @@ fn time_diff_in(vm: &mut dyn Vm) -> Result<(), Error> {
     let b = instant(vm, W, 2)?.to_zoned(tz.clone());
     let a = instant(vm, W, 3)?.to_zoned(tz);
     let s = a.until((Unit::Year, &b)).map_err(|e| fail(W, e))?;
+    vm.push(span_value(&s));
+    Ok(())
+}
+
+/// The span MAP of a `jiff` span, every one of §S2's ten units present
+/// (T9).
+fn span_value(s: &Span) -> BundValue {
     let values = [
         i64::from(s.get_years()),
         i64::from(s.get_months()),
@@ -1237,8 +1262,7 @@ fn time_diff_in(vm: &mut dyn Vm) -> Result<(), Error> {
         s.get_nanoseconds(),
     ];
     let pairs: Vec<(&str, i64)> = UNITS.iter().copied().zip(values).collect();
-    vm.push(BundValue::map(ints(&pairs)));
-    Ok(())
+    BundValue::map(ints(&pairs))
 }
 
 /// `time.start_of.in` — TIME, unit `"day"`, `"week"`, `"month"` or `"year"`,
@@ -1274,8 +1298,236 @@ fn time_start_of_in(vm: &mut dyn Vm) -> Result<(), Error> {
     Ok(())
 }
 
-/// §S3's eleven words, §S4's twenty-two and §S5's twelve: name, consumed,
-/// produced.
+// **M4 (§S7): formats, durations as text, the calendar.** Every pattern is
+// `jiff::fmt::strtime`'s `strftime`, with English names only (D313 Q8).
+// Every parse is strict, `jiff`'s grammar and nothing else; a refusal names
+// the text and then `jiff`'s reason, which names the field or byte, not a
+// position (D314 T4).
+
+/// A parse refused: the text, then `jiff`'s reason (§S7).
+fn unparsed(word: &str, s: &str, e: impl std::fmt::Display) -> Error {
+    fail(word, format!("{s:?}: {e}"))
+}
+
+/// `time.format` — TIME, pattern STRING → STRING in UTC (§S7). `%Y-%m-%d
+/// %H:%M:%S %a %b` gives `2026-12-17 21:51:31 Thu Dec` for the RFC's
+/// instant; `%z` is `+0000` and `%Z` is `UTC`. A directive `jiff` cannot
+/// write is refused in its text.
+fn time_format(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.FORMAT";
+    shallow(vm, W, 2)?;
+    let pattern = crate::os::string(vm, W, 1, "pattern")?;
+    let z = instant(vm, W, 2)?.to_zoned(TimeZone::UTC);
+    let s = strtime::format(pattern.as_str(), &z).map_err(|e| fail(W, e))?;
+    vm.push(BundValue::str(s));
+    Ok(())
+}
+
+/// `time.format.in` — TIME, pattern STRING, zone → STRING in that zone
+/// (§S7). Instant 0 with `%Y-%m-%d %H:%M:%S %z` in `"America/New_York"` is
+/// `1969-12-31 19:00:00 -0500`. With `%a, %d %b %Y %H:%M:%S %z` it writes
+/// RFC 2822 in any zone.
+fn time_format_in(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.FORMAT.IN";
+    shallow(vm, W, 3)?;
+    let (tz, _) = zone(vm, W, 1)?;
+    let pattern = crate::os::string(vm, W, 2, "pattern")?;
+    let z = instant(vm, W, 3)?.to_zoned(tz);
+    let s = strtime::format(pattern.as_str(), &z).map_err(|e| fail(W, e))?;
+    vm.push(BundValue::str(s));
+    Ok(())
+}
+
+/// `time.parse.format` — STRING, pattern STRING → TIME (§S7). **The text
+/// must carry an offset** (`%z`, `%:z`), or it is refused: `offset required
+/// to parse timestamp` (T4). The whole text must match; a weekday that
+/// contradicts the date is refused. An instant before the epoch is refused
+/// (§S2).
+fn time_parse_format(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.PARSE.FORMAT";
+    shallow(vm, W, 2)?;
+    let pattern = crate::os::string(vm, W, 1, "pattern")?;
+    let s = crate::os::string(vm, W, 2, "text")?;
+    let t = strtime::parse(pattern.as_str(), s.as_str())
+        .and_then(|b| b.to_timestamp())
+        .map_err(|e| unparsed(W, &s, e))?;
+    let t = make(W, t.as_nanosecond())?;
+    vm.push(t);
+    Ok(())
+}
+
+/// `date.format` — date MAP, pattern STRING → STRING (§S7): `%d %b %Y` gives
+/// `17 Dec 2026` for 2026-12-17. A directive below a day is refused in
+/// `jiff`'s own text: `%Y %H` gives `strftime formatting failed: %H failed:
+/// requires time to format`.
+fn date_format(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DATE.FORMAT";
+    shallow(vm, W, 2)?;
+    let pattern = crate::os::string(vm, W, 1, "pattern")?;
+    let d = date_operand(vm, W, 2)?;
+    let s = strtime::format(pattern.as_str(), d).map_err(|e| fail(W, e))?;
+    vm.push(BundValue::str(s));
+    Ok(())
+}
+
+/// `date.parse.format` — STRING, pattern STRING → date MAP (§S7): `"17 Dec
+/// 2026" "%d %b %Y"` is 2026-12-17. The text must name a day: a year alone
+/// is refused in `jiff`'s text, and any time it also names is read past.
+fn date_parse_format(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DATE.PARSE.FORMAT";
+    shallow(vm, W, 2)?;
+    let pattern = crate::os::string(vm, W, 1, "pattern")?;
+    let s = crate::os::string(vm, W, 2, "text")?;
+    let d = strtime::parse(pattern.as_str(), s.as_str())
+        .and_then(|b| b.to_date())
+        .map_err(|e| unparsed(W, &s, e))?;
+    vm.push(date_value(d));
+    Ok(())
+}
+
+/// `dur.parse` — STRING → INTEGER nanoseconds (§S7). `jiff`'s friendly form,
+/// `90s`, `1h30m`, `1h 30m`, `-90s`, or ISO 8601, `PT1H30M`. **Days and
+/// longer are refused**, being calendar units (Q7): `dur.span` reads them.
+/// A duration past what an INTEGER of nanoseconds holds, about 292 years,
+/// is refused.
+fn dur_parse(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DUR.PARSE";
+    shallow(vm, W, 1)?;
+    let s = crate::os::string(vm, W, 1, "text")?;
+    let d: SignedDuration = s.parse().map_err(|e| unparsed(W, &s, e))?;
+    let ns = i64::try_from(d.as_nanos()).map_err(|_| {
+        fail(
+            W,
+            format!("{s:?} is past what an INTEGER of nanoseconds holds"),
+        )
+    })?;
+    vm.push(BundValue::int(ns));
+    Ok(())
+}
+
+/// `dur.span` — STRING → span MAP, every unit present (§S7, T9). Calendar
+/// units are read: `P1Y2M3DT4H` and `1y 2mo 3d 4h` are both `{years 1
+/// months 2 days 3 hours 4}`.
+fn dur_span(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DUR.SPAN";
+    shallow(vm, W, 1)?;
+    let s = crate::os::string(vm, W, 1, "text")?;
+    let span: Span = s.parse().map_err(|e| unparsed(W, &s, e))?;
+    vm.push(span_value(&span));
+    Ok(())
+}
+
+/// A duration operand: INTEGER nanoseconds or a span MAP, by type (T16).
+enum Dur {
+    Exact(SignedDuration),
+    Calendar(Span),
+}
+
+fn duration_operand(vm: &mut dyn Vm, word: &str) -> Result<Dur, Error> {
+    let v = operand(vm, word, 1)?;
+    if let Some(ns) = v.as_int() {
+        return Ok(Dur::Exact(SignedDuration::from_nanos(ns)));
+    }
+    if let Some(m) = v.as_map() {
+        return Ok(Dur::Calendar(span_of(word, m)?.0));
+    }
+    Err(fail(
+        word,
+        format!("the duration is {}, not an INTEGER or a span MAP", kind(&v)),
+    ))
+}
+
+/// `dur.format` — INTEGER nanoseconds or span MAP → STRING in `jiff`'s
+/// friendly form (§S7, T16): 5 400 000 000 000 is `1h 30m`, and `{years 1
+/// months 2 days 3 hours 4}` is `1y 2mo 3d 4h`. Zero is `0s`; a negative
+/// duration ends in `ago`.
+fn dur_format(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DUR.FORMAT";
+    shallow(vm, W, 1)?;
+    let s = match duration_operand(vm, W)? {
+        Dur::Exact(d) => format!("{d:#}"),
+        Dur::Calendar(s) => format!("{s:#}"),
+    };
+    vm.push(BundValue::str(s));
+    Ok(())
+}
+
+/// `dur.iso` — INTEGER nanoseconds or span MAP → STRING, ISO 8601 (§S7,
+/// T16): `PT1H30M`, `P1Y2M3DT4H`. Zero is `PT0S`.
+fn dur_iso(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DUR.ISO";
+    shallow(vm, W, 1)?;
+    let s = match duration_operand(vm, W)? {
+        Dur::Exact(d) => d.to_string(),
+        Dur::Calendar(s) => s.to_string(),
+    };
+    vm.push(BundValue::str(s));
+    Ok(())
+}
+
+/// `cal.month` — INTEGER year, INTEGER month → LIST of weeks, each a LIST of
+/// seven INTEGERs, **Monday first** (T11), 0 for a day outside the month
+/// (§S7). December 2026 is five weeks, the first `[ 0 1 2 3 4 5 6 ]`. A
+/// month outside 1 to 12, or a year outside −9999 to 9999, is refused.
+fn cal_month(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "CAL.MONTH";
+    shallow(vm, W, 2)?;
+    let m = integer(vm, W, 1, "month")?;
+    let y = integer(vm, W, 2, "year")?;
+    if !(1..=12).contains(&m) {
+        return Err(fail(W, format!("the month {m} is not 1 to 12")));
+    }
+    let first = Date::new(narrow(y, i16::MAX), narrow(m, i8::MAX), 1)
+        .map_err(|e| fail(W, format!("the date is {e}")))?;
+    let lead = i64::from(first.weekday().to_monday_zero_offset());
+    let days = i64::from(first.days_in_month());
+    let cells: Vec<i64> = (0..lead)
+        .map(|_| 0)
+        .chain(1..=days)
+        .chain(std::iter::repeat(0))
+        .take(usize::try_from((lead + days + 6) / 7 * 7).unwrap_or(42))
+        .collect();
+    let weeks = cells
+        .chunks(7)
+        .map(|w| BundValue::list(w.iter().copied().map(BundValue::int).collect()))
+        .collect();
+    vm.push(BundValue::list(weeks));
+    Ok(())
+}
+
+/// `time.rfc2822` — TIME → STRING, RFC 2822 in UTC (§S7): `Thu, 17 Dec 2026
+/// 21:51:31 +0000`. The format has no fraction, so a sub-second part is
+/// dropped. The offset is `+0000`, not `-0000`, RFC 2822's "offset
+/// unknown". In another zone, `time.format.in` with `%a, %d %b %Y %H:%M:%S
+/// %z`.
+fn time_rfc2822(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.RFC2822";
+    shallow(vm, W, 1)?;
+    let z = instant(vm, W, 1)?.to_zoned(TimeZone::UTC);
+    let s = rfc2822::to_string(&z).map_err(|e| fail(W, e))?;
+    vm.push(BundValue::str(s));
+    Ok(())
+}
+
+/// `time.parse.rfc2822` — STRING, RFC 2822 → TIME (§S7). Reads a weekday or
+/// none, a trailing comment such as `(UTC)`, the zones `GMT`, `UT`, `Z`,
+/// `EST`, `PDT` and their kin, a two-digit year (`26` is 2026), lower-case
+/// names, and a time without seconds. **Two forms read an unknown offset as
+/// UTC without a word**: `-0000`, RFC 2822's "offset unknown", and a
+/// one-letter military zone such as `A`. A weekday that contradicts the
+/// date is refused, and so is an instant before the epoch (§S2).
+fn time_parse_rfc2822(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.PARSE.RFC2822";
+    shallow(vm, W, 1)?;
+    let s = crate::os::string(vm, W, 1, "text")?;
+    let z = rfc2822::parse(&s).map_err(|e| unparsed(W, &s, e))?;
+    let t = make(W, z.timestamp().as_nanosecond())?;
+    vm.push(t);
+    Ok(())
+}
+
+/// §S3's eleven words, §S4's twenty-two, §S5's twelve and §S7's twelve:
+/// name, consumed, produced.
 /// `time.now` is the reference's and stays in `host`.
 pub(crate) const WORDS: &[(&str, u8, u8)] = &[
     ("time.ns", 1, 1),
@@ -1323,6 +1575,18 @@ pub(crate) const WORDS: &[(&str, u8, u8)] = &[
     ("time.add.in.opts", 4, 1),
     ("time.diff.in", 3, 1),
     ("time.start_of.in", 3, 1),
+    ("time.format", 2, 1),
+    ("time.format.in", 3, 1),
+    ("time.parse.format", 2, 1),
+    ("date.format", 2, 1),
+    ("date.parse.format", 2, 1),
+    ("dur.parse", 1, 1),
+    ("dur.span", 1, 1),
+    ("dur.format", 1, 1),
+    ("dur.iso", 1, 1),
+    ("cal.month", 2, 1),
+    ("time.rfc2822", 1, 1),
+    ("time.parse.rfc2822", 1, 1),
 ];
 
 fn function(name: &str) -> Option<bund2_api::NativeFn> {
@@ -1372,11 +1636,23 @@ fn function(name: &str) -> Option<bund2_api::NativeFn> {
         "time.add.in.opts" => time_add_in_opts,
         "time.diff.in" => time_diff_in,
         "time.start_of.in" => time_start_of_in,
+        "time.format" => time_format,
+        "time.format.in" => time_format_in,
+        "time.parse.format" => time_parse_format,
+        "date.format" => date_format,
+        "date.parse.format" => date_parse_format,
+        "dur.parse" => dur_parse,
+        "dur.span" => dur_span,
+        "dur.format" => dur_format,
+        "dur.iso" => dur_iso,
+        "cal.month" => cal_month,
+        "time.rfc2822" => time_rfc2822,
+        "time.parse.rfc2822" => time_parse_rfc2822,
         _ => return None,
     })
 }
 
-/// Register §S3's, §S4's and §S5's words. Ungated: no flag stubs them (D313 Q12).
+/// Register §S3's, §S4's, §S5's and §S7's words. Ungated: no flag stubs them (D313 Q12).
 pub fn register(r: &mut Registry) {
     for &(name, consumes, produces) in WORDS {
         if let Some(f) = function(name) {
@@ -1441,7 +1717,7 @@ mod tests {
     #[test]
     fn effects_shallow_stacks_and_check() {
         let i = interp(HostOptions::default());
-        assert_eq!(WORDS.len(), 45);
+        assert_eq!(WORDS.len(), 57);
         for &(name, consumes, produces) in WORDS {
             assert_eq!(
                 i.registry.effect_of(name),
@@ -1474,7 +1750,15 @@ mod tests {
                        \"UTC\" time.iso.in drop \"UTC\" date.today.in drop \
                        0 time.from_ns dict \"UTC\" time.add.in dict \"UTC\" dict \
                        time.add.in.opts dup dup \"UTC\" time.diff.in drop \
-                       \"day\" \"UTC\" time.start_of.in drop";
+                       \"day\" \"UTC\" time.start_of.in drop \
+                       0 time.from_ns \"%Y\" time.format drop \
+                       0 time.from_ns \"%Y\" \"UTC\" time.format.in drop \
+                       \"1970-01-01 +0000\" \"%Y-%m-%d %z\" time.parse.format drop \
+                       date.today \"%Y\" date.format drop \
+                       \"2026-12-17\" \"%Y-%m-%d\" date.parse.format drop \
+                       \"1s\" dur.parse dur.format drop \"P1D\" dur.span dur.iso drop \
+                       2026 12 cal.month drop \
+                       0 time.from_ns time.rfc2822 time.parse.rfc2822 drop";
         let stream = bund2_syntax::compile(program).unwrap();
         let r = crate::check::check(&stream, &i.registry, 0);
         assert!(r.findings.is_empty() && r.abandoned == 0, "{r:?}");
@@ -1507,7 +1791,10 @@ mod tests {
                  time.mono time.elapsed drop 0 sleep.ms \
                  date.today dup dict \"days\" 1 set date.add date.days drop \
                  tz.list drop \"UTC\" date.today.in drop \
-                 0 time.from_ns \"UTC\" time.iso.in drop",
+                 0 time.from_ns \"UTC\" time.iso.in drop \
+                 0 time.from_ns \"%Y\" time.format drop \"90s\" dur.parse dur.iso drop \
+                 2026 12 cal.month drop 0 time.from_ns time.rfc2822 \
+                 time.parse.rfc2822 drop",
             )
             .unwrap_or_else(|e| panic!("{opts:?}: {e}"));
             assert_eq!(Vm::depth(&i), 0, "{opts:?}");
@@ -2542,5 +2829,196 @@ mod tests {
         .unwrap();
         assert_eq!(name.as_deref(), Some("Asia/Tokyo"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The RFC's instant, as source.
+    fn at_src() -> String {
+        format!("{AT} time.from_ns")
+    }
+
+    /// Asserts `src` is refused with a reason ending in `want`.
+    fn refused(src: &str, want: &str) {
+        refused_text(&refusal(src), want);
+    }
+
+    fn refused_text(e: &str, want: &str) {
+        assert!(e.ends_with(want), "{e}\nwant: {want}");
+    }
+
+    /// **Criterion 11**: formats, durations as text, RFC 2822 and strict
+    /// parsing (all measured, `jiff` 0.2.46).
+    #[test]
+    fn formats() {
+        let t = at_src();
+        assert_eq!(
+            text(&format!(r#"{t} "%Y-%m-%d %H:%M:%S %a %b" time.format"#)),
+            "2026-12-17 21:51:31 Thu Dec"
+        );
+        assert_eq!(text(&format!(r#"{t} "%z %Z" time.format"#)), "+0000 UTC");
+        refused(
+            r#""2026-12-17 21:51:31" "%Y-%m-%d %H:%M:%S" time.parse.format"#,
+            r#"TIME.PARSE.FORMAT returns: "2026-12-17 21:51:31": offset required to parse timestamp"#,
+        );
+        assert_eq!(
+            int(r#""2026-12-17 16:51:31 -0500" "%Y-%m-%d %H:%M:%S %z" time.parse.format time.ns"#),
+            1_797_544_291_000_000_000
+        );
+        let e = refusal(r#""2026-12-17 x" "%Y-%m-%d" time.parse.format"#);
+        assert!(e.contains("remains unparsed"), "{e}");
+        // Durations.
+        assert_eq!(int(r#""90s" dur.parse"#), 90_000_000_000);
+        for s in ["1h30m", "1h 30m", "PT1H30M"] {
+            assert_eq!(int(&format!("\"{s}\" dur.parse")), 5_400_000_000_000, "{s}");
+        }
+        assert_eq!(int(r#""-90s" dur.parse"#), -90_000_000_000);
+        let e = refusal(r#""1d" dur.parse"#);
+        assert!(
+            e.contains(r#"DUR.PARSE returns: "1d": "#)
+                && e.contains(
+                    "parsing calendar units (days in this case) in this context is not supported"
+                ),
+            "{e}"
+        );
+        let e = refusal(r#""PT3000000H" dur.parse"#);
+        refused_text(
+            &e,
+            r#"DUR.PARSE returns: "PT3000000H" is past what an INTEGER of nanoseconds holds"#,
+        );
+        let span_text = "days=3 hours=4 microseconds=0 milliseconds=0 minutes=0 months=2 \
+                         nanoseconds=0 seconds=0 weeks=0 years=1";
+        assert_eq!(fields(r#""P1Y2M3DT4H" dur.span"#), span_text);
+        assert_eq!(fields(r#""1y 2mo 3d 4h" dur.span"#), span_text);
+        assert_eq!(text("5400000000000 dur.format"), "1h 30m");
+        assert_eq!(text("5400000000000 dur.iso"), "PT1H30M");
+        let s = span(&[("years", 1), ("months", 2), ("days", 3), ("hours", 4)]);
+        assert_eq!(text(&format!("{s} dur.format")), "1y 2mo 3d 4h");
+        assert_eq!(text(&format!("{s} dur.iso")), "P1Y2M3DT4H");
+        assert_eq!(text("0 dur.format"), "0s");
+        assert_eq!(text("dict dur.iso"), "PT0S");
+        refused(
+            r#""1h" dur.format"#,
+            "DUR.FORMAT returns: the duration is STRING, not an INTEGER or a span MAP",
+        );
+        refused(
+            &format!("{} dur.iso", span(&[("days", 1), ("hours", -1)])),
+            "DUR.ISO returns: the span mixes signs",
+        );
+        // Zones and dates.
+        assert_eq!(
+            text(&format!(
+                r#"0 time.from_ns "%Y-%m-%d %H:%M:%S %z" {NY} time.format.in"#
+            )),
+            "1969-12-31 19:00:00 -0500"
+        );
+        let d = date(2026, 12, 17);
+        assert_eq!(
+            text(&format!(r#"{d} "%d %b %Y" date.format"#)),
+            "17 Dec 2026"
+        );
+        assert_eq!(
+            fields(r#""17 Dec 2026" "%d %b %Y" date.parse.format"#),
+            "day=17 month=12 year=2026"
+        );
+        refused(
+            &format!(r#"{d} "%Y %H" date.format"#),
+            "DATE.FORMAT returns: strftime formatting failed: %H failed: requires time to format",
+        );
+        // RFC 2822.
+        const RFC: &str = "Thu, 17 Dec 2026 21:51:31 +0000";
+        const WHOLE: i64 = 1_797_544_291_000_000_000;
+        assert_eq!(text(&format!("{t} time.rfc2822")), RFC);
+        for s in [
+            RFC,
+            "17 Dec 2026 21:51:31 GMT",
+            "Thu, 17 Dec 2026 21:51:31 +0000 (UTC)",
+            "Thu, 17 Dec 2026 21:51:31 -0000",
+        ] {
+            assert_eq!(
+                int(&format!("\"{s}\" time.parse.rfc2822 time.ns")),
+                WHOLE,
+                "{s}"
+            );
+        }
+        assert_eq!(
+            int(r#""Thu, 17 Dec 2026 21:51:31 EST" time.parse.rfc2822 time.ns"#),
+            WHOLE + 18_000_000_000_000
+        );
+        let e = refusal(r#""Wed, 17 Dec 1969 21:51:31 +0000" time.parse.rfc2822"#);
+        assert!(
+            e.ends_with("is before 1970-01-01T00:00:00Z, which a TIME cannot hold"),
+            "{e}"
+        );
+        const PATTERN: &str = "%a, %d %b %Y %H:%M:%S %z";
+        assert_eq!(text(&format!("{t} \"{PATTERN}\" time.format")), RFC);
+        // Strict parsing: a weekday that contradicts the date.
+        const WRONG: &str = "Wed, 17 Dec 2026 21:51:31 +0000";
+        let e = refusal(&format!("\"{WRONG}\" time.parse.rfc2822"));
+        assert!(
+            e.contains(
+                "found parsed weekday of `Wednesday`, but parsed datetime has weekday `Thursday`"
+            ),
+            "{e}"
+        );
+        let e = refusal(&format!("\"{WRONG}\" \"{PATTERN}\" time.parse.format"));
+        assert!(
+            e.contains("parsed weekday `Wednesday` does not match weekday `Thursday`"),
+            "{e}"
+        );
+    }
+
+    /// The weeks of the LIST on top, each a LIST of INTEGERs.
+    fn weeks(src: &str) -> Vec<Vec<i64>> {
+        let v = top(src);
+        let items = v.as_list().unwrap_or_else(|| panic!("{src}: not a LIST"));
+        items
+            .iter()
+            .map(|w| {
+                let w = w.as_list().unwrap_or_else(|| panic!("{src}: not a week"));
+                w.iter().map(|d| d.as_int().unwrap()).collect()
+            })
+            .collect()
+    }
+
+    /// **Criterion 12**: `cal.month`, Monday first (T11).
+    #[test]
+    fn cal_month_weeks() {
+        let w = weeks("2026 12 cal.month");
+        assert_eq!(w.len(), 5);
+        assert_eq!(w[0], [0, 1, 2, 3, 4, 5, 6]);
+        assert_eq!(w[4], [28, 29, 30, 31, 0, 0, 0]);
+        // February 2021 starts on a Monday and fills four weeks exactly.
+        let w = weeks("2021 2 cal.month");
+        assert_eq!(w.len(), 4);
+        assert_eq!(w[0], [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(w[3], [22, 23, 24, 25, 26, 27, 28]);
+        // March 2026 starts on a Sunday and needs six.
+        assert_eq!(weeks("2026 3 cal.month").len(), 6);
+        refused(
+            "2026 13 cal.month",
+            "CAL.MONTH returns: the month 13 is not 1 to 12",
+        );
+        let e = refusal("10000 1 cal.month");
+        assert!(e.contains("CAL.MONTH returns: the date is "), "{e}");
+    }
+
+    /// **Criterion 13**, the sweep: every other word that converts a value
+    /// to text still refuses a TIME, and `len` still answers 1 for one.
+    #[test]
+    fn other_text_words_still_refuse_a_time() {
+        for word in [
+            "print",
+            "println",
+            "eprint",
+            "eprintln",
+            "console.text",
+            "spinner.text",
+            "convert.to_string",
+            "string.upper",
+            "display",
+        ] {
+            let e = refusal(&format!("time.now {word}"));
+            assert!(e.ends_with("Can not convert Value from 13"), "{word}: {e}");
+        }
+        assert_eq!(int("time.now len"), 1);
     }
 }

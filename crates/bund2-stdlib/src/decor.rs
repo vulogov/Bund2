@@ -188,7 +188,10 @@ fn string_style(vm: &mut dyn Vm) -> Result<(), Error> {
 /// keys, appended; within one MAP its keys come in byte order. They are the
 /// header row. A LIST of LISTs has no header. A missing key, or a LIST
 /// shorter than the longest, is an empty cell. A cell is the value's text as
-/// `print` writes it, and a value `print` refuses is refused the same way.
+/// `print` writes it, and a value `print` refuses is refused the same way,
+/// **but a TIME**, which is drawn as `time.iso` writes it (RFC-0026 §S9,
+/// D313 Q11). Only a cell that is itself a TIME: a LIST or MAP holding one
+/// still leaves it out, `[]`, as `print` does (D103).
 /// `[ ]`, and an operand with no columns, answer `""`.
 ///
 /// **Refusals**, the first one met, elements in order, an element's kind
@@ -207,6 +210,12 @@ fn string_style(vm: &mut dyn Vm) -> Result<(), Error> {
 /// columns (D312, 2026-12-13).
 fn console_table(vm: &mut dyn Vm) -> Result<(), Error> {
     const W: &str = "CONSOLE.TABLE";
+    // A cell's text: a TIME as `time.iso` writes it, anything else as
+    // `print` does (RFC-0026 §S9).
+    let cell_text = |cell: &BundValue| match cell.as_time() {
+        Some(at) => crate::time::iso_text(W, at),
+        None => as_text(cell, W),
+    };
     shallow(vm, W, 1)?;
     let v = operand(vm, W, 1)?;
     if v.dt() != LIST {
@@ -253,7 +262,7 @@ fn console_table(vm: &mut dyn Vm) -> Result<(), Error> {
                 if !columns.contains(k) {
                     columns.push(k.clone());
                 }
-                row.insert(k.clone(), as_text(cell, W)?);
+                row.insert(k.clone(), cell_text(cell)?);
             }
             maps.push(row);
         } else {
@@ -262,7 +271,7 @@ fn console_table(vm: &mut dyn Vm) -> Result<(), Error> {
                 .ok_or_else(|| Error::internal("a LIST value carried no items"))?;
             let mut row = Vec::with_capacity(l.len());
             for cell in l {
-                row.push(as_text(cell, W)?);
+                row.push(cell_text(cell)?);
             }
             lists.push(row);
         }
@@ -808,5 +817,37 @@ mod tests {
         let t = table(&mut i, "console.table").unwrap();
         let header = t.split('\n').nth(1).unwrap_or_default();
         assert_eq!(header, "│ \x1b[1ma│b\x1b[22m ┆ \x1b[1m日本\x1b[22m │");
+    }
+
+    /// RFC-0026 criterion 13: a TIME cell, in a MAP row and in a LIST row,
+    /// is drawn as `time.iso` writes it; a cell that is a LIST holding a
+    /// TIME still draws as `[]`.
+    #[test]
+    fn console_table_draws_a_time_cell() {
+        const AT: u128 = 1_797_544_291_500_000_000;
+        const ISO: &str = "2026-12-17T21:51:31.5Z";
+        let mut i = plain();
+        let row = |cell: BundValue| {
+            let mut m = BTreeMap::new();
+            m.insert("t".to_string(), cell);
+            BundValue::list(vec![BundValue::map(m)])
+        };
+        Vm::push(&mut i, row(BundValue::time(AT)));
+        let got = table(&mut i, "console.table").unwrap();
+        Vm::push(&mut i, row(BundValue::str(ISO)));
+        assert_eq!(got, table(&mut i, "console.table").unwrap());
+        assert!(got.contains(ISO), "{got}");
+
+        let cells = |cell: BundValue| BundValue::list(vec![BundValue::list(vec![cell])]);
+        Vm::push(&mut i, cells(BundValue::time(AT)));
+        let got = table(&mut i, "console.table").unwrap();
+        Vm::push(&mut i, cells(BundValue::str(ISO)));
+        assert_eq!(got, table(&mut i, "console.table").unwrap());
+
+        // A LIST holding a TIME leaves it out, as `print` does.
+        Vm::push(&mut i, row(BundValue::list(vec![BundValue::time(AT)])));
+        let got = table(&mut i, "console.table").unwrap();
+        Vm::push(&mut i, row(BundValue::str("[]")));
+        assert_eq!(got, table(&mut i, "console.table").unwrap());
     }
 }

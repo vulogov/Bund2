@@ -60,6 +60,7 @@
   "  which NAME       where NAME is found on PATH" println
   "  status           the last command's exit status" println
   "  pipe w | w ...   run Bund stages over the LIST on top" println
+  "  cal [YYYY MM]    a month, Monday first; no operand is this one" println
   "  !cmd             run cmd in /bin/sh, print its output" println
   "  !cmd | words     run cmd, then words on each line" println
   "  !!cmd            run cmd with the terminal, for vi and less" println
@@ -255,6 +256,59 @@
 } register
 
 //
+// `cal`: a month from `cal.month`, under its English name and year from
+// `date.format`, Monday first. No operand is this month where the shell
+// is, through `"local" date.today.in`. A day is two columns, a blank one
+// being 0, and each line loses the blanks it ends in.
+//
+:sh.cal.day {
+  dup 0 ==
+  {
+    dup 10 swap <
+    { convert.to_string }
+    { convert.to_string " " swap sh.cat }
+    ?true*
+  }
+  { drop "  " }
+  ?true*
+} register
+
+:sh.cal.week {
+  "" swap { sh.cal.day " " sh.cat sh.cat } loop
+  "\s+$" swap string.regex.split 1 swap at println
+} register
+
+:sh.cal.show {
+  :sh.cal.m swap var
+  :sh.cal.y swap var
+  :sh.cal.weeks :sh.cal.y var? :sh.cal.m var? cal.month var
+  dict
+  "year" :sh.cal.y var? set
+  "month" :sh.cal.m var? set
+  "day" 1 set
+  "%B %Y" date.format println
+  "Mo Tu We Th Fr Sa Su" println
+  :sh.cal.weeks var? { sh.cal.week } loop
+} register
+
+:sh.cal {
+  ?try
+    :try {
+      dup "" ==
+      {
+        "\s+" swap string.regex.split
+        dup 1 swap at convert.to_int
+        swap 2 swap at convert.to_int
+      }
+      { drop "local" date.today.in dup "year" get swap "month" get }
+      ?true*
+      sh.cal.show 0 sh.status!
+    } set
+    :except { sh.error } set
+  !
+} register
+
+//
 // `exit` and `quit`: the status given, or 0.
 //
 :sh.exit {
@@ -286,6 +340,7 @@
   "which"  { sh.which } set
   "status" { drop :sh.status var? println } set
   "pipe"   { sh.pipe } set
+  "cal"    { sh.cal } set
   "quit"   { sh.exit } set
   "exit"   { sh.exit } set
 } register

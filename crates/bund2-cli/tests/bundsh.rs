@@ -108,6 +108,7 @@ which sh
 which no-such-thing
 | 3 1 2 fold
 pipe sort | { 10 * } map
+cal 2026 12
 cd /no/such
 stack
 ";

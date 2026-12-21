@@ -111,6 +111,7 @@ terminal only when bundsh's is one; otherwise the child reads nothing.
 | `which NAME` | | The first match for `NAME` on `PATH`, or `NAME: not found` on standard error and status 1. |
 | `status` | | Prints the last status. |
 | `pipe w1 \| w2 …` | | Runs Bund stages over the LIST on top of the stack through the word `pipe`: each stage gets the whole LIST and must leave one. The answer replaces the LIST and is shown. |
+| `cal [YYYY MM]` | | Prints a month from `cal.month`, under its English name and year, Monday first. No operand is this month in the local zone, through `"local" date.today.in` (RFC-0026 §S9). |
 | `quit [n]` | `exit [n]` | Prints `bye` and ends the session with status `n`, or 0. |
 
 ```
@@ -121,6 +122,17 @@ terminal only when bundsh's is one; otherwise the child reads nothing.
 ```
 
 `| 3 1 2 fold` builds a LIST top first, which is why it starts at 2.
+
+```
+❯ cal 2026 12
+December 2026
+Mo Tu We Th Fr Sa Su
+    1  2  3  4  5  6
+ 7  8  9 10 11 12 13
+14 15 16 17 18 19 20
+21 22 23 24 25 26 27
+28 29 30 31
+```
 
 The environment is bundsh's own copy: `export`, `unset` and `cd` change
 what bundsh and its commands see, never the process that started it.
@@ -133,7 +145,8 @@ what bundsh and its commands see, never the process that started it.
 - **A pipeline is a LIST at a time.** `!cmd | words` reads all of `cmd`'s
   output before `words` runs, and `pipe` holds the whole LIST.
 - **`ls -l` shows no times.** `fs.stat` answers a modification time in
-  seconds, and no word formats a time.
+  seconds; RFC-0026's `time.from_secs` and `time.format` could draw it,
+  and this stage does not.
 - **No completion, and no history kept between sessions.**
 
 ## See also
