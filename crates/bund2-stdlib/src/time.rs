@@ -1,5 +1,6 @@
-//! **RFC-0026 M1: the instant as a number, the clocks, RFC 3339 in UTC** —
-//! §S3, D313, D314.
+//! **RFC-0026 M1 and M2: the instant as a number, the clocks, RFC 3339 in
+//! UTC (§S3); exact arithmetic, fields, civil dates and the calendar
+//! questions (§S4)** — D313, D314.
 //!
 //! A TIME stays what it is, unsigned nanoseconds since the Unix epoch
 //! (`Payload::Time`), and gains conversions (D313 Q1 C). These words turn it
@@ -16,7 +17,8 @@
 //! that makes one refuses an instant before the epoch, which a TIME cannot
 //! hold, and one past `Timestamp::MAX`.
 //!
-//! **The clock seam** (§S8). `time.now`, `time.mono` and `time.elapsed` read
+//! **The clock seam** (§S8). `time.now`, `date.today`, `time.mono` and
+//! `time.elapsed` read
 //! the VM's [`bund2_api::os::Clock`] when the embedder set one, and the real
 //! clocks otherwise. `sleep.ms` always waits on the real clock.
 //!
@@ -25,12 +27,15 @@
 //! registered under every flag (D313 Q12). Measured on macOS with `jiff`
 //! 0.2.46; CI runs the same tests on Linux (D301 Q9).
 
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bund2_api::{Error, Registry, StackEffect, Vm, WordKind};
 use bund2_value::BundValue;
-use jiff::Timestamp;
+use jiff::civil::{Date, DateTime};
+use jiff::tz::TimeZone;
+use jiff::{Span, Timestamp, Unit};
 
 use crate::os::{fail, shallow};
 use crate::pull::operand;
@@ -295,8 +300,585 @@ fn time_parse(vm: &mut dyn Vm) -> Result<(), Error> {
     Ok(())
 }
 
-/// §S3's eleven words: name, consumed, produced. `time.now` is the
-/// reference's and stays in `host`.
+// **M2 (§S4): exact arithmetic, fields, civil dates, the calendar
+// questions.** A civil date is a MAP `{year month day}` and a calendar span
+// a MAP of INTEGER units (§S2, D313 Q1 C, Q7 C); an exact duration is
+// INTEGER nanoseconds.
+
+/// The operand's type, as a refusal names it.
+fn kind(v: &BundValue) -> String {
+    v.type_name().to_uppercase()
+}
+
+/// Operand `n`, which must be a MAP; `what` names it in the refusal.
+fn map_operand(
+    vm: &mut dyn Vm,
+    word: &str,
+    n: usize,
+    what: &str,
+) -> Result<BTreeMap<String, BundValue>, Error> {
+    let v = operand(vm, word, n)?;
+    v.as_map()
+        .cloned()
+        .ok_or_else(|| fail(word, format!("the {what} is {}, not a MAP", kind(&v))))
+}
+
+/// A MAP's INTEGER under `key`, or `None` when the key is absent.
+fn field(
+    word: &str,
+    m: &BTreeMap<String, BundValue>,
+    what: &str,
+    key: &str,
+) -> Result<Option<i64>, Error> {
+    match m.get(key) {
+        None => Ok(None),
+        Some(v) => v.as_int().map(Some).ok_or_else(|| {
+            fail(
+                word,
+                format!("the {what}'s {key} is {}, not an INTEGER", kind(v)),
+            )
+        }),
+    }
+}
+
+/// A field `jiff` holds narrower than an INTEGER: a value that does not fit
+/// becomes one past every range, so `jiff` refuses it naming the parameter.
+fn narrow<T: TryFrom<i64> + Copy>(v: i64, past: T) -> T {
+    T::try_from(v).unwrap_or(past)
+}
+
+/// **A date MAP read** (§S2): `year`, `month` and `day` present, INTEGERs,
+/// naming a real date; every other key ignored (T2), so `time.fields`' MAP
+/// is a date too.
+fn civil_date(word: &str, m: &BTreeMap<String, BundValue>) -> Result<Date, Error> {
+    let part = |key: &str| {
+        field(word, m, "date", key)?.ok_or_else(|| fail(word, format!("the date has no {key}")))
+    };
+    let (y, mo, d) = (part("year")?, part("month")?, part("day")?);
+    Date::new(narrow(y, i16::MAX), narrow(mo, i8::MAX), narrow(d, i8::MAX))
+        .map_err(|e| fail(word, format!("the date is {e}")))
+}
+
+/// Operand `n`, which must be a date MAP.
+fn date_operand(vm: &mut dyn Vm, word: &str, n: usize) -> Result<Date, Error> {
+    let m = map_operand(vm, word, n, "date")?;
+    civil_date(word, &m)
+}
+
+/// A MAP of INTEGERs, from its pairs.
+fn ints(pairs: &[(&str, i64)]) -> BTreeMap<String, BundValue> {
+    pairs
+        .iter()
+        .map(|&(k, v)| (k.to_string(), BundValue::int(v)))
+        .collect()
+}
+
+/// The date MAP `{year month day}`.
+fn date_value(d: Date) -> BundValue {
+    BundValue::map(ints(&[
+        ("year", i64::from(d.year())),
+        ("month", i64::from(d.month())),
+        ("day", i64::from(d.day())),
+    ]))
+}
+
+/// A span's ten units, in the order §S2 names them.
+const UNITS: [&str; 10] = [
+    "years",
+    "months",
+    "weeks",
+    "days",
+    "hours",
+    "minutes",
+    "seconds",
+    "milliseconds",
+    "microseconds",
+    "nanoseconds",
+];
+
+/// **A span MAP read** (§S2): every key one of the ten units, every value an
+/// INTEGER, the signs all alike (T3), each unit within `jiff`'s limit. The
+/// empty MAP is the zero span. Answers the span and its ten values.
+fn span_operand(vm: &mut dyn Vm, word: &str, n: usize) -> Result<(Span, [i64; 10]), Error> {
+    let m = map_operand(vm, word, n, "span")?;
+    let mut v = [0i64; 10];
+    for (k, x) in &m {
+        let i = UNITS
+            .iter()
+            .position(|u| u == k)
+            .ok_or_else(|| fail(word, format!("the span has an unknown key {k}")))?;
+        v[i] = x.as_int().ok_or_else(|| {
+            fail(
+                word,
+                format!("the span's {k} is {}, not an INTEGER", kind(x)),
+            )
+        })?;
+    }
+    // `jiff` would not refuse a mixed span: it negates the whole (T3).
+    if v.iter().any(|&x| x > 0) && v.iter().any(|&x| x < 0) {
+        return Err(fail(word, "the span mixes signs"));
+    }
+    let span = Span::new()
+        .try_years(v[0])
+        .and_then(|s| s.try_months(v[1]))
+        .and_then(|s| s.try_weeks(v[2]))
+        .and_then(|s| s.try_days(v[3]))
+        .and_then(|s| s.try_hours(v[4]))
+        .and_then(|s| s.try_minutes(v[5]))
+        .and_then(|s| s.try_seconds(v[6]))
+        .and_then(|s| s.try_milliseconds(v[7]))
+        .and_then(|s| s.try_microseconds(v[8]))
+        .and_then(|s| s.try_nanoseconds(v[9]))
+        .map_err(|e| fail(word, format!("the span is {e}")))?;
+    Ok((span, v))
+}
+
+/// **A date takes whole days** (T8): `jiff` adds a span's units below a day
+/// to a date by dropping them, so 2026-01-31 plus five hours would be
+/// 2026-01-31 (measured). `name` is the word's own name.
+fn whole_days(word: &str, name: &str, v: &[i64; 10]) -> Result<(), Error> {
+    if v[4..].iter().any(|&x| x != 0) {
+        return Err(fail(
+            word,
+            format!("{name} takes years, months, weeks and days"),
+        ));
+    }
+    Ok(())
+}
+
+/// `time.add` — TIME, INTEGER nanoseconds → TIME, exactly, in UTC (§S4). A
+/// result before the epoch or past `Timestamp::MAX` is refused (§S2).
+fn time_add(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.ADD";
+    shallow(vm, W, 2)?;
+    let n = integer(vm, W, 1, "duration")?;
+    let t = instant(vm, W, 2)?;
+    let r = make(W, t.as_nanosecond() + i128::from(n))?;
+    vm.push(r);
+    Ok(())
+}
+
+/// `time.sub` — TIME, INTEGER nanoseconds → TIME (§S4). The smallest
+/// INTEGER is refused, as it cannot be negated.
+fn time_sub(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.SUB";
+    shallow(vm, W, 2)?;
+    let n = integer(vm, W, 1, "duration")?;
+    if n == i64::MIN {
+        return Err(fail(W, format!("the duration {n} cannot be negated")));
+    }
+    let t = instant(vm, W, 2)?;
+    let r = make(W, t.as_nanosecond() - i128::from(n))?;
+    vm.push(r);
+    Ok(())
+}
+
+/// `time.diff` — TIME `a`, TIME `b` → INTEGER nanoseconds `b − a`, the time
+/// from `a` to `b` (§S4, T1). A difference past what an INTEGER holds,
+/// about 292 years, is refused. The answer is a number: compare it with
+/// INTEGERs (D103).
+fn time_diff(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.DIFF";
+    shallow(vm, W, 2)?;
+    let b = instant(vm, W, 1)?;
+    let a = instant(vm, W, 2)?;
+    let d = b.as_nanosecond() - a.as_nanosecond();
+    let d = i64::try_from(d).map_err(|_| {
+        fail(
+            W,
+            format!("the difference {d} ns is past what an INTEGER holds"),
+        )
+    })?;
+    vm.push(BundValue::int(d));
+    Ok(())
+}
+
+/// A TIME to a multiple of a positive increment since the epoch: down, or
+/// to the nearest with a tie going up (T6).
+fn to_multiple(vm: &mut dyn Vm, word: &str, round: bool) -> Result<(), Error> {
+    shallow(vm, word, 2)?;
+    let inc = integer(vm, word, 1, "increment")?;
+    if inc <= 0 {
+        return Err(fail(word, format!("the increment {inc} is not positive")));
+    }
+    let t = instant(vm, word, 2)?;
+    let (ns, inc) = (t.as_nanosecond(), i128::from(inc));
+    let rem = ns.rem_euclid(inc);
+    let down = ns - rem;
+    let r = make(
+        word,
+        if round && 2 * rem >= inc {
+            down + inc
+        } else {
+            down
+        },
+    )?;
+    vm.push(r);
+    Ok(())
+}
+
+/// `time.trunc` — TIME, INTEGER increment nanoseconds → the largest multiple
+/// of the increment since the epoch not after it (§S4).
+/// `86400000000000 time.trunc` is the start of the UTC day. An increment
+/// that is not positive is refused.
+fn time_trunc(vm: &mut dyn Vm) -> Result<(), Error> {
+    to_multiple(vm, "TIME.TRUNC", false)
+}
+
+/// `time.round` — as `time.trunc`, to the nearest multiple; a tie goes up
+/// (§S4, T6).
+fn time_round(vm: &mut dyn Vm) -> Result<(), Error> {
+    to_multiple(vm, "TIME.ROUND", true)
+}
+
+/// `time.fields` — TIME → MAP `{year month day hour minute second nanosecond
+/// weekday yday offset zone}` in UTC (§S4, T7): `weekday` 1 (Monday) to 7,
+/// ISO 8601; `yday` 1 to 366; `offset` 0, seconds east of UTC; `zone`
+/// `"UTC"`. The MAP is a date MAP too (T2).
+fn time_fields(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.FIELDS";
+    shallow(vm, W, 1)?;
+    let z = instant(vm, W, 1)?.to_zoned(TimeZone::UTC);
+    let mut m = ints(&[
+        ("year", i64::from(z.year())),
+        ("month", i64::from(z.month())),
+        ("day", i64::from(z.day())),
+        ("hour", i64::from(z.hour())),
+        ("minute", i64::from(z.minute())),
+        ("second", i64::from(z.second())),
+        ("nanosecond", i64::from(z.subsec_nanosecond())),
+        ("weekday", i64::from(z.weekday().to_monday_one_offset())),
+        ("yday", i64::from(z.day_of_year())),
+        ("offset", i64::from(z.offset().seconds())),
+    ]);
+    m.insert("zone".to_string(), BundValue::str("UTC"));
+    vm.push(BundValue::map(m));
+    Ok(())
+}
+
+/// `time.from_fields` — date-time MAP, read as UTC → TIME (§S4).
+///
+/// `year`, `month` and `day` are required; `hour`, `minute`, `second` and
+/// `nanosecond` default to 0 (T2). **`offset` and `zone` are ignored**, with
+/// every other extra key, so a MAP from `time.fields.in` (M3) gives the
+/// wrong instant here: in New York's winter it is five hours early, and
+/// within five hours of the epoch it is refused as before it. The word for
+/// such a MAP is `time.from_fields.in` with the MAP's `zone`.
+fn time_from_fields(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "TIME.FROM_FIELDS";
+    shallow(vm, W, 1)?;
+    let m = map_operand(vm, W, 1, "date")?;
+    let d = civil_date(W, &m)?;
+    let part = |key: &str| Ok::<_, Error>(field(W, &m, "date", key)?.unwrap_or(0));
+    let (h, mi, s, ns) = (
+        part("hour")?,
+        part("minute")?,
+        part("second")?,
+        part("nanosecond")?,
+    );
+    let dt = DateTime::new(
+        d.year(),
+        d.month(),
+        d.day(),
+        narrow(h, i8::MAX),
+        narrow(mi, i8::MAX),
+        narrow(s, i8::MAX),
+        narrow(ns, i32::MAX),
+    )
+    .map_err(|e| fail(W, format!("the time is {e}")))?;
+    let t = match dt.to_zoned(TimeZone::UTC) {
+        Ok(z) => make(W, z.timestamp().as_nanosecond())?,
+        // Past either end of `Timestamp`'s range.
+        Err(_) if dt.year() < 1970 => {
+            return Err(fail(
+                W,
+                format!("{dt}Z is before 1970-01-01T00:00:00Z, which a TIME cannot hold"),
+            ));
+        }
+        Err(_) => return Err(fail(W, format!("{dt}Z is past {}", Timestamp::MAX))),
+    };
+    vm.push(t);
+    Ok(())
+}
+
+/// `date.today` — today's date in UTC, a date MAP (§S4, Q5). It reads the
+/// VM's clock when the embedder set one (§S8). `"local" date.today.in` (M3)
+/// is today where the program is.
+fn date_today(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DATE.TODAY";
+    let ns = wall_ns(vm, W)?;
+    let t = i128::try_from(ns)
+        .ok()
+        .and_then(|n| Timestamp::from_nanosecond(n).ok())
+        .ok_or_else(|| {
+            fail(
+                W,
+                format!("the clock reads {ns} ns, past {}", Timestamp::MAX),
+            )
+        })?;
+    vm.push(date_value(t.to_zoned(TimeZone::UTC).date()));
+    Ok(())
+}
+
+/// The two shapes `date.parse` reads: `YYYY-MM-DD`, or ISO 8601's extended
+/// `±YYYYYY-MM-DD`. `jiff` alone reads more, a time or a basic form
+/// included (measured), which strict parsing refuses (D313 Q8).
+fn date_shape(s: &str) -> bool {
+    let (signed, rest) = match s.strip_prefix(['+', '-']) {
+        Some(r) => (true, r),
+        None => (false, s),
+    };
+    let parts: Vec<&str> = rest.split('-').collect();
+    let digits = |p: &str, n: usize| p.len() == n && p.bytes().all(|b| b.is_ascii_digit());
+    parts.len() == 3
+        && digits(parts[0], if signed { 6 } else { 4 })
+        && digits(parts[1], 2)
+        && digits(parts[2], 2)
+}
+
+/// `date.parse` — STRING `YYYY-MM-DD`, or ISO 8601's extended
+/// `±YYYYYY-MM-DD` → date MAP (§S4): `-000044-03-15` is 15 March 44 BC,
+/// year −44 in ISO 8601's numbering, which has a year 0. Any other shape is
+/// refused, as is a date that does not exist, in `jiff`'s text.
+fn date_parse(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DATE.PARSE";
+    shallow(vm, W, 1)?;
+    let s = crate::os::string(vm, W, 1, "text")?;
+    if !date_shape(&s) {
+        return Err(fail(
+            W,
+            format!("the text {s:?} is not YYYY-MM-DD or ±YYYYYY-MM-DD"),
+        ));
+    }
+    let d: Date = s.parse().map_err(|e| fail(W, e))?;
+    vm.push(date_value(d));
+    Ok(())
+}
+
+/// `date.iso` — date MAP → STRING `YYYY-MM-DD`, ISO 8601's extended
+/// `±YYYYYY-MM-DD` outside years 0 to 9999 (§S4).
+fn date_iso(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DATE.ISO";
+    shallow(vm, W, 1)?;
+    let d = date_operand(vm, W, 1)?;
+    vm.push(BundValue::str(d.to_string()));
+    Ok(())
+}
+
+/// `date.add` — date MAP, span MAP → date MAP (§S4). **At a month end the
+/// day clamps** (Q6): 2026-01-31 + `{months 1}` is 2026-02-28, and
+/// 2024-02-29 + `{years 1}` is 2025-02-28. A span with a unit below a day
+/// is refused (T8). A span whose units are all negative goes back.
+fn date_add(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DATE.ADD";
+    shallow(vm, W, 2)?;
+    let (span, v) = span_operand(vm, W, 1)?;
+    whole_days(W, "date.add", &v)?;
+    let d = date_operand(vm, W, 2)?;
+    let r = d
+        .checked_add(span)
+        .map_err(|e| fail(W, format!("the date is {e}")))?;
+    vm.push(date_value(r));
+    Ok(())
+}
+
+/// `date.diff` — date `a`, date `b` → span MAP `{years months days}` from
+/// `a` to `b`, every key present (§S4, T1, T9). 1960-05-03 to 2026-12-17 is
+/// `{years 66 months 7 days 14}`; reversed, each is negative.
+fn date_diff(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DATE.DIFF";
+    shallow(vm, W, 2)?;
+    let b = date_operand(vm, W, 1)?;
+    let a = date_operand(vm, W, 2)?;
+    let s = a.until((Unit::Year, b)).map_err(|e| fail(W, e))?;
+    vm.push(BundValue::map(ints(&[
+        ("years", i64::from(s.get_years())),
+        ("months", i64::from(s.get_months())),
+        ("days", i64::from(s.get_days())),
+    ])));
+    Ok(())
+}
+
+/// `date.days` — date `a`, date `b` → INTEGER days `b − a` (§S4, T1).
+fn date_days(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DATE.DAYS";
+    shallow(vm, W, 2)?;
+    let b = date_operand(vm, W, 1)?;
+    let a = date_operand(vm, W, 2)?;
+    let s = a.until((Unit::Day, b)).map_err(|e| fail(W, e))?;
+    vm.push(BundValue::int(i64::from(s.get_days())));
+    Ok(())
+}
+
+/// `date.cmp` — date `a`, date `b` → INTEGER −1, 0 or 1, the sign of `b − a`
+/// (§S4, T1), as `<` reads its operands. Dates are MAPs, which `<` does not
+/// order.
+fn date_cmp(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DATE.CMP";
+    shallow(vm, W, 2)?;
+    let b = date_operand(vm, W, 1)?;
+    let a = date_operand(vm, W, 2)?;
+    let sign = match b.cmp(&a) {
+        std::cmp::Ordering::Less => -1,
+        std::cmp::Ordering::Equal => 0,
+        std::cmp::Ordering::Greater => 1,
+    };
+    vm.push(BundValue::int(sign));
+    Ok(())
+}
+
+/// A date MAP → an INTEGER read from the date.
+fn of_date(vm: &mut dyn Vm, word: &str, f: fn(Date) -> i64) -> Result<(), Error> {
+    shallow(vm, word, 1)?;
+    let d = date_operand(vm, word, 1)?;
+    vm.push(BundValue::int(f(d)));
+    Ok(())
+}
+
+/// `date.weekday` — date MAP → INTEGER 1 (Monday) to 7, ISO 8601 (§S4).
+fn date_weekday(vm: &mut dyn Vm) -> Result<(), Error> {
+    of_date(vm, "DATE.WEEKDAY", |d| {
+        i64::from(d.weekday().to_monday_one_offset())
+    })
+}
+
+/// `date.yday` — date MAP → INTEGER day of the year, 1 to 366 (§S4).
+fn date_yday(vm: &mut dyn Vm) -> Result<(), Error> {
+    of_date(vm, "DATE.YDAY", |d| i64::from(d.day_of_year()))
+}
+
+/// `date.isoweek` — date MAP → MAP `{year week weekday}`, the ISO 8601 week
+/// date (§S4). 2026-12-31 is `{year 2026 week 53 weekday 4}`; the `year` is
+/// the week's, which near a year's ends is not the date's.
+fn date_isoweek(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DATE.ISOWEEK";
+    shallow(vm, W, 1)?;
+    let w = date_operand(vm, W, 1)?.iso_week_date();
+    vm.push(BundValue::map(ints(&[
+        ("year", i64::from(w.year())),
+        ("week", i64::from(w.week())),
+        ("weekday", i64::from(w.weekday().to_monday_one_offset())),
+    ])));
+    Ok(())
+}
+
+/// Whether a year of the proleptic Gregorian calendar is a leap year.
+fn leap(y: i64) -> bool {
+    y.rem_euclid(4) == 0 && (y.rem_euclid(100) != 0 || y.rem_euclid(400) == 0)
+}
+
+/// `date.is_leap` — INTEGER year → BOOL, by the proleptic Gregorian rule
+/// (§S4): 2024 and 2000 are leap years, 1900 and 2026 are not.
+fn date_is_leap(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DATE.IS_LEAP";
+    shallow(vm, W, 1)?;
+    let y = integer(vm, W, 1, "year")?;
+    vm.push(BundValue::boolean(leap(y)));
+    Ok(())
+}
+
+/// `date.days_in_month` — INTEGER year, INTEGER month → INTEGER days in that
+/// month (§S4, T10). A month outside 1 to 12 is refused.
+fn date_days_in_month(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DATE.DAYS_IN_MONTH";
+    shallow(vm, W, 2)?;
+    let m = integer(vm, W, 1, "month")?;
+    let y = integer(vm, W, 2, "year")?;
+    let n = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap(y) => 29,
+        2 => 28,
+        _ => return Err(fail(W, format!("the month {m} is not 1 to 12"))),
+    };
+    vm.push(BundValue::int(n));
+    Ok(())
+}
+
+/// The first or last day of a date's week, month or year. **A week starts
+/// on Monday** (ISO 8601, T11).
+fn period(vm: &mut dyn Vm, word: &str, last: bool) -> Result<(), Error> {
+    shallow(vm, word, 2)?;
+    let unit = crate::os::string(vm, word, 1, "unit")?;
+    let d = date_operand(vm, word, 2)?;
+    let back = i64::from(d.weekday().to_monday_zero_offset());
+    let r = match (unit.as_str(), last) {
+        ("week", false) => Span::new().try_days(back).and_then(|s| d.checked_sub(s)),
+        ("week", true) => Span::new()
+            .try_days(6 - back)
+            .and_then(|s| d.checked_add(s)),
+        ("month", false) => Ok(d.first_of_month()),
+        ("month", true) => Ok(d.last_of_month()),
+        ("year", false) => Ok(d.first_of_year()),
+        ("year", true) => Ok(d.last_of_year()),
+        _ => {
+            return Err(fail(
+                word,
+                format!("the unit is {unit:?}, not \"week\", \"month\" or \"year\""),
+            ));
+        }
+    }
+    .map_err(|e| fail(word, format!("the date is {e}")))?;
+    vm.push(date_value(r));
+    Ok(())
+}
+
+/// `date.start_of` — date MAP, unit STRING `"week"`, `"month"` or `"year"` →
+/// the period's first day, a date MAP (§S4). A week starts on Monday (T11).
+fn date_start_of(vm: &mut dyn Vm) -> Result<(), Error> {
+    period(vm, "DATE.START_OF", false)
+}
+
+/// `date.end_of` — as `date.start_of`, the period's last day (§S4).
+fn date_end_of(vm: &mut dyn Vm) -> Result<(), Error> {
+    period(vm, "DATE.END_OF", true)
+}
+
+/// `date.range` — date `start`, date `end`, span `step` → LIST of date MAPs
+/// (§S4).
+///
+/// **Element *n* is `start + n·step`**, not the previous element plus
+/// `step`, so 2026-01-31 by `{months 1}` gives 01-31, 02-28, 03-31 and does
+/// not drift to the 28th (T12). The LIST ends at the last element not after
+/// `end`, and is empty when `end` precedes `start`. A step that is not
+/// positive is refused, and so is one with a unit below a day, as
+/// `date.add` refuses it (T8). **The LIST is bounded by the VM's pipe
+/// bound** (`pipe.bound`, T13): `the range has more than <b> dates`. The
+/// default bound is 1 048 576, so a range may hold a million date MAPs.
+fn date_range(vm: &mut dyn Vm) -> Result<(), Error> {
+    const W: &str = "DATE.RANGE";
+    shallow(vm, W, 3)?;
+    let (step, v) = span_operand(vm, W, 1)?;
+    let end = date_operand(vm, W, 2)?;
+    let start = date_operand(vm, W, 3)?;
+    if !v.iter().any(|&x| x > 0) {
+        return Err(fail(W, "the step is not positive"));
+    }
+    whole_days(W, "date.range", &v)?;
+    let bound = vm.context().pipe_bound;
+    let mut out = Vec::new();
+    let mut n: i64 = 0;
+    // A step positive in every unit only moves forward, so the first
+    // element past `end`, or past what `jiff` holds, ends the LIST.
+    while let Some(d) = step
+        .checked_mul(n)
+        .ok()
+        .and_then(|k| start.checked_add(k).ok())
+        .filter(|d| *d <= end)
+    {
+        if out.len() >= bound {
+            return Err(fail(W, format!("the range has more than {bound} dates")));
+        }
+        out.push(date_value(d));
+        let Some(next) = n.checked_add(1) else { break };
+        n = next;
+    }
+    vm.push(BundValue::list(out));
+    Ok(())
+}
+
+/// §S3's eleven words and §S4's twenty-two: name, consumed, produced.
+/// `time.now` is the reference's and stays in `host`.
 pub(crate) const WORDS: &[(&str, u8, u8)] = &[
     ("time.ns", 1, 1),
     ("time.ms", 1, 1),
@@ -309,6 +891,28 @@ pub(crate) const WORDS: &[(&str, u8, u8)] = &[
     ("sleep.ms", 1, 0),
     ("time.iso", 1, 1),
     ("time.parse", 1, 1),
+    ("time.add", 2, 1),
+    ("time.sub", 2, 1),
+    ("time.diff", 2, 1),
+    ("time.trunc", 2, 1),
+    ("time.round", 2, 1),
+    ("time.fields", 1, 1),
+    ("time.from_fields", 1, 1),
+    ("date.today", 0, 1),
+    ("date.parse", 1, 1),
+    ("date.iso", 1, 1),
+    ("date.add", 2, 1),
+    ("date.diff", 2, 1),
+    ("date.days", 2, 1),
+    ("date.cmp", 2, 1),
+    ("date.weekday", 1, 1),
+    ("date.yday", 1, 1),
+    ("date.isoweek", 1, 1),
+    ("date.is_leap", 1, 1),
+    ("date.days_in_month", 2, 1),
+    ("date.start_of", 2, 1),
+    ("date.end_of", 2, 1),
+    ("date.range", 3, 1),
 ];
 
 fn function(name: &str) -> Option<bund2_api::NativeFn> {
@@ -324,11 +928,33 @@ fn function(name: &str) -> Option<bund2_api::NativeFn> {
         "sleep.ms" => sleep_ms,
         "time.iso" => time_iso,
         "time.parse" => time_parse,
+        "time.add" => time_add,
+        "time.sub" => time_sub,
+        "time.diff" => time_diff,
+        "time.trunc" => time_trunc,
+        "time.round" => time_round,
+        "time.fields" => time_fields,
+        "time.from_fields" => time_from_fields,
+        "date.today" => date_today,
+        "date.parse" => date_parse,
+        "date.iso" => date_iso,
+        "date.add" => date_add,
+        "date.diff" => date_diff,
+        "date.days" => date_days,
+        "date.cmp" => date_cmp,
+        "date.weekday" => date_weekday,
+        "date.yday" => date_yday,
+        "date.isoweek" => date_isoweek,
+        "date.is_leap" => date_is_leap,
+        "date.days_in_month" => date_days_in_month,
+        "date.start_of" => date_start_of,
+        "date.end_of" => date_end_of,
+        "date.range" => date_range,
         _ => return None,
     })
 }
 
-/// Register §S3's words. Ungated: no flag stubs them (D313 Q12).
+/// Register §S3's and §S4's words. Ungated: no flag stubs them (D313 Q12).
 pub fn register(r: &mut Registry) {
     for &(name, consumes, produces) in WORDS {
         if let Some(f) = function(name) {
@@ -393,7 +1019,7 @@ mod tests {
     #[test]
     fn effects_shallow_stacks_and_check() {
         let i = interp(HostOptions::default());
-        assert_eq!(WORDS.len(), 11);
+        assert_eq!(WORDS.len(), 33);
         for &(name, consumes, produces) in WORDS {
             assert_eq!(
                 i.registry.effect_of(name),
@@ -411,7 +1037,15 @@ mod tests {
             assert_eq!(Vm::depth(&i), usize::from(consumes - 1), "{name}");
         }
         let program = "0 time.from_ns time.ns time.from_ms time.ms time.from_secs time.secs \
-                       time.from_ns time.iso time.parse drop time.mono time.elapsed sleep.ms";
+                       time.from_ns time.iso time.parse drop time.mono time.elapsed sleep.ms \
+                       0 time.from_ns 5 time.add 1 time.sub dup time.diff drop \
+                       0 time.from_ns 10 time.trunc 10 time.round time.fields \
+                       time.from_fields drop date.today date.iso date.parse \
+                       dup dict date.add dup date.diff drop dup dup date.days drop \
+                       dup dup date.cmp drop dup date.weekday drop dup date.yday drop \
+                       dup date.isoweek drop 2024 date.is_leap drop 2024 2 \
+                       date.days_in_month drop dup \"week\" date.start_of drop \
+                       dup \"month\" date.end_of dict \"days\" 1 set date.range drop";
         let stream = bund2_syntax::compile(program).unwrap();
         let r = crate::check::check(&stream, &i.registry, 0);
         assert!(r.findings.is_empty() && r.abandoned == 0, "{r:?}");
@@ -441,7 +1075,8 @@ mod tests {
                 &mut i,
                 "\"1970-01-01T00:00:01Z\" time.parse time.ns time.from_ns time.ms \
                  time.from_ms time.secs time.from_secs time.iso drop \
-                 time.mono time.elapsed drop 0 sleep.ms",
+                 time.mono time.elapsed drop 0 sleep.ms \
+                 date.today dup dict \"days\" 1 set date.add date.days drop",
             )
             .unwrap_or_else(|e| panic!("{opts:?}: {e}"));
             assert_eq!(Vm::depth(&i), 0, "{opts:?}");
@@ -626,6 +1261,486 @@ mod tests {
             Instant::now()
                 .checked_add(Duration::from_millis(i64::MAX as u64))
                 .is_some()
+        );
+    }
+
+    /// A date MAP's source.
+    fn date(y: i64, m: i64, d: i64) -> String {
+        format!("dict \"year\" {y} set \"month\" {m} set \"day\" {d} set")
+    }
+
+    /// A span MAP's source, from its pairs.
+    fn span(pairs: &[(&str, i64)]) -> String {
+        pairs.iter().fold("dict".to_string(), |acc, (k, v)| {
+            format!("{acc} \"{k}\" {v} set")
+        })
+    }
+
+    /// The INTEGERs of a MAP on top, sorted by key, as `k=v` text.
+    fn fields(src: &str) -> String {
+        let v = top(src);
+        let m = v.as_map().unwrap_or_else(|| panic!("{src}: not a MAP"));
+        m.iter()
+            .map(|(k, v)| match v.as_int() {
+                Some(n) => format!("{k}={n}"),
+                None => format!("{k}={}", v.as_str().unwrap_or_default()),
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// The ISO text of each date MAP in the LIST on top.
+    fn dates(src: &str) -> Vec<String> {
+        let v = top(src);
+        let items = v.as_list().unwrap_or_else(|| panic!("{src}: not a LIST"));
+        items
+            .iter()
+            .map(|d| {
+                let m = d.as_map().unwrap_or_else(|| panic!("{src}: not a date"));
+                civil_date("TEST", m).unwrap().to_string()
+            })
+            .collect()
+    }
+
+    /// **Criterion 7**, M2's part: under a fixed clock `date.today` is that
+    /// clock's date.
+    #[test]
+    fn date_today_reads_the_set_clock() {
+        fn wall() -> u128 {
+            1_797_544_291_500_000_000
+        }
+        fn mono() -> u128 {
+            0
+        }
+        let mut i = interp(HostOptions::default());
+        Vm::context_mut(&mut i).clock = Some(bund2_api::os::Clock { wall, mono });
+        run(&mut i, "date.today date.iso").unwrap();
+        assert_eq!(
+            Vm::peek(&i).and_then(|v| v.as_str()).as_deref(),
+            Some("2026-12-17")
+        );
+        // Unset, it is the real clock's date in UTC.
+        let today = Timestamp::now().to_zoned(TimeZone::UTC).date().to_string();
+        let got = text("date.today date.iso");
+        let after = Timestamp::now().to_zoned(TimeZone::UTC).date().to_string();
+        assert!(got == today || got == after, "{got}");
+    }
+
+    /// **Criterion 8**: exact arithmetic and fields.
+    #[test]
+    fn exact_arithmetic() {
+        assert_eq!(int("0 time.from_ns 5 time.add time.ns"), 5);
+        assert_eq!(int("5 time.from_ns 5 time.sub time.ns"), 0);
+        let e = refusal("5 time.from_ns 6 time.sub");
+        assert!(
+            e.ends_with(
+                "TIME.SUB returns: 1969-12-31T23:59:59.999999999Z is before \
+                 1970-01-01T00:00:00Z, which a TIME cannot hold"
+            ),
+            "{e}"
+        );
+        let e = refusal("\"9999-12-30T22:00:00.999999999Z\" time.parse 1 time.add");
+        assert!(
+            e.contains("TIME.ADD returns: the instant ")
+                && e.ends_with(" ns is past 9999-12-30T22:00:00.999999999Z"),
+            "{e}"
+        );
+        let e = refusal("0 time.from_ns 1 -9223372036854775807 - time.sub");
+        assert!(
+            e.ends_with("TIME.SUB returns: the duration -9223372036854775808 cannot be negated"),
+            "{e}"
+        );
+        assert_eq!(int("0 time.from_ns 5 time.from_ns time.diff"), 5);
+        assert_eq!(int("5 time.from_ns 0 time.from_ns time.diff"), -5);
+        let e = refusal("0 time.from_ns \"2262-04-12T00:00:00Z\" time.parse time.diff");
+        assert!(
+            e.contains("TIME.DIFF returns: the difference ")
+                && e.ends_with(" ns is past what an INTEGER holds"),
+            "{e}"
+        );
+        assert_eq!(
+            text(&format!(
+                "{AT} time.from_ns 86400000000000 time.trunc time.iso"
+            )),
+            "2026-12-17T00:00:00Z"
+        );
+        assert_eq!(int("15 time.from_ns 10 time.round time.ns"), 20);
+        assert_eq!(int("14 time.from_ns 10 time.round time.ns"), 10);
+        assert_eq!(int("19 time.from_ns 10 time.trunc time.ns"), 10);
+        for w in ["time.trunc", "time.round"] {
+            let e = refusal(&format!("0 time.from_ns 0 {w}"));
+            assert!(
+                e.ends_with(&format!(
+                    "{} returns: the increment 0 is not positive",
+                    w.to_uppercase()
+                )),
+                "{e}"
+            );
+        }
+        assert_eq!(
+            fields(&format!("{AT} time.from_ns time.fields")),
+            "day=17 hour=21 minute=51 month=12 nanosecond=500000000 offset=0 \
+             second=31 weekday=4 yday=351 year=2026 zone=UTC"
+        );
+        assert_eq!(
+            int(&format!(
+                "{AT} time.from_ns time.fields time.from_fields time.ns"
+            )),
+            AT
+        );
+        assert_eq!(
+            text(&format!("{} time.from_fields time.iso", date(2026, 12, 17))),
+            "2026-12-17T00:00:00Z"
+        );
+        // `offset` and `zone` are ignored (T2).
+        assert_eq!(
+            text(&format!(
+                "{} \"offset\" -18000 set \"zone\" \"America/New_York\" set \
+                 time.from_fields time.iso",
+                date(2026, 12, 17)
+            )),
+            "2026-12-17T00:00:00Z"
+        );
+        let e = refusal(&format!("{} time.from_fields", date(1969, 12, 31)));
+        assert!(
+            e.ends_with(
+                "TIME.FROM_FIELDS returns: 1969-12-31T00:00:00Z is before \
+                 1970-01-01T00:00:00Z, which a TIME cannot hold"
+            ),
+            "{e}"
+        );
+        let e = refusal(&format!("{} time.from_fields", date(-9999, 1, 1)));
+        assert!(
+            e.ends_with(
+                "TIME.FROM_FIELDS returns: -009999-01-01T00:00:00Z is before \
+                 1970-01-01T00:00:00Z, which a TIME cannot hold"
+            ),
+            "{e}"
+        );
+        let e = refusal(&format!("{} time.from_fields", date(9999, 12, 31)));
+        assert!(
+            e.ends_with(
+                "TIME.FROM_FIELDS returns: 9999-12-31T00:00:00Z is past \
+                 9999-12-30T22:00:00.999999999Z"
+            ),
+            "{e}"
+        );
+        let e = refusal(&format!(
+            "{} \"hour\" 24 set time.from_fields",
+            date(2026, 1, 1)
+        ));
+        assert!(
+            e.contains("TIME.FROM_FIELDS returns: the time is parameter 'hour'"),
+            "{e}"
+        );
+    }
+
+    /// **Criterion 9**: the calendar.
+    #[test]
+    fn the_calendar() {
+        let iso = |src: String| text(&format!("{src} date.iso"));
+        assert_eq!(
+            iso(format!(
+                "{} {} date.add",
+                date(2026, 1, 31),
+                span(&[("months", 1)])
+            )),
+            "2026-02-28"
+        );
+        assert_eq!(
+            iso(format!(
+                "{} {} date.add",
+                date(2024, 2, 29),
+                span(&[("years", 1)])
+            )),
+            "2025-02-28"
+        );
+        assert_eq!(
+            iso(format!(
+                "{} {} date.add",
+                date(2026, 3, 1),
+                span(&[("days", -1)])
+            )),
+            "2026-02-28"
+        );
+        assert_eq!(
+            iso(format!("{} dict date.add", date(2026, 3, 1))),
+            "2026-03-01"
+        );
+        let e = refusal(&format!(
+            "{} {} date.add",
+            date(2026, 1, 31),
+            span(&[("hours", 5)])
+        ));
+        assert!(
+            e.ends_with("DATE.ADD returns: date.add takes years, months, weeks and days"),
+            "{e}"
+        );
+        assert_eq!(
+            fields(&format!(
+                "{} {} date.diff",
+                date(1960, 5, 3),
+                date(2026, 12, 17)
+            )),
+            "days=14 months=7 years=66"
+        );
+        assert_eq!(
+            fields(&format!(
+                "{} {} date.diff",
+                date(2026, 12, 17),
+                date(1960, 5, 3)
+            )),
+            "days=-14 months=-7 years=-66"
+        );
+        assert_eq!(
+            fields(&format!("{} dup date.diff", date(2026, 12, 17))),
+            "days=0 months=0 years=0"
+        );
+        assert_eq!(
+            int(&format!(
+                "{} {} date.days",
+                date(1960, 5, 3),
+                date(2026, 12, 17)
+            )),
+            24_334
+        );
+        assert_eq!(
+            int(&format!(
+                "{} {} date.days",
+                date(2026, 12, 17),
+                date(1960, 5, 3)
+            )),
+            -24_334
+        );
+        assert_eq!(
+            int(&format!(
+                "{} {} date.cmp",
+                date(2026, 12, 16),
+                date(2026, 12, 17)
+            )),
+            1
+        );
+        assert_eq!(
+            int(&format!(
+                "{} {} date.cmp",
+                date(2026, 12, 17),
+                date(2026, 12, 16)
+            )),
+            -1
+        );
+        assert_eq!(int(&format!("{} dup date.cmp", date(2026, 12, 17))), 0);
+        assert_eq!(int(&format!("{} date.weekday", date(2026, 12, 17))), 4);
+        assert_eq!(int(&format!("{} date.yday", date(2026, 12, 17))), 351);
+        assert_eq!(
+            fields(&format!("{} date.isoweek", date(2026, 12, 31))),
+            "week=53 weekday=4 year=2026"
+        );
+        assert_eq!(
+            fields(&format!("{} date.isoweek", date(2027, 1, 1))),
+            "week=53 weekday=5 year=2026"
+        );
+        assert_eq!(
+            text("\"-000044-03-15\" date.parse date.iso"),
+            "-000044-03-15"
+        );
+        assert_eq!(
+            fields("\"-000044-03-15\" date.parse"),
+            "day=15 month=3 year=-44"
+        );
+        assert_eq!(text("\"2026-12-17\" date.parse date.iso"), "2026-12-17");
+        assert_eq!(text("\"+002026-12-17\" date.parse date.iso"), "2026-12-17");
+        for bad in [
+            "2026-12-17T10:00",
+            "20261217",
+            "2026-12-17[UTC]",
+            " 2026-12-17",
+            "26-12-17",
+        ] {
+            let e = refusal(&format!("{bad:?} date.parse"));
+            assert!(
+                e.ends_with(&format!(
+                    "DATE.PARSE returns: the text {bad:?} is not YYYY-MM-DD or ±YYYYYY-MM-DD"
+                )),
+                "{bad}: {e}"
+            );
+        }
+        let e = refusal("\"2026-02-30\" date.parse");
+        assert!(
+            e.contains("DATE.PARSE returns: ") && e.contains("'day'"),
+            "{e}"
+        );
+        let e = refusal(&format!("{} date.iso", date(2026, 2, 30)));
+        assert!(
+            e.contains("DATE.ISO returns: the date is parameter 'day' for `2026-02` is invalid"),
+            "{e}"
+        );
+        let e = refusal(&format!("{} date.iso", date(100_000, 1, 1)));
+        assert!(
+            e.ends_with(
+                "DATE.ISO returns: the date is parameter 'year' is not in the required \
+                 range of -9999..=9999"
+            ),
+            "{e}"
+        );
+        let e = refusal("dict \"year\" 2026 set \"month\" 1 set date.iso");
+        assert!(e.ends_with("DATE.ISO returns: the date has no day"), "{e}");
+        let e = refusal("dict \"year\" 2026 set \"month\" 1 set \"day\" \"1\" set date.iso");
+        assert!(
+            e.ends_with("DATE.ISO returns: the date's day is STRING, not an INTEGER"),
+            "{e}"
+        );
+        let e = refusal("1 date.iso");
+        assert!(
+            e.ends_with("DATE.ISO returns: the date is INTEGER, not a MAP"),
+            "{e}"
+        );
+        // Spans (§S2).
+        let e = refusal(&format!(
+            "{} {} date.add",
+            date(2026, 1, 1),
+            span(&[("months", 1), ("days", -1)])
+        ));
+        assert!(e.ends_with("DATE.ADD returns: the span mixes signs"), "{e}");
+        let e = refusal(&format!(
+            "{} {} date.add",
+            date(2026, 1, 1),
+            span(&[("years", 19_999)])
+        ));
+        assert!(
+            e.ends_with(
+                "DATE.ADD returns: the span is parameter 'years' is not in the required \
+                 range of -19998..=19998"
+            ),
+            "{e}"
+        );
+        let e = refusal(&format!(
+            "{} {} date.add",
+            date(2026, 1, 1),
+            span(&[("fortnights", 1)])
+        ));
+        assert!(
+            e.ends_with("DATE.ADD returns: the span has an unknown key fortnights"),
+            "{e}"
+        );
+        let e = refusal(&format!(
+            "{} {} date.add",
+            date(9999, 12, 31),
+            span(&[("days", 1)])
+        ));
+        assert!(
+            e.contains("DATE.ADD returns: the date is parameter 'year'"),
+            "{e}"
+        );
+        // Ranges (T12, T13).
+        assert_eq!(
+            dates(&format!(
+                "{} {} {} date.range",
+                date(2026, 1, 31),
+                date(2026, 4, 30),
+                span(&[("months", 1)])
+            )),
+            ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"]
+        );
+        assert_eq!(
+            dates(&format!(
+                "{} {} {} date.range",
+                date(2026, 1, 2),
+                date(2026, 1, 1),
+                span(&[("days", 1)])
+            )),
+            Vec::<String>::new()
+        );
+        for step in [
+            span(&[("days", 0)]),
+            span(&[("days", -1)]),
+            "dict".to_string(),
+        ] {
+            let e = refusal(&format!(
+                "{} {} {step} date.range",
+                date(2026, 1, 1),
+                date(2026, 2, 1)
+            ));
+            assert!(
+                e.ends_with("DATE.RANGE returns: the step is not positive"),
+                "{e}"
+            );
+        }
+        let e = refusal(&format!(
+            "{} {} {} date.range",
+            date(2026, 1, 1),
+            date(2026, 2, 1),
+            span(&[("days", 1), ("hours", 1)])
+        ));
+        assert!(
+            e.ends_with("DATE.RANGE returns: date.range takes years, months, weeks and days"),
+            "{e}"
+        );
+        let mut i = interp(HostOptions::default());
+        Vm::context_mut(&mut i).pipe_bound = 3;
+        let src = |end: i64| {
+            format!(
+                "{} {} {} date.range",
+                date(2026, 1, 1),
+                date(2026, 1, end),
+                span(&[("days", 1)])
+            )
+        };
+        run(&mut i, &src(3)).unwrap();
+        assert_eq!(
+            Vm::pull(&mut i).and_then(|v| v.as_list().map(<[_]>::len)),
+            Some(3)
+        );
+        let e = run(&mut i, &src(4)).unwrap_err();
+        assert!(
+            e.ends_with("DATE.RANGE returns: the range has more than 3 dates"),
+            "{e}"
+        );
+        // A range running to the last date `jiff` holds ends there.
+        assert_eq!(
+            dates(&format!(
+                "{} {} {} date.range",
+                date(9999, 12, 30),
+                date(9999, 12, 31),
+                span(&[("days", 1)])
+            )),
+            ["9999-12-30", "9999-12-31"]
+        );
+        // Periods (T11).
+        for (unit, first, last) in [
+            ("week", "2026-12-14", "2026-12-20"),
+            ("month", "2026-12-01", "2026-12-31"),
+            ("year", "2026-01-01", "2026-12-31"),
+        ] {
+            assert_eq!(
+                iso(format!("{} \"{unit}\" date.start_of", date(2026, 12, 17))),
+                first
+            );
+            assert_eq!(
+                iso(format!("{} \"{unit}\" date.end_of", date(2026, 12, 17))),
+                last
+            );
+        }
+        let e = refusal(&format!("{} \"day\" date.start_of", date(2026, 12, 17)));
+        assert!(
+            e.ends_with(
+                "DATE.START_OF returns: the unit is \"day\", not \"week\", \"month\" or \"year\""
+            ),
+            "{e}"
+        );
+        // Leap years and month lengths (T10).
+        for (y, leap) in [(2024, true), (2000, true), (1900, false), (2026, false)] {
+            assert!(
+                matches!(top(&format!("{y} date.is_leap")), BundValue::Bool(b, _) if b == leap),
+                "{y}"
+            );
+        }
+        assert_eq!(int("2026 2 date.days_in_month"), 28);
+        assert_eq!(int("2024 2 date.days_in_month"), 29);
+        assert_eq!(int("2026 12 date.days_in_month"), 31);
+        let e = refusal("2026 13 date.days_in_month");
+        assert!(
+            e.ends_with("DATE.DAYS_IN_MONTH returns: the month 13 is not 1 to 12"),
+            "{e}"
         );
     }
 }

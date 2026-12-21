@@ -1244,7 +1244,7 @@ mod honesty_tests {
         // unless it passes the frame check (§S2), and its form's is too.
         // RFC-0023 §S9: `fit.glmm`'s first operand is a frame, read as
         // `fit.lme` reads it (§S2), and its form's is too.
-        const UNVARIED: [&str; 111] = [
+        const UNVARIED: [&str; 112] = [
             "bio.align",
             "bio.align.",
             "bio.align.score",
@@ -1253,6 +1253,7 @@ mod honesty_tests {
             "bio.pwm.scan.",
             "cluster.kmeans",
             "cluster.kmeans.",
+            "date.range",
             "dist.hypergeometric",
             "dist.hypergeometric.",
             "dist.ncf",

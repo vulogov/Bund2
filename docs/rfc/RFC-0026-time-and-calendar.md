@@ -352,7 +352,7 @@ before the epoch, `<NAME> returns: <instant> is before
 **Reading a date MAP.** `year`, `month` and `day` must be present and
 INTEGERs, and name a real date: `<NAME> returns: the date is <reason>`,
 the reason `jiff`'s (`parameter 'day' for 2026-02 is invalid, must be in
-range 1..=28`, measured). **Other keys are ignored**, so the MAP
+range 1..=28`, measured). *(Dated note 2026-12-20, M2: `jiff`'s text quotes the values in backticks, ``parameter 'day' for `2026-02` is invalid, must be in range `1..=28` ``, which the code span above dropped.)* **Other keys are ignored**, so the MAP
 `time.fields` answers can be passed to a date word **[T2]**. A date-time
 MAP's `hour`, `minute`, `second` and `nanosecond` default to 0 when absent
 **[T2]**.
@@ -433,7 +433,7 @@ kept out of the type **[T5]**.
 | Word | Effect | Does |
 |---|---|---|
 | `date.today` | 0 → 1 | Today's date in UTC, a date MAP **[Q5]**. `"local" date.today.in` (M3) is today where the program is. |
-| `date.parse` | 1 → 1 | STRING `YYYY-MM-DD`, or ISO 8601's extended `±YYYYYY-MM-DD` → date MAP (`-000044-03-15` measured). |
+| `date.parse` | 1 → 1 | STRING `YYYY-MM-DD`, or ISO 8601's extended `±YYYYYY-MM-DD` → date MAP (`-000044-03-15` measured). *(Dated note 2026-12-20, M2: `jiff`'s own `Date` parser reads more than these two shapes, `2026-12-17T10:00`, the basic `20261217` and `2026-12-17[UTC]` among them (measured, `jiff` 0.2.46), so Bund2 checks the shape first and refuses any other, `the text <s> is not YYYY-MM-DD or ±YYYYYY-MM-DD`, as D313 Q8's strict parsing asks.)* |
 | `date.iso` | 1 → 1 | Date MAP → STRING, extended form outside years 0 to 9999. |
 | `date.add` | 2 → 1 | Date MAP, span MAP → date MAP. **At a month end the day clamps**: 2026-01-31 + 1 month is 2026-02-28, 2024-02-29 + 1 year is 2025-02-28 (measured) **[Q6]**. A span with any non-zero unit below a day is refused: `date.add takes years, months, weeks and days` **[T8]**. |
 | `date.diff` | 2 → 1 | Date `a`, date `b` → span MAP `{years months days}` from `a` to `b`, every key present **[T1, T9]**. 1960-05-03 to 2026-12-17 is `{years 66 months 7 days 14}` (`P66Y7M14D`, measured). |
@@ -446,7 +446,7 @@ kept out of the type **[T5]**.
 | `date.days_in_month` | 2 → 1 | INTEGER year, INTEGER month → INTEGER **[T10]**. |
 | `date.start_of` | 2 → 1 | Date MAP, unit STRING `"week"`, `"month"` or `"year"` → date MAP. **A week starts on Monday** (ISO 8601) **[T11]**. |
 | `date.end_of` | 2 → 1 | As `date.start_of`, the last day. |
-| `date.range` | 3 → 1 | Date `start`, date `end`, span `step` → LIST of dates. **Element *n* is `start + n·step`**, not the previous element plus `step`, so 2026-01-31 by one month gives 01-31, 02-28, 03-31 and does not drift to the 28th **[T12]**. Ends at the last element not after `end`. A step that is not positive is refused. **The LIST is bounded by the VM's pipe bound** (`pipe.bound`, RFC-0025 §S5): `the range has more than <b> dates` **[T13]**. The default bound, `DEFAULT_PIPE_BOUND` (`crates/bund2-api/src/os.rs`), is 1 048 576, sized for a pipe stage's bytes, so a range may hold a million date MAPs before it is refused; that is accepted. |
+| `date.range` | 3 → 1 | Date `start`, date `end`, span `step` → LIST of dates. **Element *n* is `start + n·step`**, not the previous element plus `step`, so 2026-01-31 by one month gives 01-31, 02-28, 03-31 and does not drift to the 28th **[T12]**. Ends at the last element not after `end`. A step that is not positive is refused. *(Dated note 2026-12-20, M2: so is a step with a unit below a day, in `date.add`'s text, `date.range takes years, months, weeks and days`. `jiff` adds such a unit to a date by dropping it, 2026-01-31 plus five hours being 2026-01-31 (measured), so a step of `{hours 5}` would repeat dates; T8's reason holds for the step as for `date.add`'s span.)* **The LIST is bounded by the VM's pipe bound** (`pipe.bound`, RFC-0025 §S5): `the range has more than <b> dates` **[T13]**. The default bound, `DEFAULT_PIPE_BOUND` (`crates/bund2-api/src/os.rs`), is 1 048 576, sized for a pipe stage's bytes, so a range may hold a million date MAPs before it is refused; that is accepted. |
 
 ### S5. M3: zones, and calendar arithmetic across DST **[Q5, Q6]**
 
