@@ -13,7 +13,7 @@
 # crates/bund2-stdlib/src/lib.rs) and named below. Unlisted is the
 # conservative answer: promotion syncs before them as before an
 # embedder's native, which costs speed and never meaning.
-# 583 promotable of 592 reached, of 992 fixed-effect natives; 9 reached natives
+# 586 promotable of 595 reached, of 1014 fixed-effect natives; 9 reached natives
 # observe beyond their operands (D55) and are never crossed.
 !=
 !=.
@@ -147,6 +147,9 @@ convert.to_textbuffer.
 current
 curry
 curry.
+date.days_in_month
+date.is_leap
+date.today
 debug.display_distributed_info
 debug.display_hostinfo
 debug.display_memstat
@@ -640,6 +643,18 @@ vec.sub.
 # not reached: concat_with_space.
 # not reached: csv
 # not reached: csv.
+# not reached: date.add
+# not reached: date.cmp
+# not reached: date.days
+# not reached: date.diff
+# not reached: date.end_of
+# not reached: date.iso
+# not reached: date.isoweek
+# not reached: date.parse
+# not reached: date.range
+# not reached: date.start_of
+# not reached: date.weekday
+# not reached: date.yday
 # not reached: decode.base64
 # not reached: decode.base64.
 # not reached: dist.bernoulli
@@ -996,11 +1011,18 @@ vec.sub.
 # not reached: tag.
 # not reached: tail.
 # not reached: take
+# not reached: time.add
+# not reached: time.diff
+# not reached: time.fields
+# not reached: time.from_fields
 # not reached: time.iso
 # not reached: time.ms
 # not reached: time.ns
 # not reached: time.parse
+# not reached: time.round
 # not reached: time.secs
+# not reached: time.sub
+# not reached: time.trunc
 # not reached: ts.arima.predict
 # not reached: ts.arima.predict.
 # not reached: unwrap
