@@ -13,7 +13,7 @@
 # crates/bund2-stdlib/src/lib.rs) and named below. Unlisted is the
 # conservative answer: promotion syncs before them as before an
 # embedder's native, which costs speed and never meaning.
-# 586 promotable of 595 reached, of 1014 fixed-effect natives; 9 reached natives
+# 591 promotable of 600 reached, of 1038 fixed-effect natives; 9 reached natives
 # observe beyond their operands (D55) and are never crossed.
 !=
 !=.
@@ -89,6 +89,7 @@ bio.transcribe
 bio.transcribe.
 bus.data
 bus.data.current
+cal.month
 car
 car.
 cdr
@@ -196,6 +197,8 @@ dist.uniform.
 drop
 drop_stacks
 dup_one
+dur.format
+dur.iso
 encode.base64
 encode.base64.
 ensure_stack
@@ -582,6 +585,8 @@ type
 type.
 type.of
 type.of.
+tz.list
+tz.local
 unalias
 unfold.
 unique
@@ -648,11 +653,14 @@ vec.sub.
 # not reached: date.days
 # not reached: date.diff
 # not reached: date.end_of
+# not reached: date.format
 # not reached: date.iso
 # not reached: date.isoweek
 # not reached: date.parse
+# not reached: date.parse.format
 # not reached: date.range
 # not reached: date.start_of
+# not reached: date.today.in
 # not reached: date.weekday
 # not reached: date.yday
 # not reached: decode.base64
@@ -683,6 +691,8 @@ vec.sub.
 # not reached: dist.sf.
 # not reached: dist.var
 # not reached: dist.var.
+# not reached: dur.parse
+# not reached: dur.span
 # not reached: endcontext
 # not reached: env.get
 # not reached: file
@@ -1012,19 +1022,33 @@ vec.sub.
 # not reached: tail.
 # not reached: take
 # not reached: time.add
+# not reached: time.add.in
+# not reached: time.add.in.opts
 # not reached: time.diff
+# not reached: time.diff.in
 # not reached: time.fields
+# not reached: time.fields.in
+# not reached: time.format
+# not reached: time.format.in
 # not reached: time.from_fields
+# not reached: time.from_fields.in
+# not reached: time.from_fields.in.opts
 # not reached: time.iso
+# not reached: time.iso.in
 # not reached: time.ms
 # not reached: time.ns
 # not reached: time.parse
+# not reached: time.parse.format
+# not reached: time.parse.rfc2822
+# not reached: time.rfc2822
 # not reached: time.round
 # not reached: time.secs
+# not reached: time.start_of.in
 # not reached: time.sub
 # not reached: time.trunc
 # not reached: ts.arima.predict
 # not reached: ts.arima.predict.
+# not reached: tz.offset
 # not reached: unwrap
 # not reached: unwrap.
 # not reached: url
