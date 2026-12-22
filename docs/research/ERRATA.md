@@ -480,3 +480,13 @@ Format: `<document> §<section> -> superseded by <RFC> §<section> (<reason>)`
   Bund2 reads `ͅ` (U+0345), `Ⅷ` (U+2167) and `‐` (U+2010) as parts of a
   name and the oracle refuses each at parse time. Recorded as F232
   (FIX); RFC-0027 §S9 fixes it.
+
+- `10-strings-and-peg.md` §3 (line 106) -> corrected by RFC-0027
+  revision 3, recorded here on 2026-12-22: Bund2's parser does not follow
+  `bund.pest` rule by rule in `WHITESPACE` either. The grammar's whitespace
+  is four characters (`reference/bund_language_parser/bund.pest:52`), and
+  Bund2's is `char::is_whitespace` (`crates/bund2-syntax/src/lib.rs`,
+  `Parser::skip_trivia`, `at_terminator`, `sigil_word`, `name`). Measured
+  2026-12-22, `1<U+00A0>2 + println` prints 3 on Bund2, and the oracle
+  refuses it at parse time. Recorded as F234 (FIX); RFC-0027 §S9 fixes
+  it.

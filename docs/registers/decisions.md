@@ -20478,3 +20478,79 @@ the rulings, each cited or measured in the RFC:
 | **P12** | `peg.parse` and the end of the text | **A** must match all of it. **B** a prefix succeeds unless the grammar asks for `EOI` | **A** |
 | **P13** | The bounds' defaults | **A** input 16 777 216, nodes 1 048 576, memo 4 194 304, depth 65 536. **B** others | **A** |
 | **P14** | Module for M1 and M2 | **A** a new `text` module. **B** extend `library_string` | **A** |
+
+**Corrected 2026-12-22** by RFC-0027's first review (R5): the fourth
+finding above is wrong. `nodata type println` prints `NODATA` (measured on
+Bund2 0.64.0), so a program can ask whether a value is NODATA with `type
+"NODATA" ==`. P3's ruling also rested on −1 comparing with `<` like any
+INTEGER, which stands; the ruling is unchanged. P2 is re-examined in D319.
+
+## D318 — what `string.regex.matches` and `.split` answer when a match errors
+
+**Raised 2026-12-22** by F235. On a backtrack-limit error the reference
+panics (`reference/Bund/src/stdlib/functions/string/regex_matches.rs:50`,
+`regex_split.rs:46`, each an `unwrap`; measured, exit 101). Bund2 hangs,
+because `fancy_regex`'s iterator returns the same error again without
+advancing (`fancy-regex-0.14.0/src/lib.rs:303`, `:455`) and Bund2's
+`filter_map(|m| m.ok())` never ends. The hang must go (D39). Whatever
+replaces it is a deviation from a reference that aborts, so the choice is
+the owner's (D37: write the real error arm).
+
+- Blocks: RFC-0027 M2
+- Depends on: D37, D39, F235, D317 (P7)
+- Options:
+  - **A. Refuse**, as `<NAME> matching returns: <fancy_regex's error>`. That
+    is the reference's own text for the same error in `string.regex`
+    (`reference/Bund/src/stdlib/functions/string/regex.rs:49-50`), and it is
+    what D317 P7 rules for the new regex words. The regex family then has
+    one rule: a match error is refused.
+  - **B. Stop at the first error** and answer the matches, or pieces,
+    found before it. The answer looks complete, but it is not.
+  - **C. Skip past the error**, one character at a time, and keep looking.
+    Each retry can spend another million steps, so a long text costs its
+    length times that.
+- Recommendation: **A**.
+- Status: **RESOLVED** by the repository owner, 2026-12-22: "A: refuse".
+  RFC-0027 M2 builds it.
+
+## D319 — RFC-0027's operand order, re-examined (D317 P2)
+
+**Raised 2026-12-22** by RFC-0027's first review (U1). D317 ruled P2 A:
+M1's primitives and the `peg.*` words take the subject deepest, as
+RFC-0026's words and `file.write` do, and the regex words take it on top.
+The rationale left out the nearest precedent. **Every string word in the
+reference that takes a second operand takes the subject on top**:
+
+- `string.prefix` and `.suffix`
+  (`reference/Bund/src/stdlib/functions/string/prefix_suffix.rs:32-39`,
+  `:48-49`). Measured: `"he" "hello" string.prefix` is `true`, and
+  `"hello" "he" string.prefix` is `false`.
+- `string.regex`, `.matches`, `.split` and `string.grok` (`regex.rs:27-34`,
+  `regex_matches.rs:27-34`, `regex_split.rs:27-34`, `grok.rs:27-34`).
+- `string.wrap.english`: the text is on top and the width beneath
+  (`textwrap.rs:29-36`, `:57`).
+- `string.wildcard`. Bund2's `pattern_match` (`crates/bund2-stdlib/src/singles.rs`)
+  records that writing it from memory of a neighbour once put the pattern
+  in the subject's place.
+
+Under P2 A, `"hello" "ll" string.contains` would sit beside `"he" "hello"
+string.prefix` with the opposite order. `string.pad.left`'s width would sit
+above its text where `string.wrap.english`'s sits beneath.
+
+- Blocks: RFC-0027
+- Depends on: D317, D299 (Z0)
+- Options:
+  - **A. Keep D317 P2.** RFC-0026's order for `string.*` and `char.*`; each
+    doc comment says that it is the reverse of `string.prefix`'s.
+  - **B. Subject on top for every RFC-0027 word**, as every Bund string
+    word does: `3 1 "hello" string.slice`, `"ll" "hello" string.contains`,
+    `grammar "start" text peg.parse`. RFC-0027 then has a single rule, and
+    it is Bund's.
+  - **C. Subject on top for `string.*` and `char.*`, deepest for `peg.*`**,
+    which have no Bund precedent.
+- Recommendation: **B**. Z0 asks the new words to extend the string family
+  they join. The family is uniform, and a split rule is the thing a reader
+  misremembers.
+- Status: **RESOLVED** by the repository owner, 2026-12-22: "B: on top,
+  all". This supersedes D317 P2. RFC-0027 revision 3 takes it. Ruling it
+  does not accept RFC-0027.

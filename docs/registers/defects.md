@@ -4295,6 +4295,112 @@ write, because bincode builds the nested value before any check could run. A
 wide, shallow BLOB over the cap is refused too, which is the conservative
 side. No corpus program reads a BLOB, so conformance does not move.
 
+## F235 — a backtrack-limit error in `string.regex.matches` or `.split` panics the reference and hangs Bund2
+
+**Reference defect, and a Bund2 defect against D37 and D39; found
+2026-12-22** by RFC-0027's first review (P3), and measured on both engines
+the same day.
+
+`fancy_regex` stops a backtracking match after 1 000 000 steps by default
+(`fancy-regex-0.14.0/src/lib.rs:524-534`) and reports it as an error. Its
+`Matches` iterator returns that error **without moving its position**
+(`fancy-regex-0.14.0/src/lib.rs:303`; `last_end` is advanced only on a
+match, `:308-319`), and `Split` passes it on unchanged (`:455`), so the
+next call tries the same position again and fails the same way.
+
+- The reference `unwrap`s each item (`reference/Bund/src/stdlib/functions/string/regex_matches.rs:50`,
+  `reference/Bund/src/stdlib/functions/string/regex_split.rs:46`): the
+  first error panics the process.
+- Bund2 drops errored items with `filter_map(|m| m.ok())`
+  (`crates/bund2-stdlib/src/library_string.rs`, `regex_matches` and
+  `regex_split`). Because the iterator never advances past the error,
+  `filter_map` never ends.
+
+Measured on the oracle and `target/release/bund2` 0.64.0. The program was
+`"before" println`, then a line holding the pattern `(a|aa)*(?=b)\\1`, forty
+`a`s and `string.regex.matches println`, then `"after" println`. The oracle
+prints `before` and panics, exit 101. Bund2 prints `before` and had not
+returned after five minutes, when it was stopped. With
+`string.regex.split` in place of `.matches`, the oracle panics the same way
+(exit 101). Bund2 hangs the same way; it was stopped without waiting further.
+
+`string.regex` is not affected: the reference refuses the error,
+`STRING.REGEX matching returns: …`
+(`reference/Bund/src/stdlib/functions/string/regex.rs:49-50`), and Bund2
+answers `false` (F233).
+
+A program reaches this only with a pattern `fancy_regex` cannot delegate to
+the `regex` crate, one with a backreference or a lookaround, and a text
+that makes it backtrack. No corpus program does, so no golden sees it.
+
+- Disposition: **FIX**. The hang is Bund2's own bug and must go (D39: an
+  internal loop is bounded by data it already holds). What the two words
+  answer instead is a deviation from a reference that panics, so it is a
+  decision: **D318**. RFC-0027 M2 builds it, since it puts these call
+  sites behind the regex cache anyway. Not built.
+
+## F234 — Bund2's whitespace is Unicode's; the grammar's is four characters
+
+**Bund2 defect; found 2026-12-22** by RFC-0027's first review (P2), and
+measured on both engines the same day.
+
+`bund.pest` defines `WHITESPACE = _{ " " | "\t" | "\r" | "\n" }`
+(`reference/bund_language_parser/bund.pest:52`). That one rule both
+separates terms (skipped implicitly between them) and terminates the five
+atomic rules, each of which ends `~ WHITESPACE+` (`:26-30`). Bund2 uses
+`char::is_whitespace` for both: `Parser::skip_trivia`,
+`Parser::at_terminator`, `Parser::sigil_word` and `Parser::name`
+(`crates/bund2-syntax/src/lib.rs`). That predicate also admits U+0085,
+U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, VT
+and FF.
+
+Measured on the oracle and `target/release/bund2` 0.64.0. The program was
+`"a" println`, then `1`, U+00A0 (no-break space), `2 + println`. The oracle
+reports a parse error at 2:2: `expected EOI, integer, float, string,
+literal, atom, stack, name, ptr, command, lambda, list, or ctx`. Bund2
+prints `a` then `3`.
+
+So Bund2 runs programs the reference refuses to parse, as F232 does for
+`element`. None of the 249 `.bund` files in `reference/Bund`,
+`tests/probes` and `bund_examples` holds any of those characters (scanned
+2026-12-22), so no golden sees it.
+
+- Disposition: **FIX**: Bund2's whitespace must be the grammar's four
+  characters wherever `bund.pest` says `WHITESPACE`. Built with F232 in
+  RFC-0027 M4. Not built.
+
+## F233 — `string.regex` refuses a bad pattern in its own words, and answers `false` for a match error
+
+**Bund2 defect; found 2026-12-22** by RFC-0027's first review (P1), and
+measured on both engines the same day.
+
+The reference's `string.regex` and `string.regex.` refuse a pattern that
+does not compile as `<NAME> compile returns: <err>`, and a match that errors
+as `<NAME> matching returns: <err>`
+(`reference/Bund/src/stdlib/functions/string/regex.rs:54-55`, `:49-50`).
+Bund2's two forms differ in both cases
+(`crates/bund2-stdlib/src/singles.rs`, `pattern_match`;
+`crates/bund2-stdlib/src/library_string.rs`, `pattern_match_wb`):
+
+- A compile error is `<NAME> returned error: <err>`.
+- A match error is swallowed by `is_match(..).unwrap_or(false)`, and the word
+  answers `false`.
+
+Measured with `"(a" "x" string.regex`:
+
+- the oracle: `STRING.REGEX compile returns: Parsing error at position 2:
+  Opening parenthesis without closing parenthesis`;
+- Bund2 0.64.0: `STRING.REGEX returned error: Parsing error at position 2:
+  …`.
+
+`string.regex.matches` agrees with the reference on both engines
+(`compile returns:`). `string.wildcard`, which shares `pattern_match`, cannot
+fail and is not affected. No golden holds a regex error.
+
+- Disposition: **FIX**: both forms use the reference's two texts. RFC-0027
+  M2 builds it, where its regex cache replaces these compile calls. Not
+  built.
+
 ## F232 — a name may hold a letter-number, a combining mark or punctuation the reference refuses
 
 **Bund2 defect; found 2026-12-21** while grounding RFC-0027, and measured
