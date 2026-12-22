@@ -20388,3 +20388,93 @@ bear on them:
 |---|---|---|---|
 | **T18** | `time.fields.in`'s `zone` key | **A** the operand as given. **B** the zone's IANA name when it has one, else the operand as given (a POSIX rule; `"local"` resolving to `TZ`'s rule gives that rule; an unnamed TZif gives `"local"`), so `time.from_fields.in` with the MAP's `zone` gives the instant back. **C** the key absent when the zone has no name | **B** |
 | **T19** | Precedence between two set clocks in `Runtime::with_options_and_context` | **A** the context's clock wins; the options' is used only when the context has none. **B** the options' clock wins | **A** |
+
+## D316 — Research 10's questions Q1–Q10: strings, and parsing expression grammars
+
+**Raised 2026-12-21** by `docs/research/10-strings-and-peg.md` §7, on the
+owner's request "review current Bund stdlib words related to string
+processing features, research missing features and words for
+comprehensive PEG functionality for creating parsers in Bund". Findings
+that bear on the rulings:
+
+- **No word takes a string apart by position.** The reference has no
+  substring, index, replace, trim, pad, join or character-code word; its
+  regex words answer a BOOL, whole matches or the pieces between them
+  (`reference/Bund/src/stdlib/functions/string/regex.rs:45-47`,
+  `regex_matches.rs:45-57`, `regex_split.rs:46-49`).
+- **The only capturing word needs C.** `string.grok` answers named
+  captures (`grok.rs:44-57`); D40 put it behind an off-by-default feature
+  because `onig` compiles Oniguruma.
+- **`len` counts bytes** (`reference/rust_dynamic/src/len.rs:21-23`); the
+  regex words see characters (measured, research 10 §3).
+- **Bund's own syntax is a pest PEG**
+  (`reference/bund_language_parser/bund.pest`), which no program can
+  reach, and `pest` is already linked into Bund2 through `jsonpath-rust`.
+
+- Blocks: RFC-0027
+- Depends on: D21, D30, D36, D37, D40, D72, D299 (Z0), RFC-0025 §S5
+  (`pipe.bound`)
+- Status: **RESOLVED** by the repository owner, 2026-12-21, every
+  question as recommended: "accept all recommendations, record the
+  rulings and draft the RFC". Ruling these does not accept RFC-0027.
+
+| | Question | Options | Ruled |
+|---|---|---|---|
+| **Q1** | Scope and names | **A** primitives only. **B** PEG only. **C** both, in milestones: primitives, then regex, then PEG; `string.*`, `char.*`, `peg.*` | **C** |
+| **Q2** | The unit of a position | **A** bytes. **B** Unicode scalar values; `len` keeps counting bytes and a new `string.len` counts characters. **C** grapheme clusters | **B** |
+| **Q3** | The grammar's form | **A** pest text, run at run time. **B** combinator words over lambdas. **C** Bund data: a MAP of rules to nested-LIST expressions, run by a native packrat engine. **D** C now, pest text as a front end later | **D** |
+| **Q4** | The result | **A** a parse tree of MAP nodes `{rule start end text children}`, folded afterwards by `peg.walk` with a MAP of lambdas by rule name. **B** actions during the parse. **C** both | **A** |
+| **Q5** | Left recursion | **A** refused when the grammar is checked, naming the rule. **B** supported (Warth et al.) | **A** |
+| **Q6** | Value types | **A** REGEX and GRAMMAR types. **B** none; a bounded internal cache of compiled regexes and grammars | **B** |
+| **Q7** | Captures | **A** `string.regex.captures` on `fancy_regex`; `string.grok` unchanged and gated (D40). **B** also expand grok patterns. **C** replace grok | **A** |
+| **Q8** | Bounds | **A** fixed. **B** defaults on input, tree nodes, memo entries and depth, raisable by the program as `pipe.bound` is; the engine on an explicit heap stack, not Rust recursion. **C** none | **B** |
+| **Q9** | Errors | **A** a refusal string. **B** a MAP. **C** both: `peg.parse` refuses with line, column and what was expected; `peg.try` answers `{ok tree}` or `{error position line column expected}` | **C** |
+| **Q10** | Bund's own grammar | **A** no. **B** `bund.pest` in the data form, as an example. **C** B, and a differential test against `bund2-syntax` over the example corpus | **C** |
+
+**The order of work, ruled with them:** M1 string and character
+primitives; M2 regex captures, spans and replace; M3 the PEG engine with
+`peg.check`, `peg.parse`, `peg.try` and `peg.match`; M4 `peg.walk`, the
+examples (JSON, CSV, arithmetic, Bund's grammar) and the differential
+test.
+
+## D317 — RFC-0027's author's choices P1–P14
+
+**Raised 2026-12-21** by RFC-0027 revision 1's Open questions: the
+choices the draft makes that D316 does not rule. Findings that bear on
+the rulings, each cited or measured in the RFC:
+
+- **`at` takes its value on top and its index beneath**, and counts from
+  1 (`reference/rust_multistackvm/src/stdlib/values/value_carcdr.rs:27`,
+  `:122-125`; `reference/rust_dynamic/src/carcdr.rs:57-60`); the regex
+  words take the subject on top
+  (`reference/Bund/src/stdlib/functions/string/regex.rs:27-34`); RFC-0026's
+  words take it deepest.
+- **`fancy_regex` reports byte offsets** and its `replacen` panics on an
+  error (`fancy-regex-0.14.0/src/lib.rs:1214-1223`, `:1062-1080`).
+- **`pest::unicode` is `#[doc(hidden)]`** (`pest-2.9.0/src/lib.rs:375-376`),
+  and the oracle was built with `pest` 2.9.4
+  (`reference/Bund/Cargo.lock:7009-7010`).
+- **Bund2 has `nodata` and no word that asks whether a value is one.**
+
+- Blocks: RFC-0027
+- Depends on: D316, D299 (Z0), F232
+- Status: **RESOLVED** by the repository owner, 2026-12-21, every choice
+  as recommended: "P1–P14 as recomended". Ruling these does not accept
+  RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **P1** | Where positions start | **A** 0, half-open spans; lines and columns from 1. **B** from 1, as `at` | **A** |
+| **P2** | Operand order | **A** primitives and `peg.*` subject deepest, as RFC-0026's words and `file.write`; regex words subject on top, as the regex family and `at`. **B** subject on top for all | **A** |
+| **P3** | "Not found" in `string.find`, `rfind` | **A** −1. **B** NODATA | **A** |
+| **P4** | `string.join`'s items | **A** STRINGs only, refused by position. **B** converted with `conv(STRING)` | **A** |
+| **P5** | `char.*` | **A** one character only; `is_digit` and `is_punct` ASCII, the rest Rust's Unicode properties. **B** any length, every character; Unicode digits and punctuation | **A** |
+| **P6** | What `replace.with`'s lambda sees | **A** the captures MAP. **B** the match's text | **A** |
+| **P7** | A backtrack-limit error in the new regex words | **A** refused. **B** dropped, as `.matches` drops it | **A** |
+| **P8** | The regex cache | **A** 64 entries, every `string.regex*` word. **B** new words only, or another size | **A** |
+| **P9** | Class names | **A** pest's (`ASCII_DIGIT`, `LETTER`, …). **B** Bund-style | **A** |
+| **P10** | `LETTER` and `SYMBOL` | **A** a table generated from `pest` 2.9.4, committed, tested against it. **B** `pest::unicode` at run time, or another crate | **A** |
+| **P11** | A silent start rule | **A** still makes the root node. **B** refused as a start rule, or a LIST of roots | **A** |
+| **P12** | `peg.parse` and the end of the text | **A** must match all of it. **B** a prefix succeeds unless the grammar asks for `EOI` | **A** |
+| **P13** | The bounds' defaults | **A** input 16 777 216, nodes 1 048 576, memo 4 194 304, depth 65 536. **B** others | **A** |
+| **P14** | Module for M1 and M2 | **A** a new `text` module. **B** extend `library_string` | **A** |

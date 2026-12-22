@@ -469,3 +469,14 @@ Format: `<document> §<section> -> superseded by <RFC> §<section> (<reason>)`
   `dict "a" 1 set "t" time.now set println` prints `{ a=1 :: }`
   (measured 2026-12-18). The loss is silent, not a refusal. RFC-0026
   "Current behaviour" and its Preservation analysis, which keep it (D103).
+
+- `10-strings-and-peg.md` §3 (line 106) -> corrected by RFC-0027
+  revision 1, recorded here on 2026-12-21: the section says Bund2's own
+  parser "follows `bund.pest` rule by rule". It does not, in `element`:
+  its `LETTER` is `char::is_alphabetic` and its `SYMBOL` a list of
+  ranges (`crates/bund2-syntax/src/lib.rs`, `is_element` and `is_symbol`),
+  where the reference's
+  are pest's General_Category sets `L` and `S`. Measured 2026-12-21,
+  Bund2 reads `ͅ` (U+0345), `Ⅷ` (U+2167) and `‐` (U+2010) as parts of a
+  name and the oracle refuses each at parse time. Recorded as F232
+  (FIX); RFC-0027 §S9 fixes it.

@@ -4295,6 +4295,41 @@ write, because bincode builds the nested value before any check could run. A
 wide, shallow BLOB over the cap is refused too, which is the conservative
 side. No corpus program reads a BLOB, so conformance does not move.
 
+## F232 — a name may hold a letter-number, a combining mark or punctuation the reference refuses
+
+**Bund2 defect; found 2026-12-21** while grounding RFC-0027, and measured
+on both engines the same day.
+
+The reference's `element` is `LETTER | SYMBOL` and seventeen punctuation
+characters (`reference/bund_language_parser/bund.pest:36`), where
+`LETTER` and `SYMBOL` are pest's Unicode General_Category sets `L` and
+`S`. Bund2 approximates them (`crates/bund2-syntax/src/lib.rs`, `is_element`
+and `is_symbol`):
+`LETTER` by `char::is_alphabetic`, which is the Alphabetic *property*
+and admits categories `Nl` and some `Mn`, and `SYMBOL` by a list of
+ranges whose `U+2000..=U+2BFF` takes in general punctuation. Measured on
+`target/debug/bund2` 0.64.0 and the oracle, a line holding `<c>x` after a
+line that prints:
+
+| Character | Category | Bund2 | Reference |
+|---|---|---|---|
+| `ͅ` U+0345 | Mn | a name, `Inline ͅx not registered` | parse error at 2:1 |
+| `Ⅷ` U+2167 | Nl | a name | parse error at 2:1 |
+| `‐` U+2010 | Pd | a name | parse error at 2:1 |
+| `™` U+2122 | So | a name | a name |
+| `€` U+20AC | Sc | a name | a name |
+
+So Bund2 runs programs the reference refuses to parse. Other characters
+may differ in either direction; only these were measured. No corpus
+program holds one, so no golden sees it.
+
+- Disposition: **FIX**: Bund2's `element` must be the reference's. The
+  reference was built with `pest` 2.9.4 (`reference/Bund/Cargo.lock:7009-7010`),
+  whose `unicode::LETTER` and `unicode::SYMBOL` are the exact sets. RFC-0027
+  builds the same two sets for its grammar engine's `LETTER` and `SYMBOL`
+  classes (its M3, §S5) and fixes this with them in its M4 (§S9), where its
+  differential test over the corpus checks the whole class. Not built.
+
 ## F231 — `scoped_call` leaves the named stack current when the memory guard refuses its frame
 
 **Bund2 defect; found 2026-10-28** by RFC-0013's first review, and checked
