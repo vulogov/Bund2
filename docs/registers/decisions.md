@@ -20554,3 +20554,24 @@ above its text where `string.wrap.english`'s sits beneath.
 - Status: **RESOLVED** by the repository owner, 2026-12-22: "B: on top,
   all". This supersedes D317 P2. RFC-0027 revision 3 takes it. Ruling it
   does not accept RFC-0027.
+
+## D320 — RFC-0027's author's choices P15–P18
+
+**Raised 2026-12-22** by RFC-0027 revision 3's Open questions: the
+choices revision 3 adds in answering the first review
+(`docs/rfc/reviews/RFC-0027-review-2026-12-22.md`), which neither D316,
+D317 nor D319 rules. Each is set out in the RFC, with the section it
+governs.
+
+- Blocks: RFC-0027
+- Depends on: D316, D317, D318, D319
+- Status: **RESOLVED** by the repository owner, 2026-12-22, every choice
+  as recommended: "P15–P18 as recommended". Ruling these does not accept
+  RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **P15** | What a refusal does to the operands | **A** spent, for every refusal after the depth check, bound refusals included, as the reference's words spend theirs. **B** the stack restored on every refusal. **C** restored for bound refusals only | **A** |
+| **P16** | What a lambda in `peg.walk` and `replace.with` must leave | **A** the stack exactly one deeper than before the MAP was pushed, the top being the answer; a lambda that took values it was not given is refused. **B** the MAP consumed and one new value left | **A** |
+| **P17** | The grammar cache's key | **A** a structural hash, computed iteratively, every hit confirmed by structural equality. **B** identity, holding the grammar's `Rc`. **C** no grammar cache | **A** |
+| **P18** | What `expected` names | **A** the terminals that failed at the farthest position. **B** as pest, the innermost non-silent rules attempted there | **A** |

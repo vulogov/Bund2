@@ -10,7 +10,7 @@
   - It fixes F233, F234 and F235.
   - It specifies §S9's comparison.
   - It rewrites criteria 4, 6 and 10–13.
-  - It adds author's choices P15–P18, which are **not yet ruled**.
+  - It adds author's choices P15–P18, ruled by D320 as recommended.
 - Revision 2 recorded D317's rulings on P1–P14.
 - Depends on: RFC-0001 (`BundValue`), RFC-0003 (`bund2-syntax`, whose
   parser §S9's differential test reads, and which §S9 amends), RFC-0004
@@ -39,8 +39,9 @@
 - **Rulings: D318** ("A: refuse") **and D319** ("B: on top, all").
   **RESOLVED** by the repository owner on 2026-12-22. Marked **[D318]** and
   **[D319]**.
-- **Open: P15–P18**, the author's choices revision 3 adds. They are listed
-  under Open questions, each with a recommendation. None is ruled.
+- **Rulings: D320, P15–P18**, the author's choices revision 3 adds.
+  **RESOLVED** by the repository owner on 2026-12-22, every choice as
+  recommended. Each dependent passage is marked **[P*n*]**.
 - Reference SHA: `reference/Bund` 21b40b0213a7,
   `reference/bund_language_parser` 80377728f45b,
   `reference/rust_multistackvm` 4605832678d4, `reference/rust_dynamic`
@@ -1044,10 +1045,11 @@ alternatives for the record.
 | **P13** | The bounds' defaults | input 16 777 216, nodes 1 048 576, memo 4 194 304, depth 65 536 | Others |
 | **P14** | Module name for M1 and M2 | `text` | Extend `library_string` |
 
-**Author's choices added by revision 3: OPEN**, each awaiting the owner's
-ruling.
+**Author's choices added by revision 3, ruled by D320** (2026-12-22,
+P15–P18), every one as recommended. The table keeps the alternatives for
+the record.
 
-| | Choice | Recommended | Alternative |
+| | Choice | Ruled | Alternative |
 |---|---|---|---|
 | **P15** | What a refusal does to the operands | **A.** Spent, for every refusal after the depth check, bound refusals included, as the reference's words spend theirs (`pattern_match`'s comment) | **B.** The stack restored on every refusal. **C.** Restored for bound refusals only, as revision 2 had it, so a program can raise the bound and retry without rebuilding its operands |
 | **P16** | What a lambda in `peg.walk` and `replace.with` must leave | **A.** The stack exactly one deeper than before the MAP was pushed, the top being the answer. A lambda that ignores the MAP answers it. A lambda that took values it was not given is refused (§S7) | **B.** The MAP must be consumed, and one new value left |
