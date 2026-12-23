@@ -1,7 +1,22 @@
 # RFC-0027: Strings, and parsing expression grammars
 
-- Status: **Draft** (2026-12-22), revision 3.
-- Revision 3 answers the first review
+- Status: **Draft** (2026-12-22), revision 4.
+- Revision 4 answers the second review
+  (`docs/rfc/reviews/RFC-0027-review-2026-12-22-r2.md`):
+  - It takes D321: a parse node holds `text` only when it has no children
+    (D2).
+  - It keys the memo by the rule's state as well as its position (D1).
+  - It states what `peg.try` refuses (D3), as author's choice P19.
+  - It corrects six citations (R1–R6) and adds the missing ones.
+  - It adds criteria for CRLF columns, the grammar cache, `peg.try`, a
+    negative code and empty split pieces. It checks §S8's trees against
+    pest itself, and puts criterion 17's grep into clippy.
+  - It adds three Preservation rows: F234's reach, two Unicode versions,
+    and where the caches live. It records F236.
+  - It states what revision 3 assumed (U1–U5). P20 and P21 are the two of
+    those that are choices.
+  - P19–P21 are **not yet ruled**.
+- Revision 3 answered the first review
   (`docs/rfc/reviews/RFC-0027-review-2026-12-22.md`):
   - It re-grounds pest's behaviour on 2.9.4, the oracle's version.
   - It takes D319, which supersedes D317 P2: every new word takes its
@@ -29,7 +44,8 @@
     (where a `.` form answers); F115 and F119 (deep values drop and render
     without recursion); F116 (a recursive parse of a run-time string).
   - F232 (Bund2's `LETTER` and `SYMBOL`); F233 (`string.regex`'s
-    refusals); F234 (Bund2's whitespace); F235 (a regex match error).
+    refusals); F234 (Bund2's whitespace); F235 (a regex match error); F236
+    (`0 at` on a LIST).
 - **Rulings: D316, Q1–Q10.** **RESOLVED** by the repository owner on
   2026-12-21, every question as recommended. Each dependent passage is
   marked **[Q*n*]**.
@@ -42,12 +58,17 @@
 - **Rulings: D320, P15–P18**, the author's choices revision 3 adds.
   **RESOLVED** by the repository owner on 2026-12-22, every choice as
   recommended. Each dependent passage is marked **[P*n*]**.
+- **Ruling: D321** ("D2: B"). **RESOLVED** by the repository owner on
+  2026-12-22. It amends Q4's node shape. Marked **[D321]**.
+- **Open: P19–P21**, the author's choices revision 4 adds. They are listed
+  under Open questions, each with a recommendation. None is ruled.
 - Reference SHA: `reference/Bund` 21b40b0213a7,
   `reference/bund_language_parser` 80377728f45b,
   `reference/rust_multistackvm` 4605832678d4, `reference/rust_dynamic`
-  ceb27c96fa10 (`reference/PINNED.txt`).
+  ceb27c96fa10, `reference/bundcore` 3b0b8ba219a6 (`reference/PINNED.txt`).
 - Third-party sources read: `pest`, `pest_derive`, `pest_generator` and
-  `pest_meta` 2.9.4, the oracle's (`reference/Bund/Cargo.lock:7009-7010`),
+  `pest_meta` 2.9.4, the oracle's (`reference/Bund/Cargo.lock:7009-7010`,
+  `:7021-7022`, `:7031-7032`, `:7044-7045`),
   fetched into `~/.cargo/registry` on 2026-12-22; and `fancy-regex` 0.14.0,
   which both locks hold.
 - Supersedes: nothing. Grounded on `docs/research/10-strings-and-peg.md`.
@@ -135,7 +156,10 @@ operand second:
   `regex_matches.rs:27-34`; `regex_split.rs:27-34`);
 - `string.grok` (`grok.rs:27-34`);
 - `string.wrap.english`, which pulls its text, then its width
-  (`textwrap.rs:29-36`, `cast_int` at `:57`).
+  (`textwrap.rs:29-36`, `cast_int` at `:57`);
+- `string.distance.*` (`distance.rs:38-43`), `string.fuzzymatch`
+  (`fuzzy_match.rs:29-34`), `string.wildcard` (`wildmatch.rs:28-33`) and
+  `string.expressionmatch` (`textexpr_match.rs:28-33`).
 
 Every `.` form pulls the subject from the workbench and the other operand
 from the stack (`regex.rs:27-34`).
@@ -184,13 +208,16 @@ Measured, `"ab" "cd" +` is `cdab`.
 (`reference/rust_multistackvm/src/stdlib/values/value_carcdr.rs:27`), and
 the index second (`:122-125`). It counts from 1, `raw_list[(n-1)]`, and
 answers `None` past the end or below zero
-(`reference/rust_dynamic/src/carcdr.rs:57-60`). Measured,
+(`reference/rust_dynamic/src/carcdr.rs:57-60`), which `at` refuses as `AT
+returned: NO DATA` (`value_carcdr.rs:138-147`). Index 0 passes the guard
+and panics the reference (F236; measured, exit 101). Measured,
 `2 [ 10 20 30 ] at` is `20`, and `2 "hello" at` answers `hello`, the
 STRING itself.
 
 **The reference's own grammar** is `bund.pest`, 54 lines, built with `pest`
 and `pest_derive` (`reference/bund_language_parser/Cargo.toml:15-16`) at
-2.9.4 in the oracle's lock (`reference/Bund/Cargo.lock:7009-7010`). It
+2.9.4 in the oracle's lock (`reference/Bund/Cargo.lock:7009-7010`,
+`:7021-7022`). It
 uses:
 
 - ordered choice (`bund.pest:7-20`), sequence and repetition (`:22-33`);
@@ -209,8 +236,16 @@ The five atomic rules `atom`, `stack`, `name`, `ptr` and `command` end in
 `~ WHITESPACE+` (`:26-30`).
 
 Four of the reference's five parse sites append `\n` to the text before
-parsing. `compile` does not
-(`reference/bund_language_parser/src/compile.rs:14-15`).
+parsing, each as `format!("{}\n", …)`:
+
+- `reference/Bund/src/stdlib/helpers/eval.rs:8`;
+- `reference/Bund/src/stdlib/functions/bund/bund_interpreter.rs:29`;
+- `reference/Bund/src/stdlib/functions/debug_fun/debug_debug.rs:52`;
+- `reference/bundcore/src/bundcore_eval.rs:8`.
+
+The fifth, the parser crate's `compile`, does not
+(`reference/bund_language_parser/src/compile.rs:14-15`), and no file in
+`reference/Bund/src` calls it.
 
 What pest 2.9.4 does with all this, read in its source:
 
@@ -225,7 +260,9 @@ What pest 2.9.4 does with all this, read in its source:
     repetition fails, so `*` never consumes trailing whitespace.
   - `+` and the `{…}` forms are rewritten into sequences before generation
     (`pest_meta-2.9.4/src/optimizer/unroller.rs:19-63`). `e+` becomes
-    `e ~ e*` (`:19`). `e{n}` becomes `n` copies in a sequence (`:20-27`).
+    `e ~ e*` (`:19`), in the default build: the rewrite is under
+    `#[cfg(not(feature = "grammar-extras"))]` (`:18`), a feature the oracle
+    does not enable. `e{n}` becomes `n` copies in a sequence (`:20-27`).
     `e{n,}` becomes `n` copies, then `e*` (`:28-41`). `e{,m}` and `e{n,m}`
     become copies and `e?`s in a sequence (`:42-63`). Because they are now
     sequences, `skip` runs between *every* item, including after an `e?`
@@ -239,9 +276,16 @@ What pest 2.9.4 does with all this, read in its source:
   leave no node. A silent rule records nothing (`generator.rs:340-347`). A
   normal rule sets no atomicity, so it inherits its caller's
   (`generator.rs:331-339`, against `:370-380` for `!{`).
-- **The stack.** 2.9.4 checks native stack headroom on entry to a rule
-  whose body is a reference or a choice (`generator.rs:303-313`, calling
-  `parser_state.rs:712-717`). It fails the parse rather than overflowing.
+- **The stack.** 2.9.4 checks native stack headroom on entry to every
+  non-silent rule and to the combinators. `state.rule` calls
+  `inc_call_check_limit` (`pest-2.9.4/src/parser_state.rs:744`, defined at
+  `:701-707`), and so does `sequence` (`:997`). That refuses when less
+  than `REQUIRED_STACK_SPACE`, 64 KiB, remains (`:145`, `:183-213`). The
+  generator adds the same check, `check_stack_limit` (`:709-717`), to a
+  silent rule whose body is a bare reference or a choice
+  (`generator.rs:303-313`, used in the Silent arm at `:340-347`), since such
+  a rule enters no combinator of its own. Either way it fails the parse
+  rather than overflowing.
 - **Validation.** `validate_ast` runs four checks
   (`pest_meta-2.9.4/src/validator.rs:220-233`):
   - It refuses a `*`, `+` or `{n,}` of an expression that cannot fail
@@ -264,8 +308,15 @@ What pest 2.9.4 does with all this, read in its source:
   (`pest-2.9.4/src/unicode/category.rs:788`, `:3299`), generated from
   **Unicode 18.0.0** (`:5`). `pest::unicode` is `#[doc(hidden)]`
   (`pest-2.9.4/src/lib.rs:375-376`).
+- **Positions.** A pest `Position` is a byte offset, and `line_col`
+  counts lines and columns from 1, the column in characters. `\r\n` is
+  one line break, and a lone `\r` is a character of its line
+  (`pest-2.9.4/src/position.rs:133-171`, tested at `:514-528`).
 - **A parse error** names the *rules* that were expected at the farthest
-  position. Measured, `1<U+00A0>2` on line 2 gives `--> 2:2` and `expected
+  position, as `ParserState::rule` records them; atomic rules are not
+  recorded (`parser_state.rs:740-800`, `:790`). pest's `EOI` is itself a
+  rule and makes a node (`pest_generator-2.9.4/src/generator.rs:110-111`).
+  Measured, `1<U+00A0>2` on line 2 gives `--> 2:2` and `expected
   EOI, integer, float, string, literal, atom, stack, name, ptr, command,
   lambda, list, or ctx`.
 
@@ -345,11 +396,14 @@ Bund2 has every reference word above, with the reference's operand orders
 - `Captures::expand` reads `$1`, `$name`, `${1}` and `$$`, and an unknown
   group expands to nothing (`fancy-regex-0.14.0/src/lib.rs:1300-1314`).
 - **`replacen` panics on an error**; `try_replacen` returns it
-  (`fancy-regex-0.14.0/src/lib.rs:1062-1080`).
-- A pattern with no backreference or lookaround is delegated to the
-  `regex` crate, whose `is_match` cannot fail
-  (`fancy-regex-0.14.0/src/lib.rs:710-712`, the `Wrap` arm). Only a fancy
-  pattern can reach the backtrack limit.
+  (`fancy-regex-0.14.0/src/lib.rs:1062-1084`).
+- A pattern that the analysis does not mark `hard` is delegated to the
+  `regex` crate (`fancy-regex-0.14.0/src/lib.rs:657-659`), whose `is_match`
+  cannot fail (`:710-712`, the `Wrap` arm). Only a hard pattern can reach
+  the backtrack limit. `hard` is set by a backreference, a lookaround, an
+  atomic group, `\K`, `\G`, a conditional, and a word-boundary assertion
+  (`fancy-regex-0.14.0/src/analyze.rs:81-185`; `Assertion::is_hard`,
+  `lib.rs:1573-1580`).
 
 ## Design
 
@@ -380,13 +434,20 @@ Each new word follows RFC-0025 §S1 and RFC-0026 §S1:
   That includes a bound refusal (§S6).
 - **It never panics** (D37). In particular, every `fancy_regex`
   replacement goes through `try_replacen`
-  (`fancy-regex-0.14.0/src/lib.rs:1062-1080`).
+  (`fancy-regex-0.14.0/src/lib.rs:1062-1084`).
 - **It is ungated.** `--noio`, `--noeval` and `--noexec` leave every new
   word registered and working. `peg.walk` and `string.regex.replace.with`
   run lambdas the program passes, as `filter` does; neither evaluates text.
-- **Platforms.** RFC-0025 §S1's rule, unit-tested on Linux in CI and on
-  macOS by the owner, applies here by CI alone. No word reads the system,
-  so its answers cannot differ between the two.
+- **Platforms.** RFC-0025 §S1's rule is that a word is unit-tested on
+  Linux in CI and on macOS by the owner, and its doc comment says which
+  (`RFC-0025-os-shell.md:515-516`). Here the tests run in CI, and each doc
+  comment says "Linux, in CI; reads nothing from the system". No word reads
+  the system, so its answers cannot differ between the two.
+- **Names** **[P21]**. A dot separates a family from its variants
+  (`string.pad.left`, `string.replace.n`, `string.trim.start`), as in
+  `string.wrap.english` and `string.distance.*`. An underscore joins the
+  words of one part (`char.from_code`, `char.is_alpha`,
+  `string.regex.find_all`), as in `convert.to_int` and `clear_stacks`.
 
 No existing word is renamed, removed or given a new meaning **[Z0]**. `len`
 keeps counting bytes **[Q2]**, and `+` and `*` on strings are untouched
@@ -415,7 +476,9 @@ pulled, the top first**, so a program writes them in the reverse order:
   string.len` is 5, and `"é"` is at 1.
 - **Lines and columns** are 1-based. A line ends at `\n`; a `\r` before it
   is a character of the line it ends. A column counts characters from the
-  line's start, as pest's do (measured, `--> 2:2` above).
+  line's start. These are pest's rules (`pest-2.9.4/src/position.rs:133-171`):
+  in `"c\r\nd"`, `\n` is at line 1, column 3, and `d` at line 2, column
+  1.
 - **Every word that reads a position converts.** `fancy_regex`'s byte
   offsets (`fancy-regex-0.14.0/src/lib.rs:1214-1223`) are mapped to
   character positions before any answer is made.
@@ -442,14 +505,14 @@ STRING, and `i`, `n` and `w` are INTEGERs.
 | `string.replace` | `s t r` → 1 | Every `t` replaced by `r`. An empty `t` is refused. |
 | `string.replace.n` | `s t r n` → 1 | The first `n` replaced (`n ≥ 0`). |
 | `string.trim` | `s` → 1 | Without leading and trailing `char::is_whitespace`. |
-| `string.trim_start`, `string.trim_end` | `s` → 1 | One side only. |
+| `string.trim.start`, `string.trim.end` | `s` → 1 | One side only **[P21]**. |
 | `string.pad.left`, `string.pad.right` | `s w c` → 1 | Padded to `w` characters with `c`, which must be one character. A text already `w` or longer is unchanged, never cut. |
 | `string.reverse` | `s` → 1 | Its scalar values reversed (§S2). |
 | `string.join` | `l t` → 1 | A LIST's items joined by `t`. Every item must be a STRING **[P4]**: `the item at <n> is <kind>, not a STRING`, with `n` counted from 1, as `at` counts. |
-| `string.split` | `s t` → 1 | A LIST of the pieces between each `t`, a literal. An empty `t` is refused, with a pointer to `string.chars`. |
+| `string.split` | `s t` → 1 | A LIST of the pieces between each `t`, a literal, empty pieces kept, as `string.regex.split` keeps them (measured: `"," ",a,,b," string.regex.split` answers five pieces, three empty, on both engines). An empty `t` is refused, with a pointer to `string.chars`. |
 | `string.chars` | `s` → 1 | A LIST of one-character STRINGs. |
 | `char.code` | `c` → 1 | The scalar value of a one-character STRING. Any other length is refused. |
-| `char.from_code` | `n` → 1 | The one-character STRING. A surrogate, or a value past U+10FFFF, is refused: `<n> is not a Unicode scalar value`. |
+| `char.from_code` | `n` → 1 | The one-character STRING. A negative value, a surrogate, or a value past U+10FFFF is refused: `<n> is not a Unicode scalar value`. |
 | `char.is_alpha`, `.is_digit`, `.is_space`, `.is_upper`, `.is_lower`, `.is_alnum`, `.is_punct` | `c` → 1 | A BOOL, for a one-character STRING. Any other length is refused **[P5]**. |
 
 **The classes** **[P5]**:
@@ -466,6 +529,13 @@ STRING, and `i`, `n` and `w` are INTEGERs.
 
 Each doc comment states its definition. `is_space` is not the grammar's
 `WHITESPACE` (F234), and its doc comment says so.
+
+**Two Unicode versions.** The class words use `std`'s properties, so their
+Unicode version is the toolchain's. The grammar's `LETTER` and `SYMBOL`
+are fixed at pest 2.9.4's, Unicode 18.0.0 (§S5), because a name must parse
+as it does on the oracle. A character assigned between the two versions
+can be a `LETTER` and not `char.is_alpha`, or the reverse. `char.is_alpha`'s
+doc comment says so.
 
 **`UNVARIED`.** `string.slice`, `string.replace`, `string.replace.n` and the
 two pads take three or four operands, so each enters `UNVARIED` in sorted
@@ -509,14 +579,19 @@ existing ones:
   - In the new words, this is P7.
   - In `string.regex`, it replaces answering `false` (F233, FIX).
   - In `.matches` and `.split`, it replaces a panic in the reference and a
-    hang in Bund2 **[D318]** (F235). Each stops at the first error, so
-    neither loops.
+    hang in Bund2 **[D318]** (F235).
+  - Every word that iterates matches stops at the first error, so none
+    loops: `.matches`, `.split`, `find_all`, `replace` and `replace.with`.
 - **The cache** **[Q6, P8]**. Every regex word takes its compiled pattern
   from one cache of at most 64 entries, keyed by the pattern's text, with
   the least recently used entry evicted. That covers the new words, the
   existing words, and their `.` forms (`library_string.rs` and `singles.rs`,
   `pattern_match`). The cache changes no answer and no error text. A
   pattern that fails to compile is not cached.
+- **Where it lives.** Each VM has its own cache. A VM spawned on another
+  thread (RFC-0007) starts with an empty one, so no lock is taken and
+  nothing is shared between threads. It is not part of `os::Context`,
+  which a spawned VM inherits.
 
 ### S5. M3: the grammar as data **[Q3]**
 
@@ -602,7 +677,9 @@ naming the rule:
   - an empty `chars`;
   - a `rep` whose `min` is not an INTEGER of 0 or more, or whose `max` is
     neither −1 nor an INTEGER at least `min`;
-  - a rule name, or an expression, that is not a STRING or a LIST;
+  - an expression that is not a STRING or a LIST. A rule's name is
+    always a STRING, since a Bund MAP's keys are (`bund2-value`'s `Map`
+    variant holds a `BTreeMap<String, BundValue>`), so it needs no check;
 - a `star`, a `plus`, or a `rep` with `max` −1, over an expression that
   cannot fail or does not progress. The bounded `rep` is not checked, as
   pest does not check `{n,m}` (`validator.rs:519-521`);
@@ -628,18 +705,26 @@ and `g` the grammar.
 |---|---|---|
 | `peg.check` | `g` → 1 | A LIST of every problem in §S5's list, as STRINGs, sorted by code point (D106). Empty when the grammar is sound. |
 | `peg.parse` | `s r g` → 1 | The tree for the whole of `s` from rule `r`, or a refusal. |
-| `peg.try` | `s r g` → 1 | `{ ok true tree <node> }`, or `{ ok false position line column expected }`. A grammar that fails its check is still refused. |
+| `peg.try` | `s r g` → 1 | `{ ok true tree <node> }`, or `{ ok false position line column expected }` when the text does not parse. Everything else is refused, as `peg.parse` refuses it **[P19]**: a grammar that fails its check, a bad start rule, a bound passed, an operand of the wrong kind. |
 | `peg.match` | `s r g` → 2 | The number of characters `r` matched from the start, beneath a BOOL. On no match, 0 beneath `false`. It does not ask for the whole text. |
 | `peg.bound.input`, `peg.bound.nodes`, `peg.bound.memo`, `peg.bound.depth` | `n` → 0 | Each sets a bound for this VM and the VMs it spawns from now on, as `pipe.bound` does (`pipes.rs`, `pipe_bound`). Anything but a positive INTEGER is refused. |
 
 `peg.parse`, `peg.try` and `peg.match` each take three operands, so each
 enters `UNVARIED` (§S3).
 
-- **A node** is `{ rule start end text children }`: the rule's name, its
-  span (§S2), the text it matched, and a LIST of the nodes of the rules it
-  matched inside, in order. An atomic rule's span includes everything its
-  body consumed, the trailing `WHITESPACE+` of `bund.pest`'s `name`
-  included.
+- **The start rule.** `r` must be a STRING naming a rule of `g`. Otherwise
+  the parse is refused, before any text is read, as `<NAME> returns: the
+  start rule is <kind>, not a STRING`, or `<NAME> returns: the start rule
+  "<r>" is not in the grammar`.
+- **A node** is `{ rule start end children }`, with `text` as well when
+  `children` is empty **[D321]**: the rule's name, its span (§S2), a LIST
+  of the nodes of the rules it matched inside, in order, and for a leaf the
+  text it matched. No leaf contains another node, so a tree holds at most
+  its text's length in `text`, however deep it is. An inner node's text is
+  `s`'s characters from `start` to `end`, and `string.slice` gives it. An
+  atomic rule makes a leaf, since nothing inside it records a node. Its
+  span includes everything its body consumed, the trailing `WHITESPACE+`
+  of `bund.pest`'s `name` included.
 - **The whole text** **[P12]**. `peg.parse` and `peg.try` succeed only when
   `r` matches all of `s`. A match that stops short fails at the farthest
   position reached. The error expects whatever failed there, or `end of
@@ -662,17 +747,27 @@ enters `UNVARIED` (§S3).
 - **The refusal** is, for example, `PEG.PARSE returns: line 3, column 7:
   expected ")", ASCII_DIGIT or "-"`. `peg.try`'s `expected` holds the same
   terminals, as a LIST of STRINGs.
-- **Memoisation.** Each `(rule, position)` result is kept for the length of
-  the parse, so a parse takes time and memory linear in the text's length
-  times the number of rules. The memo is dropped when the word returns.
+- **Memoisation.** A rule's result depends on its position and on the
+  state it runs in. A plain rule inherits its caller's atomicity (§S5),
+  which decides whether `WHITESPACE` and `COMMENT` are skipped inside it.
+  Inside a lookahead no node is recorded (as pest records none,
+  `parser_state.rs:757`) and no failure counts towards `expected`. So the
+  memo key is `(rule, position, atomic, lookahead)`.
+  - A memo entry holds an end position and the nodes made, not text, so
+    it is a fixed size plus its nodes.
+  - Each entry is kept for the length of the parse. Each key is
+    evaluated at most once, so a parse takes time and memory linear in the
+    text's length times the grammar's size.
+  - The memo is dropped when the word returns.
 - **No Rust recursion** **[Q8]**. The engine is a loop over an explicit
   stack on the heap. Its depth is the number of rules and expressions open
   at once. The tree is built on the same stack, and so is everything else
   the RFC does over a grammar or a tree: the check (§S5), the cache's hash
   (below) and the walk (§S7). Dropping and rendering a deep tree are
   already iterative (F115, F119).
-- **Bounds.** Each is refused as `<NAME> returns: the parse went past the
-  <name> bound of <n>`. The operands are spent **[P15]**.
+- **Bounds.** Each is refused as `<NAME> returns: the <name> bound of <n>
+  was passed`, by the parse, the check or the walk, whichever passed it.
+  The operands are spent **[P15]**.
 
   | Bound | Default **[P13]** | Counts |
   |---|---|---|
@@ -687,11 +782,17 @@ enters `UNVARIED` (§S3).
   wrote must add them.
 - **The grammar cache** **[Q6, P17]**. Checked grammars are kept, at most
   16, with the least recently used evicted. The key is a **structural
-  hash** of the grammar, computed on a heap stack. A hit is confirmed by
-  structural equality with the stored grammar, so a collision cannot
-  answer another grammar's check. D30's `Hash` is not used, because it
-  hashes a MAP by identity (§"Current behaviour"). The cache changes no
-  answer.
+  hash** of the grammar, computed on a heap stack. A MAP's keys are
+  visited in their `BTreeMap` order, so equal grammars hash alike however
+  they were built. A hit is confirmed by structural equality with the
+  stored grammar, so a collision cannot answer another grammar's check.
+  D30's `Hash` is not used, because it hashes a MAP by identity
+  (§"Current behaviour"). The cache changes no answer.
+  - A grammar changed in place between two parses no longer equals the
+    stored one, so it is checked again.
+  - The cache holds Bund values, which are `Rc`s and cannot cross
+    threads. Like the regex cache (§S4), it belongs to the VM, and a
+    spawned VM starts with an empty one.
 
 ### S7. M4: from a tree to a value **[Q4]**
 
@@ -706,16 +807,23 @@ The walk visits each node children first, left to right:
    node MAP pushed, and its answer is the node's result.
 3. Otherwise the node itself, with its new `children`, is the result.
 
-**A lambda's answer** **[P16]**. Before the MAP is pushed, the walk records
-the stack's depth `d`. After the lambda, the stack must be exactly `d + 1`
-deep, and the value on top is the answer. A lambda that never touches the
-MAP therefore answers the MAP.
+**A lambda's answer** **[P16, P20]**. Before the MAP is pushed, the walk
+records which stack is current and its depth `d`. After the lambda, that
+stack must still be current and exactly `d + 1` deep, and the value on top
+is the answer. A lambda that never touches the MAP therefore answers the
+MAP.
 
-- A lambda that leaves the stack at any other depth is refused: `PEG.WALK
-  returns: the action for "<rule>" left <n> values`, where `n` is the
-  depth after it, minus `d`.
-- If the depth falls below `d`, the walk refuses the moment the lambda
-  returns: `the action for "<rule>" took values it was not given`.
+- A lambda that leaves another stack current is refused: `PEG.WALK
+  returns: the action for "<rule>" changed the current stack`.
+- If the depth is below `d` when the lambda returns, it is refused as `the
+  action for "<rule>" took values it was not given`.
+- At any other depth but `d + 1`, it is refused as `the action for
+  "<rule>" left <n> values`, where `n` is the depth after it, minus `d`.
+- The check compares depths when the lambda returns, and nothing else.
+  A lambda that pops the MAP and a value beneath it, then pushes two,
+  ends at `d + 1` and is not caught. Catching it would need the VM to
+  track the lowest depth a lambda reaches, on every pull. That is P20's
+  alternative.
 
 `string.regex.replace.with` follows the same contract, and its answer must
 also be a STRING.
@@ -735,12 +843,22 @@ omissions:
 - `csv.bund`: RFC 4180 records, with quoted fields.
 - `arith.bund`: `+ - * /` and parentheses, with precedence by rule layering
   (no left recursion, §S5). It is walked to an INTEGER.
-- `bund_grammar.bund`: `bund.pest` in §S5's form, rule for rule.
+- `bund_grammar.bund`: `bund.pest` in §S5's form, rule for rule. It is a
+  Bund program that leaves the grammar MAP on the stack.
+  - **The literals.** A Bund string keeps its escapes as written, on both
+    engines: `"a\"b" println` prints `a\"b`. A `"…"` literal therefore
+    cannot hold a lone `"` or `\`. `bund_grammar.bund` writes those two as
+    `'…'` literals, `'"'` and `'\'` (measured on both engines), and `'` as
+    `"'"`.
+  - **The control characters.** `bund.pest:45` excludes exactly two
+    characters, `"\u{0000}"` and `"\u{001F}"`, not the range between
+    them. `bund_grammar.bund` builds both with `0 char.from_code` and `31
+    char.from_code`, and keeps the two-character exclusion as it is.
 
 ### S9. M4: Bund's grammar against Bund2's parser **[Q10]**
 
-A test in `bund2-cli` loads `bund_grammar.bund`'s grammar. It translates
-nothing at run time. It compares `peg.parse` from `program` with
+A test in `bund2-cli` runs `bund_grammar.bund` once and takes the grammar
+it leaves. No pest text is read or translated. It compares `peg.parse` from `program` with
 `bund2_syntax::parse` (`crates/bund2-syntax/src/lib.rs`, `parse`) for every
 `.bund` file in three places:
 
@@ -832,16 +950,19 @@ exists, the fuzzer draws `element` characters from it.
 | A match error in `.matches` and `.split` | **Changed**: refused (D318, F235). The reference panics and Bund2 hung, so no program could rely on either. |
 | `string.grok`: gated, answers | **Preserved exactly** **[Q7]**. |
 | `len` counting bytes; `at` counting from 1 | **Preserved exactly** **[Q2]**. `string.len` and `string.at` are new words with their own units, and each doc comment names the difference. |
+| `0 [ … ] at` and `at.` on a LIST | **Fixed** (F236, FIX): the reference panics, and Bund2 already refuses as the reference refuses every other index outside the list. This RFC changes nothing there; criterion 5 pins it. |
 | `+`, `*` and the other operations on strings (F64) | **Preserved exactly.** |
 | `format`, the case words, the tokenizers, `string.prefix`, `.suffix`, `.wildcard`, `.distance.*`, `.fuzzymatch`, `.deunicode`, `.wrap.english`, `.expressionmatch` (F75) | **Preserved exactly**; untouched. `string.wildcard` shares `pattern_match` but cannot fail. |
 | The string words' operand order | **Kept by the new words** **[D319]**: the subject on top, as every reference string word has it. |
 | `bund2-syntax`'s `LETTER` and `SYMBOL` | **Changed to the reference's** (F232, FIX). Programs holding `ͅ`, `Ⅷ` or `‐` in a name stop parsing, as on the reference. |
-| `bund2-syntax`'s whitespace | **Changed to the reference's** (F234, FIX). Programs separating terms with U+00A0, U+2003 or another non-grammar space stop parsing, as on the reference. |
+| `bund2-syntax`'s whitespace | **Changed to the reference's** (F234, FIX). Programs separating terms with U+00A0, U+2003 or another non-grammar space stop parsing, as on the reference. That holds wherever `bund2_syntax::parse` is called: scripts, `bund2 check`, the REPL, and every word that parses a run-time string (F116's path), so code a program builds with such a space, `160 char.from_code` once M1 lands, is refused too. The same reach applies to F232's row. |
 | `bund2-syntax`'s S1 and F63 deviations, F49, F50, F51, F61, `MAX_NESTING` | **Preserved exactly.** §S9's test lists the files they affect. |
 | `os::Context` | **Extended** by four bound fields (§S6). |
+| Memory a VM holds | **Extended** by two caches, per VM: at most 64 compiled patterns (§S4) and 16 checked grammars (§S6). A spawned VM starts with both empty. Neither changes an answer. |
+| Unicode versions | **New**: the class words follow the toolchain's `std`, and `LETTER` and `SYMBOL` follow pest 2.9.4's Unicode 18.0.0 (§S3). The two can disagree on a recently assigned character, and the doc comments say so. |
 | `UNVARIED` | **Extended**, in sorted order, by the nine new fixed-effect words with three or more operands. |
 | `bund2 words` | **Extended** by exactly the forty-one names. |
-| `Cargo.lock` | **Changed**: `pest`, `pest_derive`, `pest_generator` and `pest_meta` move from 2.9.0 to 2.9.4 for the whole workspace, because the dev-dependency pins `=2.9.4` and Cargo keeps one compatible version. `jsonpath-rust` 0.7.5 asks for `pest = "2.0"`, so it accepts 2.9.4. Its tests, and the JSONPath words' tests, must pass unchanged. |
+| `Cargo.lock` | **Changed**: `pest`, `pest_derive`, `pest_generator` and `pest_meta` move from 2.9.0 to 2.9.4 for the whole workspace, because the dev-dependencies pin `=2.9.4` (`pest` in `bund2-syntax`; `pest` and `pest_derive` in `bund2-cli`, for criterion 10's reference trees) and Cargo keeps one compatible version. `jsonpath-rust` 0.7.5 asks for `pest = "2.0"`, so it accepts 2.9.4. Its tests, and the JSONPath words' tests, must pass unchanged. |
 | `conform`, `coverage` | **Unchanged.** No golden holds a regex error, a non-grammar space or one of F232's characters, and Bund2-only words enter neither number (D72, D21). |
 
 ## Alternatives considered
@@ -896,6 +1017,8 @@ words added so far.
    - `"héllo" len` is 6;
    - `"ab" "cd" +` is `cdab`;
    - `2 [ 10 20 30 ] at` is `20`, and `2 "hello" at` is `hello`;
+   - `0 [ 10 20 ] at` and its `.` form refuse as `AT returned: NO DATA`
+     (F236);
    - `"(\d)(\d)" "a12" string.regex.matches` is `[ "12" ]`;
    - `"(a" "x" string.regex.matches`'s compile refusal text;
    - `string.grok` is absent from the default build.
@@ -909,7 +1032,9 @@ words added so far.
    - `string.find` and `rfind` with an empty needle.
    - `string.replace.n` with `n` 0.
    - `string.pad.left` of a text already too long.
-   - `char.from_code` of 55296 (a surrogate) and of 1114112, both refused.
+   - `char.from_code` of −1, of 55296 (a surrogate) and of 1114112, each
+     refused.
+   - `"," ",a,,b," string.split` answers five pieces, three of them empty.
    - Each class word, on one ASCII and one non-ASCII character.
 7. **M2's regex words.**
    - `"(?<y>\d{4})-(\d\d)" "on 2026-12" string.regex.captures` answers
@@ -930,10 +1055,19 @@ words added so far.
      is refused as `<NAME> matching returns: …` by `string.regex`,
      `.matches`, `.split` and each new regex word. Each refusal is returned
      within ten seconds, so the test cannot hang.
-8. **The cache.** A test compiles 65 distinct patterns and then the first
-   again, and asserts that the answers equal an uncached compile's. A unit
-   test of the cache asserts that its size never passes 64. A pattern that
-   fails to compile is refused the same way twice.
+   - A word-boundary pattern, `\bx\b`, is matched and answered, since a
+     hard pattern errs only when it backtracks past the limit.
+8. **The caches.**
+   - A test compiles 65 distinct patterns and then the first again, and
+     asserts that the answers equal an uncached compile's. A unit test of
+     the cache asserts that its size never passes 64. A pattern that fails
+     to compile is refused the same way twice.
+   - The grammar cache never holds more than 16 grammars.
+   - A grammar changed in place between two `peg.parse`s is checked again,
+     and the second parse follows the changed grammar.
+   - With its hash replaced by a constant in a unit test, two different
+     grammars still answer their own parses.
+   - A VM spawned after a parse starts with both caches empty.
 9. **Grammars checked.**
    - `peg.check` answers `[]` for each grammar in §S8.
    - For each problem in §S5's list, a grammar with only that problem
@@ -948,8 +1082,22 @@ words added so far.
     - For each grammar in §S8, there are texts that parse, and texts that
       fail at a stated line, column and expected set. They are committed as
       fixtures with their expected trees and errors (D21).
-    - The expected values are written by hand from the grammar, not copied
-      from Bund2's output.
+    - **The trees have an independent oracle.** The JSON, CSV and
+      arithmetic grammars are also written as `.pest` files in a
+      `bund2-cli` test, compiled by `pest_derive` 2.9.4. Each fixture's
+      `peg.parse` tree equals pest's pairs, mapped node for node, except
+      where §S10 lists a difference (pest's `EOI` node). The error
+      positions, lines and columns equal pest's. The `expected` sets
+      differ by design (P18), and are written by hand.
+    - Column counting after `\r\n` and after a lone `\r` matches
+      `pest::Position::line_col` on the same texts.
+    - An inner node has no `text`, and a leaf's `text` is its span's
+      characters (D321).
+    - A plain rule called at one position from an `atomic` rule and from a
+      non-atomic one answers each caller as an unmemoised parse would
+      (§S6's memo key).
+    - `peg.try` refuses, as `peg.parse` does, a bound passed, a start rule
+      not in the grammar and a start rule that is not a STRING **[P19]**.
     - `peg.try` answers the same errors as MAPs.
     - `peg.match` on a prefix answers its length and `true`; on no match,
       `0` and `false`.
@@ -970,8 +1118,9 @@ words added so far.
     exponential time without memoisation. Against thirty-one `x`s followed
     by thirty `z`s, which it parses in full, a Rust unit test asserts two
     things:
-    - each `(rule, position)` pair is evaluated at most once;
-    - the memo never holds more than rules × (length + 1) entries.
+    - each `(rule, position, atomic, lookahead)` key is evaluated at most
+      once;
+    - the memo never holds more than rules × (length + 1) × 4 entries.
 
     No wall-clock bound is asserted.
 13. **The walk.**
@@ -984,7 +1133,9 @@ words added so far.
       LISTs.
     - With `peg.bound.depth` raised to 1 000 000, a tree 100 000 deep, from
       100 000 nested `(`, walks to its answer, and the process does not
-      abort.
+      abort. The tree's `text` totals at most the input's 200 000
+      characters (D321), which the test asserts.
+    - An action that switches the current stack is refused **[P20]**.
 14. **Bund's grammar** (§S9). The differential test passes over all 261
     files. Its allowed differences are listed by file and cause, each one
     of §S9's four.
@@ -1001,11 +1152,12 @@ words added so far.
 17. **No panic** *(per milestone)*.
     - `cargo clippy --workspace --all-targets` passes with the workspace's
       lints.
-    - A grep of shipped code finds no `replacen`, `replace_all` or
-      `replace(` call on a `fancy_regex::Regex`, and no new `unwrap` or
-      `expect`.
-18. **Dependencies** (M3). `Cargo.lock` holds `pest` 2.9.4 and no other
-    `pest` version. `bund2-syntax`'s `[dependencies]` is still
+    - `clippy.toml`'s `disallowed-methods` lists
+      `fancy_regex::Regex::replace`, `replace_all` and `replacen`, so the
+      clippy run above refuses any call to them. Shipped code has no new
+      `unwrap` or `expect`, which the workspace lints already deny.
+18. **Dependencies** (M3). `Cargo.lock` holds `pest`, `pest_derive`,
+    `pest_generator` and `pest_meta` 2.9.4 and no other version of them. `bund2-syntax`'s `[dependencies]` is still
     `bund2-value` alone. The `jsonpath` words' tests pass.
 19. **Release notes.** The notes in `docs/release_notes/` for each release
     that ships a milestone list its words. The release that ships M2 also
@@ -1055,6 +1207,15 @@ the record.
 | **P16** | What a lambda in `peg.walk` and `replace.with` must leave | **A.** The stack exactly one deeper than before the MAP was pushed, the top being the answer. A lambda that ignores the MAP answers it. A lambda that took values it was not given is refused (§S7) | **B.** The MAP must be consumed, and one new value left |
 | **P17** | The grammar cache's key | **A.** A structural hash, computed iteratively, with every hit confirmed by structural equality (§S6) | **B.** By identity, holding the grammar's `Rc` so it cannot change in place. **C.** No grammar cache |
 | **P18** | What `expected` names | **A.** The terminals that failed at the farthest position (§S6) | **B.** As pest does: the innermost non-silent rules attempted there |
+
+**Author's choices added by revision 4: OPEN**, each awaiting the owner's
+ruling.
+
+| | Choice | Recommended | Alternative |
+|---|---|---|---|
+| **P19** | What `peg.try` answers besides a parse failure | **A.** Only a text that does not parse answers the error MAP. A bad grammar, a bad start rule, a bound passed and a wrong operand are refused, as by `peg.parse`, so the MAP always means "this text is not in the language" (§S6) | **B.** Every failure after the depth check answers a MAP, with a `reason` key for the ones that have no position |
+| **P20** | What the walk checks of a lambda's stack | **A.** That the same stack is current, and that its depth is exactly `d + 1` when the lambda returns. A lambda that pops beneath the MAP and pushes back is not caught (§S7) | **B.** The VM also tracks the lowest depth reached during the lambda, so any pull beneath `d` is caught, at a cost on every pull |
+| **P21** | How the new names are spelled | **A.** A dot before a variant, an underscore within a part, as Bund's existing names do. That renames revision 3's `string.trim_start` and `trim_end` to `string.trim.start` and `.end`, beside `string.pad.left` (§S1) | **B.** Revision 3's names, unchanged |
 
 **Not grounded**: none.
 

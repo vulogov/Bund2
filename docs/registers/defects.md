@@ -4295,6 +4295,38 @@ write, because bincode builds the nested value before any check could run. A
 wide, shallow BLOB over the cap is refused too, which is the conservative
 side. No corpus program reads a BLOB, so conformance does not move.
 
+## F236 — `0 at` on a LIST panics the reference
+
+**Reference defect; found 2026-12-22** by RFC-0027's second review (R4),
+and measured on both engines the same day.
+
+`Value::at` guards its index with `n as usize > raw_list.len() || n < 0`
+and then reads `raw_list[(n-1) as usize]`
+(`reference/rust_dynamic/src/carcdr.rs:57-60`). An index of `0` passes the
+guard, so `n - 1` is `-1`, which casts to `usize::MAX`, and the read is out
+of bounds. Every other index outside the list answers `None`, which `at`
+refuses as `AT returned: NO DATA`
+(`reference/rust_multistackvm/src/stdlib/values/value_carcdr.rs:138-147`).
+`at.` takes the same path (`:122-125`, the workbench arm).
+
+Measured on the oracle and `target/release/bund2` 0.64.0:
+
+- `0 [ 10 20 ] at println`: the oracle panics in `panic_bounds_check`,
+  exit 101. Bund2 refuses, `AT returned: NO DATA`, exit 0.
+- `3 [ 10 20 ] at println`: both refuse, `AT returned: NO DATA`.
+- `0 "hello" at println`: both print `hello`. The guard is reached only for
+  a LIST (`carcdr.rs:52-60`).
+
+Bund2's `at` (`crates/bund2-stdlib/src/singles.rs`, `head_tail_at`)
+already answers index 0 as the reference answers every other index outside
+the list. No golden sees the difference, since a panic cannot be captured
+as one.
+
+- Disposition: **FIX**, already in place. The refusal is the reference's
+  own text for the neighbouring cases, and D37 rules out the panic, so no
+  new decision is needed. A unit test should pin `0 [ 10 20 ] at` and
+  `0 [ 10 20 ] at.` as refusals; RFC-0027's criterion 5 does.
+
 ## F235 — a backtrack-limit error in `string.regex.matches` or `.split` panics the reference and hangs Bund2
 
 **Reference defect, and a Bund2 defect against D37 and D39; found
