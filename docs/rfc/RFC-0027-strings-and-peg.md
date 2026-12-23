@@ -15,7 +15,7 @@
     and where the caches live. It records F236.
   - It states what revision 3 assumed (U1–U5). P20 and P21 are the two of
     those that are choices.
-  - P19–P21 are **not yet ruled**.
+  - P19–P21 are ruled by D322 as recommended.
 - Revision 3 answered the first review
   (`docs/rfc/reviews/RFC-0027-review-2026-12-22.md`):
   - It re-grounds pest's behaviour on 2.9.4, the oracle's version.
@@ -60,8 +60,9 @@
   recommended. Each dependent passage is marked **[P*n*]**.
 - **Ruling: D321** ("D2: B"). **RESOLVED** by the repository owner on
   2026-12-22. It amends Q4's node shape. Marked **[D321]**.
-- **Open: P19–P21**, the author's choices revision 4 adds. They are listed
-  under Open questions, each with a recommendation. None is ruled.
+- **Rulings: D322, P19–P21**, the author's choices revision 4 adds.
+  **RESOLVED** by the repository owner on 2026-12-22, every choice as
+  recommended. Each dependent passage is marked **[P*n*]**.
 - Reference SHA: `reference/Bund` 21b40b0213a7,
   `reference/bund_language_parser` 80377728f45b,
   `reference/rust_multistackvm` 4605832678d4, `reference/rust_dynamic`
@@ -1208,10 +1209,11 @@ the record.
 | **P17** | The grammar cache's key | **A.** A structural hash, computed iteratively, with every hit confirmed by structural equality (§S6) | **B.** By identity, holding the grammar's `Rc` so it cannot change in place. **C.** No grammar cache |
 | **P18** | What `expected` names | **A.** The terminals that failed at the farthest position (§S6) | **B.** As pest does: the innermost non-silent rules attempted there |
 
-**Author's choices added by revision 4: OPEN**, each awaiting the owner's
-ruling.
+**Author's choices added by revision 4, ruled by D322** (2026-12-22,
+P19–P21), every one as recommended. The table keeps the alternatives for
+the record.
 
-| | Choice | Recommended | Alternative |
+| | Choice | Ruled | Alternative |
 |---|---|---|---|
 | **P19** | What `peg.try` answers besides a parse failure | **A.** Only a text that does not parse answers the error MAP. A bad grammar, a bad start rule, a bound passed and a wrong operand are refused, as by `peg.parse`, so the MAP always means "this text is not in the language" (§S6) | **B.** Every failure after the depth check answers a MAP, with a `reason` key for the ones that have no position |
 | **P20** | What the walk checks of a lambda's stack | **A.** That the same stack is current, and that its depth is exactly `d + 1` when the lambda returns. A lambda that pops beneath the MAP and pushes back is not caught (§S7) | **B.** The VM also tracks the lowest depth reached during the lambda, so any pull beneath `d` is caught, at a cost on every pull |

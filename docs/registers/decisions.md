@@ -20605,3 +20605,23 @@ nested 60 000 deep, inside the default bounds, has the same shape.
 - Status: **RESOLVED** by the repository owner, 2026-12-22: "D2: B". This
   amends D316 Q4's node shape: `{ rule start end children }`, with `text`
   when `children` is empty. Ruling it does not accept RFC-0027.
+
+## D322 — RFC-0027's author's choices P19–P21
+
+**Raised 2026-12-22** by RFC-0027 revision 4's Open questions: the
+choices revision 4 adds in answering the second review
+(`docs/rfc/reviews/RFC-0027-review-2026-12-22-r2.md`, D3, U2, U3 and U5),
+which no earlier ruling covers. Each is set out in the RFC, with the
+section it governs.
+
+- Blocks: RFC-0027
+- Depends on: D316 (Q9), D320 (P16), D321
+- Status: **RESOLVED** by the repository owner, 2026-12-22, every choice
+  as recommended: "rule P19, P20 and P21 as A". Ruling these does not
+  accept RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **P19** | What `peg.try` answers besides a parse failure | **A** the error MAP only for a text that does not parse; a bad grammar, a bad start rule, a bound passed and a wrong operand are refused, as by `peg.parse`. **B** every failure after the depth check answers a MAP, with a `reason` key where there is no position | **A** |
+| **P20** | What the walk checks of a lambda's stack | **A** that the same stack is current and exactly `d + 1` deep when the lambda returns; a lambda that pops beneath the MAP and pushes back is not caught. **B** the VM also tracks the lowest depth reached during the lambda, on every pull | **A** |
+| **P21** | How the new names are spelled | **A** a dot before a variant, an underscore within a part, as Bund's names do: `string.trim.start` and `string.trim.end`. **B** revision 3's `string.trim_start` and `trim_end`. **C** dots everywhere | **A** |
