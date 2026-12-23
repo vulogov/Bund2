@@ -20575,3 +20575,33 @@ governs.
 | **P16** | What a lambda in `peg.walk` and `replace.with` must leave | **A** the stack exactly one deeper than before the MAP was pushed, the top being the answer; a lambda that took values it was not given is refused. **B** the MAP consumed and one new value left | **A** |
 | **P17** | The grammar cache's key | **A** a structural hash, computed iteratively, every hit confirmed by structural equality. **B** identity, holding the grammar's `Rc`. **C** no grammar cache | **A** |
 | **P18** | What `expected` names | **A** the terminals that failed at the farthest position. **B** as pest, the innermost non-silent rules attempted there | **A** |
+
+## D321 — the parse tree's node text (RFC-0027 second review, D2)
+
+**Raised 2026-12-22** by RFC-0027's second review
+(`docs/rfc/reviews/RFC-0027-review-2026-12-22-r2.md`, D2). D316 Q4 gave
+each node `{ rule start end text children }`. A Bund STRING owns its
+bytes (`bund2-value`'s `Str(String)` variant), so every node copies the
+text it matched, and a nesting *k* deep holds the text about *k* times.
+None of §S6's four bounds counts characters held. Criterion 13's
+100 000-deep tree would hold about 10¹⁰ characters, and a JSON document
+nested 60 000 deep, inside the default bounds, has the same shape.
+
+- Blocks: RFC-0027 M3, M4
+- Depends on: D316 (Q4, Q6, Q8)
+- Options:
+  - **A. No `text` on any node.** A program slices the source by `start`
+    and `end`. `peg.walk` must then also take the source, as a third
+    operand.
+  - **B. `text` on leaf nodes only**, a leaf being a node whose
+    `children` is empty. Every node keeps `start` and `end`. No leaf
+    contains another node, so the text held is at most the input's
+    length.
+  - **C. `text` on every node, and a fifth bound, `peg.bound.text`**, on
+    the characters held. Still quadratic, only capped.
+  - **D. Nodes as views into one shared copy of the text.** Needs a new
+    value type (against Q6) or a new STRING representation.
+- Recommendation: **B**.
+- Status: **RESOLVED** by the repository owner, 2026-12-22: "D2: B". This
+  amends D316 Q4's node shape: `{ rule start end children }`, with `text`
+  when `children` is empty. Ruling it does not accept RFC-0027.
