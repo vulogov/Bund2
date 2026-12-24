@@ -20669,3 +20669,25 @@ section it governs.
 |---|---|---|---|
 | **P22** | Where the regex and grammar caches live | **A** a `thread_local!` in `bund2-stdlib`, so `bund2_api::Vm` is unchanged, as `Vm::rng`'s default falls back to a generator per thread; a VM on its own thread starts empty, and VMs an embedder runs on one thread share caches that change no answer. **B** per VM, through a defaulted `Vm` method, with the caches' type in `bund2-api`. **C** in `os::Context`, ruled out because a spawned VM inherits it and the grammar cache holds values that cannot cross threads | **A** |
 | **P23** | What a refused `peg.walk` or `string.regex.replace.with` action leaves | **A** what the lambda left above its starting depth is removed and the recorded stack made current again, so only the spent operands (P15) are gone; values taken from beneath cannot be restored. **B** the stacks as the lambda left them. **C** A, without making the recorded stack current again | **A** |
+
+## D325 — What RFC-0027's `nodes` bound counts
+
+**Raised 2026-12-23** by the fourth review of RFC-0027
+(`docs/rfc/reviews/RFC-0027-review-2026-12-23-r2.md`, D5). D316 Q8 rules
+defaults on "tree nodes"; revision 5 counts against `peg.bound.nodes` every
+node the engine creates, those of abandoned alternatives and those kept
+only in the memo included, so that the bound caps the engine's node memory
+whatever the grammar.
+
+- Blocks: RFC-0027
+- Depends on: D316 (Q8), D317 (P13)
+- Amends: D316 Q8
+- Status: **RESOLVED** by the repository owner, 2026-12-23: "A". Ruling
+  this does not accept RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **D5** | What `nodes` counts | **A** every node the engine creates, abandoned and memo-held ones included, amending Q8's "tree nodes"; P13's default of 1 048 576 unchanged. **B** A, and P13's default raised to 4 194 304, the same as `memo`'s. **C** only the finished tree's nodes, as Q8 reads, leaving the memory of abandoned and memo-held nodes unbounded. **D** live nodes, a failed alternative's freed and memo-held ones counted | **A** |
+
+P13's defaults are not reopened here; the fourth review's U8 (`memo` binds
+before `input`) is for revision 6 to answer.
