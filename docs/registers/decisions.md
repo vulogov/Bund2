@@ -20691,3 +20691,20 @@ whatever the grammar.
 
 P13's defaults are not reopened here; the fourth review's U8 (`memo` binds
 before `input`) is for revision 6 to answer.
+
+## D326 — RFC-0027's author's choices P24 and P25
+
+**Raised 2026-12-24** by RFC-0027 revision 6's Open questions, in
+answering the fourth review
+(`docs/rfc/reviews/RFC-0027-review-2026-12-23-r2.md`, D3 and A3). Each is
+set out in the RFC, with the section it governs (§S6, §S10).
+
+- Blocks: RFC-0027
+- Depends on: D317 (P18), D323 (D6)
+- Status: **RESOLVED** by the repository owner, 2026-12-24, both as
+  recommended: "A". Ruling these does not accept RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **P24** | What a failed lookahead shows | **A** pest's lookahead state (none, positive, negative, `not` flipping it); failures inside an `and` are recorded, and a `not` whose body matched records `not "<text>"` at its position, so every failed parse records something and the memo key's lookahead takes three values. **B** nothing inside a lookahead is recorded; a parse that records nothing fails at position 0 as `no match`. **C** A, with a failed `not` shown as pest's `unexpected "<text>"; expected …` and an `unexpected` key in `peg.try`'s MAP, amending D323 | **A** |
+| **P25** | Whether the implicit `WHITESPACE` and `COMMENT` skip's failures are shown | **A** not recorded, so an error at a token boundary names the token; listed in §S10. **B** recorded by rule, as pest does. **C** recorded by terminal | **A** |
