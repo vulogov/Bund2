@@ -20625,3 +20625,47 @@ section it governs.
 | **P19** | What `peg.try` answers besides a parse failure | **A** the error MAP only for a text that does not parse; a bad grammar, a bad start rule, a bound passed and a wrong operand are refused, as by `peg.parse`. **B** every failure after the depth check answers a MAP, with a `reason` key where there is no position | **A** |
 | **P20** | What the walk checks of a lambda's stack | **A** that the same stack is current and exactly `d + 1` deep when the lambda returns; a lambda that pops beneath the MAP and pushes back is not caught. **B** the VM also tracks the lowest depth reached during the lambda, on every pull | **A** |
 | **P21** | How the new names are spelled | **A** a dot before a variant, an underscore within a part, as Bund's names do: `string.trim.start` and `string.trim.end`. **B** revision 3's `string.trim_start` and `trim_end`. **C** dots everywhere | **A** |
+
+## D323 — RFC-0027's third-review choices D1 and D6
+
+**Raised 2026-12-23** by RFC-0027's third review
+(`docs/rfc/reviews/RFC-0027-review-2026-12-23.md`, D1 and D6), which left
+both to the owner.
+
+- Blocks: RFC-0027
+- Depends on: D316 (Q3, Q9), D322 (P19)
+- Amends: D316 Q9, the keys of `peg.try`'s MAP
+- Status: **RESOLVED** by the repository owner, 2026-12-23, both as
+  recommended: "D1 as recommended, D6 as recommended". Ruling these does
+  not accept RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **D1** | pest 2.9.4's rewrite of `(r ~ rest)* ~ r` into `r ~ (rest ~ r)*` | **A** the engine applies the rewrite. **B** the engine runs a grammar as written; the rewrite is a difference from pest listed in §S10, the grammars criterion 10 checks against pest are written in the rewritten form, and a later pest-text front end applies the rewrite as it translates. **C** B, with a note from `peg.check` on the shape | **B** |
+| **D6** | The keys of `peg.try`'s MAP | **A** Q9's `{ok <tree>}` or `{error <text> position line column expected}`. **B** revision 4's `{ok true tree <node>}` or `{ok false position line column expected}`. **C** `ok` always: `{ok true tree <node>}`, or `{ok false error <text> position line column expected}`, where `error` is the text `peg.parse` refuses with | **C** |
+
+The review's claim that §S8's CSV and arithmetic idioms would fail
+criterion 10 is overstated. On a text that parses, the written and the
+rewritten forms consume the same input and make the same tree; the
+rewrite only adds acceptances, where a text ends in a `rest` with no `r`
+after it and what follows the repetition consumes that `rest`. Before an
+`EOI` both refuse, at different positions and with different expected
+lists. Revision 5 records this.
+
+## D324 — RFC-0027's author's choices P22 and P23
+
+**Raised 2026-12-23** by RFC-0027 revision 5's Open questions: the
+choices revision 5 adds in answering the third review
+(`docs/rfc/reviews/RFC-0027-review-2026-12-23.md`, the `Vm` row of §5 and
+U1), which no earlier ruling covers. Each is set out in the RFC, with the
+section it governs.
+
+- Blocks: RFC-0027
+- Depends on: D317 (P8, P17), D320 (P15, P16), D322 (P20)
+- Status: **RESOLVED** by the repository owner, 2026-12-23, both as
+  recommended: "as recommended". Ruling these does not accept RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **P22** | Where the regex and grammar caches live | **A** a `thread_local!` in `bund2-stdlib`, so `bund2_api::Vm` is unchanged, as `Vm::rng`'s default falls back to a generator per thread; a VM on its own thread starts empty, and VMs an embedder runs on one thread share caches that change no answer. **B** per VM, through a defaulted `Vm` method, with the caches' type in `bund2-api`. **C** in `os::Context`, ruled out because a spawned VM inherits it and the grammar cache holds values that cannot cross threads | **A** |
+| **P23** | What a refused `peg.walk` or `string.regex.replace.with` action leaves | **A** what the lambda left above its starting depth is removed and the recorded stack made current again, so only the spent operands (P15) are gone; values taken from beneath cannot be restored. **B** the stacks as the lambda left them. **C** A, without making the recorded stack current again | **A** |
