@@ -20708,3 +20708,24 @@ set out in the RFC, with the section it governs (§S6, §S10).
 |---|---|---|---|
 | **P24** | What a failed lookahead shows | **A** pest's lookahead state (none, positive, negative, `not` flipping it); failures inside an `and` are recorded, and a `not` whose body matched records `not "<text>"` at its position, so every failed parse records something and the memo key's lookahead takes three values. **B** nothing inside a lookahead is recorded; a parse that records nothing fails at position 0 as `no match`. **C** A, with a failed `not` shown as pest's `unexpected "<text>"; expected …` and an `unexpected` key in `peg.try`'s MAP, amending D323 | **A** |
 | **P25** | Whether the implicit `WHITESPACE` and `COMMENT` skip's failures are shown | **A** not recorded, so an error at a token boundary names the token; listed in §S10. **B** recorded by rule, as pest does. **C** recorded by terminal | **A** |
+
+## D327 — RFC-0027's fifth-review D6 and D7: refining P24
+
+**Raised 2026-12-24** by the fifth review of RFC-0027
+(`docs/rfc/reviews/RFC-0027-review-2026-12-24.md`, D6 and D7), as
+consequences of D326's P24 that the ruling did not consider: the text a
+failed `not` shows has no bound and reads `not ""` for an empty match (D6),
+and an `and` that succeeds still records its body's failures, so an error
+can point past the real one (D7).
+
+- Blocks: RFC-0027
+- Depends on: D36, D326 (P24)
+- Amends: D326 P24
+- Status: **RESOLVED** by the repository owner, 2026-12-24, both as
+  recommended: "D6 and D7 as recommended". Ruling these does not accept
+  RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **D6** | What `not "<text>"` shows | **A** the text the body matched, cut at 32 characters and marked `…` as `bund2-value`'s `truncate` marks a cut, counted before escaping; an empty match shows `not ""`. **B** A, with a `ref` body shown as `not <rule>`. **C** the body as an expression, not the text it matched | **A** |
+| **D7** | Which `and`s record their body's failures | **A** only an `and` that fails; a successful one adds none. Each memo entry keeps its own farthest failure, position and forms, and a hit passes it on to whatever is collecting, so the memo cannot change an error. **B** every `and`, as P24 was ruled, with the consequence stated. **C** none inside an `and`; a failed `and` records one form at its position | **A** |
