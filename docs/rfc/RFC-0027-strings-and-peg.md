@@ -1,6 +1,25 @@
 # RFC-0027: Strings, and parsing expression grammars
 
-- Status: **Draft** (2026-12-24), revision 6.
+- Status: **Draft** (2026-12-24), revision 7.
+- Revision 7 answers the fifth review
+  (`docs/rfc/reviews/RFC-0027-review-2026-12-24.md`):
+  - It takes D327: a failed `not`'s text is cut at 32 characters (D6),
+    and only an `and` that fails adds its body's failures (D7). Failures
+    are collected in frames, and each memo entry keeps its rule's frame,
+    so the memo can never change an error (D3). The memo key is back to
+    four states.
+  - It keeps a memo hit's nodes in a separate arena and copies a hit's
+    whole subtree, so `nodes` bounds the finished tree (D1), and states
+    the arenas' layout (D8).
+  - It lets a bounded `rep` stop only where no skip can follow, as pest's
+    measured `" x"` requires (D2).
+  - It makes every pass over a grammar visit a shared value once (D4), and
+    runs the left-recursion search only from rules on a cycle (D5).
+  - It states exact-kind equality in the cache (D9), what enters the
+    cache, the deduplication of equal problems (D10), `replace.with`'s
+    texts and its tail, and that a stack is compared by name (U1–U4).
+  - It corrects the seven imprecise citations and adds the five missing.
+  - It adds author's choice P26 (a `not` inside a `not`), ruled by D328.
 - Revision 6 answers the fourth review
   (`docs/rfc/reviews/RFC-0027-review-2026-12-23-r2.md`):
   - It takes D325: `nodes` counts every node the engine creates, amending
@@ -112,6 +131,12 @@
 - **Rulings: D326, P24 and P25**, the author's choices revision 6 adds.
   **RESOLVED** by the repository owner on 2026-12-24, both as recommended.
   Each dependent passage is marked **[P*n*]**.
+- **Rulings: D327, D6 and D7**, the fifth review's refinements of P24.
+  **RESOLVED** by the repository owner on 2026-12-24, both as recommended.
+  It amends D326 P24. Marked **[D327]**.
+- **Ruling: D328, P26**, the author's choice revision 7 adds.
+  **RESOLVED** by the repository owner on 2026-12-24 as recommended ("A").
+  Each dependent passage is marked **[P26]**.
 - Reference SHA: `reference/Bund` 21b40b0213a7,
   `reference/bund_language_parser` 80377728f45b,
   `reference/rust_multistackvm` 4605832678d4, `reference/rust_dynamic`
@@ -208,8 +233,8 @@ operand second:
 - `string.wrap.english`, which pulls its text, then its width
   (`textwrap.rs:29-36`, `cast_int` at `:57`);
 - `string.distance.*` (`distance.rs:37-44`), `string.fuzzymatch`
-  (`fuzzy_match.rs:28-35`), `string.wildcard` (`wildmatch.rs:28-33`) and
-  `string.expressionmatch` (`textexpr_match.rs:28-33`).
+  (`fuzzy_match.rs:28-35`), `string.wildcard` (`wildmatch.rs:27-34`) and
+  `string.expressionmatch` (`textexpr_match.rs:27-34`).
 
 Every `.` form pulls the subject from the workbench and the other operand
 from the stack (`regex.rs:27-34`).
@@ -271,7 +296,7 @@ and `pest_derive` (`reference/bund_language_parser/Cargo.toml:15-16`) at
 uses:
 
 - ordered choice (`bund.pest:7-20`), sequence and repetition (`:22-33`);
-- negative lookahead (`:25`, `:28`, `:45`);
+- negative lookahead (`:25`, `:28`, `:45`, and `COMMENT`'s at `:54`);
 - bounded repetition: `{4}` at `:42` and `:47`, and `{8}` at `:47`;
 - atomic rules (`@`, `:22-30`, `:36-50`) and silent rules (`_`, `:1-7`,
   `:52`, `:54`);
@@ -329,7 +354,10 @@ What pest 2.9.4 does with all this, read in its source:
 - **The stack.** 2.9.4 checks native stack headroom on entry to every
   non-silent rule and to the combinators. `state.rule` calls
   `inc_call_check_limit` (`pest-2.9.4/src/parser_state.rs:744`, defined at
-  `:701-707`), and so does `sequence` (`:997`). That refuses when less
+  `:701-707`), and so do `sequence` (`:997`), `repeat` (`:1047`),
+  `optional` (`:1090`), `lookahead` (`:1460`) and `atomic` (`:1535`).
+  A choice is not a combinator: it compiles to a bare chain of `or_else`
+  (`pest_generator-2.9.4/src/generator.rs:501-519`). That refuses when less
   than `REQUIRED_STACK_SPACE`, 64 KiB, remains (`:145`, `:183-213`). The
   generator adds `check_stack_limit` (`:709-717`), which checks the same
   headroom without counting a call (`:709`, against `enter(true)` at
@@ -435,7 +463,7 @@ What pest 2.9.4 does with all this, read in its source:
     place **is** recorded. Only the rules entered inside an atomic body are
     not.
   - **The position** is `attempt_pos` (`:614`, `:620`), which only `track`
-    moves. So it is the start of the farthest rule attempted outside an
+    moves (its one assignment after the initialiser, `:946`). So it is the start of the farthest rule attempted outside an
     atomic body. Measured on 2.9.4: `kw = { SOI ~ ("a" ~ "b" ~ "c") }` on
     `abx` fails at `(1, 1)`, and `sw = { SOI ~ st ~ EOI }` with `st = @{
     "\"" ~ ASCII_ALPHA* ~ "\"" }` on `"abc` at `(1, 1)`.
@@ -521,7 +549,7 @@ Bund2 has every reference word above, with the reference's operand orders
   (`fancy-regex-0.14.0/src/lib.rs:857`), with `get(i)` and `name(n)`
   (`:1262`, `:1290`).
 - `Captures::expand` reads `$1`, `$name`, `${1}` and `$$`, and an unknown
-  group expands to nothing (`fancy-regex-0.14.0/src/lib.rs:1300-1314`).
+  group expands to nothing (`fancy-regex-0.14.0/src/lib.rs:1294-1314`).
 - **`replacen` panics on an error**; `try_replacen` returns it
   (`fancy-regex-0.14.0/src/lib.rs:1062-1084`).
 - A pattern that the analysis does not mark `hard` is delegated to the
@@ -570,7 +598,8 @@ Each new word follows RFC-0025 §S1 and RFC-0026 §S1:
 - **It never panics** (D37). In particular, `string.regex.replace` goes
   through `try_replacen` (`fancy-regex-0.14.0/src/lib.rs:1062-1084`).
   `string.regex.replace.with` does not: a `fancy_regex` `Replacer` cannot
-  return an error, so it could not carry a lambda's refusal or P16's and
+  return an error, since its `replace_append` returns `()`
+  (`fancy-regex-0.14.0/src/replacer.rs:75`), so it could not carry a lambda's refusal or P16's and
   P23's checks. It walks `captures_iter`, whose items are each a `Result`
   (`lib.rs:833`, `:350-351`), and builds the answer itself, stopping at the
   first error (§S4).
@@ -738,7 +767,7 @@ replacement STRING and `l` a lambda.
 | `string.regex.captures` | `s p` → 1 | The first match's captures MAP, or an **empty MAP** when nothing matches, as `string.grok` answers no match (`grok.rs:55-57`). |
 | `string.regex.find` | `s p` → 1 | The first match's span MAP, or an empty MAP. |
 | `string.regex.find_all` | `s p` → 1 | A LIST of every match's span MAP. |
-| `string.regex.replace` | `s p r` → 1 | Every match replaced by `r`, expanded as `Captures::expand` reads it: `$1`, `$name`, `${1}`, `$$` (`fancy-regex-0.14.0/src/lib.rs:1300-1314`). |
+| `string.regex.replace` | `s p r` → 1 | Every match replaced by `r`, expanded as `Captures::expand` reads it, since a `&str` replacer calls `expand` (`fancy-regex-0.14.0/src/replacer.rs:74-76`): `$1`, `$name`, `${1}`, `$$` (`fancy-regex-0.14.0/src/lib.rs:1294-1314`). |
 | `string.regex.replace.with` | `s p l` → opaque(3) | Every match replaced by what lambda `l` answers. It runs with the match's captures MAP pushed, and its answer must be one STRING **[P6, P16]**. |
 
 `string.regex.replace` enters `UNVARIED` (§S3).
@@ -800,8 +829,10 @@ existing ones:
   bounds their number, not their size.
 - **`replace.with`** walks the matches with `captures_iter` (§S1). For each
   match it runs the lambda, applies P16's check and the STRING check, and
-  appends the unmatched text before the match and then the answer. A match
-  error, a lambda's failure or a refused answer stops it at once.
+  appends the unmatched text before the match and then the answer. After
+  the last match it appends the rest of the subject, from that match's end
+  to the text's end. A match error, a lambda's failure or a refused answer
+  stops it at once.
 
 ### S5. M3: the grammar as data **[Q3]**
 
@@ -863,19 +894,29 @@ difference is recorded in §S10.
 
     So whitespace is skipped after an `opt` that matched nothing, exactly
     where pest skips it. In particular `rep e 0 m` is `m` copies of `opt e`
-    (`unroller.rs:42-49`), so an `e` that matches nothing still makes its
+    (`unroller.rs:42-49` for `{,m}`, and `:50-63` for `{n,m}`, which is
+    how `{0,m}` parses), so an `e` that matches nothing still makes its
     nodes `m` times, as pest's does.
   - **A bounded `rep` stops at a fixed point.** The engine does not build
-    the copies. It counts them, and stops early once one copy and the skip
-    before it consume nothing **and leave no node in the result**. That
-    holds for the `n` mandatory copies of `e` and for the `opt e` copies
-    after them alike.
+    the copies. It counts them, and stops early after copy `k` once copy
+    `k` consumed nothing **and left no node in the result**, and either no
+    skip can run, because the state is atomic or the grammar defines
+    neither `WHITESPACE` nor `COMMENT`, or `k ≥ 2` and the skip before
+    copy `k` consumed nothing too. That holds for the `n` mandatory copies
+    of `e` and for the `opt e` copies after them alike.
+    - **Why the first copy is not enough.** No skip runs before copy 1,
+      since the skip runs only between items, but one runs after it. So
+      with `WHITESPACE` `[ "chars" " " ]`, an empty copy 1 of `[ "opt" "x"
+      ]` on `" x"` is followed by a skip over the space and a copy 2 that
+      matches `x`. pest accepts `" x"` with `"x"{0,3}` and `("x"?){2}`
+      (measured on 2.9.4), and so does this rule.
     - **Why stopping is safe.** Every later copy then starts at the same
-      position in the same state, so it does the same: a mandatory copy
-      succeeds again, and an optional one matches nothing again. Stopping
+      position in the same state, after a skip that consumes nothing, so
+      it does the same: a mandatory copy succeeds again, and an optional
+      one matches nothing again. Stopping
       changes neither the match, the tree nor `expected`, since a later
-      copy would record the same failures at the same positions, and a
-      shown form appears once (§S6).
+      copy would add the same failures at the same positions to the same
+      frame, and a shown form appears once (§S6).
     - **"Leaves no node in the result"** means the copy's successful match
       added no node to the tree being built. Nodes it created and then
       abandoned, on an alternative that failed, do not count here, though
@@ -888,7 +929,7 @@ difference is recorded in §S10.
     So `[ "rep" [ "opt" "x" ] 0 9223372036854775807 ]` costs one copy more
     than the `x`s it matches, and `[ "rep" [ "opt" "x" ]
     9223372036854775807 9223372036854775807 ]` and `[ "rep" "" N N ]` cost
-    one copy each.
+    one copy each where no skip can run, and two where one can.
 - **A grammar means what it says** **[D323]**. pest's lister rewrites `(r
   ~ rest)* ~ r`, where `r` ends a sequence, into `r ~ (rest ~ r)*`
   (§"Current behaviour"). This engine does not: `[ "seq" [ "star" [ "seq"
@@ -954,7 +995,11 @@ by a source span.
   do not run, and `peg.check` answers the shape problems alone. pest
   likewise stops at an undefined rule before it validates the rest
   (`pest_meta-2.9.4/src/lib.rs:79-80`: `validate_pairs` returns with `?`
-  before `consume_rules` runs `validate_ast`, `parser.rs:213-215`). So
+  before `consume_rules` runs `validate_ast`, `parser.rs:213-215`). The
+  path `pest_derive` takes has the same order
+  (`pest_generator-2.9.4/src/lib.rs:111-113`). `validate_pairs` also
+  refuses pest's keywords and a rule defined twice (`validator.rs:107-109`),
+  which a MAP's keys cannot express. So
   `peg.parse`'s first problem is a structural one whenever one exists,
   even though code-point order puts `WHITESPACE …` and `COMMENT …` before
   every `rule …`.
@@ -969,8 +1014,22 @@ by a source span.
   pest's follows, in the order its expression holds them: into every
   alternative, repetition, option and lookahead, and in a `seq` past an
   item only when that item cannot fail or does not progress
-  (`validator.rs:678-694`). It enters each rule at most once, so the chain
+  (`validator.rs:678-705`). It enters each rule at most once, so the chain
   it names is the first it finds.
+  - **Only from rules on a cycle.** pest's search reports a rule only when
+    it comes back to the rule it started from (`trace[0] == other`,
+    `validator.rs:645`). So a rule reports exactly when it lies on a cycle
+    of first-position references. The check first finds the strongly
+    connected components of that graph, iteratively, in time proportional
+    to the grammar's size, and runs a rule's search only when its
+    component has a cycle, more than one rule or a reference to itself.
+    The search from such a rule stays inside its component, since nothing
+    outside it leads back.
+  - **Its time.** The searches together take time proportional to the
+    sum, over cyclic components, of the component's rules × its size. An
+    acyclic grammar costs nothing more than the components. A cycle of
+    `N` rules costs about `N²`, which is also the size of its answer: `N`
+    strings, each naming `N + 1` rules.
   - **The search's depth.** Its stack holds the chain of rules it is in,
     counted against `peg.bound.depth` like the check's other stacks. A
     grammar with a chain of first-position references longer than the
@@ -985,7 +1044,7 @@ by a source span.
     what pest's trace cut answers (`validator.rs:373`, `:468`). A worklist
     re-evaluates a rule's expression whenever an answer it reads changes.
     Both analyses are monotone, built from `and`, `or` and constants with
-    no negation (`:375-410`, `:474-502`), so an answer changes at most
+    no negation (`:375-410`, `:436`, `:471-502`), so an answer changes at most
     once, from `false` to `true`, and the result is the least fixed point.
   - **The bound.** A rule is evaluated once, and again at most once for
     each rule it refers to whose answer changes. So the two analyses visit
@@ -1005,12 +1064,46 @@ by a source span.
   parse.
 - **The compiled form.** A checked grammar is compiled into flat `Vec`s:
   one of expressions, each referring to its operands and to rules by
-  index, and one of rules. No compiled expression owns another, so
+  index, and one of rules. A shared value is compiled once (below). No compiled expression owns another, so
   dropping one of any depth never recurses, as the memo's and the
   arena's drops do not (§S6).
 
 The problems are listed in code-point order (§S6's `peg.check`), each
-once.
+once. Two problems with the same text are one string: `[ "star" [ "star" [
+"opt" "x" ] ] ]` is two errors in pest, one per repetition, at two source
+spans (`filter_map_top_down`, `validator.rs:516-518`), and one string
+here, since a grammar here has no spans to tell them apart. §S10 lists it.
+
+**A grammar of shared values.** A LIST's payload is an `Rc`
+(`bund2-value`, `BundValue::Heap`), so a program can build a grammar that
+holds one sub-expression in two places, `dup` then a list builder, and
+doubling that sixty-four times gives a value 64 deep whose tree has 2⁶⁴
+expressions. Every pass over a grammar therefore visits each shared value
+once:
+
+- **The hash and the equality check** (§S6) remember, by pointer, the
+  heap values already hashed, and the pairs already compared equal.
+- **The shape walk** checks each heap value once.
+- **Compilation** gives each heap value one compiled expression, which
+  every place that holds it refers to by index (below). So the compiled
+  grammar is a graph of shared expressions, and its size is the number of
+  distinct values, not the size of their tree.
+- **The analyses** run over the compiled form, so "the grammar's size" in
+  their bound (above) is that number.
+
+A shared value is still a different place for a problem, but two places
+give the same text, which is one string (above). Every pass over the
+grammar is linear in the distinct values, so checking and caching a
+doubling grammar costs no more than its 64 LISTs.
+
+**Parsing it is another matter.** The engine memoises rules, not
+expressions, so it runs a shared expression in each place that holds it.
+A rule whose expression is 64 doublings of `[ "opt" "x" ]` runs 2⁶⁴ `opt`s
+on the empty text, making no node and no memo entry, so no bound refuses
+it. That is the time §S6 states no bound for, at its extreme. The parse
+does terminate, on data it has already taken, as D39 asks of an internal
+loop. A grammar that shares a sub-expression and wants it run once makes
+it a rule.
 
 ### S6. M3: parsing **[Q4, Q8, Q9]**
 
@@ -1049,29 +1142,47 @@ enters `UNVARIED` (§S3).
   `end of input`. The error's position is the farthest of these, and its
   expected set is everything recorded there, so `end of input` joins the
   terminals that failed at the same position. What is recorded:
-  - **The lookahead state** is pest's: none, positive or negative. An
-    `and` makes it positive, unless it is negative; a `not` makes it
-    negative, or positive inside a negative (`parser_state.rs:1463-1473`).
-  - **A terminal that fails** is recorded unless the state is negative.
-    So failures inside an `and` are recorded **[P24]**, as pest records the
-    rules attempted in a positive lookahead (`:949-953`: only a negative
-    one's go to `neg_attempts`).
-  - **A `not` that fails**, because its body matched, records at its own
-    position the form `not "<text>"`, the text its body matched, quoted as
-    below, unless the state around it is negative **[P24]**.
-  - **Not the implicit skip** **[P25]**. A terminal that fails inside the
-    `WHITESPACE` or `COMMENT` skip between items is not recorded, so an
-    error at a token boundary does not list every whitespace character.
-    pest names the rule there: with `WHITESPACE = { " " }`, `u = { SOI ~
-    "a" ~ ("b" ~ "c")? ~ EOI }` on `a b` gives `--> 1:4` and `expected
-    WHITESPACE` (measured on 2.9.4). §S10 lists it.
-  - **Every failed parse records something.** The start rule runs in no
-    lookahead, and fails only when an expression in a state that is not
-    negative fails. Followed down, that is a terminal or a class, recorded
-    above; a `not` whose body matched, recorded above; or an `and` whose
-    body failed in a positive state, the same question one level down. A
-    skip never fails, since the skip is a `star`. So the position and the
-    set are never empty.
+  - **Frames.** Failures are collected in frames. A frame keeps the
+    farthest position at which something failed inside it, and the shown
+    forms that failed there. Merging a frame into another keeps the
+    farther position, and the union of the forms at an equal one. The
+    parse's outermost frame is the error.
+  - **A terminal that fails** adds its form to the current frame, at the
+    position where it started. A literal therefore fails at its first
+    character, not at the first one that differs.
+  - **An `and`** runs its body in a new frame. If the `and` fails, the
+    frame is merged into the enclosing one; if it succeeds, the frame is
+    discarded **[D327]**. So a lookahead that succeeded adds nothing, and
+    an error never points past the real failure because of one.
+  - **A `not`** runs its body in a new frame, which is always discarded.
+    If the `not` fails, because its body matched, it adds to the
+    enclosing frame, at its own position, the form `not "<text>"`, the
+    text its body matched **[P24, D327]**. The text is cut at 32
+    characters, counted before quoting, and marked `…`, as `bund2-value`'s
+    `truncate` marks a cut (`crates/bund2-value/src/lib.rs`, `truncate`).
+    An empty match shows `not ""`. This applies to a `not` inside a `not`
+    as well; pest's flipped lookahead state is not modelled **[P26]**.
+  - **Not the implicit skip** **[P25]**. The `WHITESPACE` and `COMMENT`
+    skip between items runs in a new frame, which is always discarded, so
+    an error at a token boundary does not list every whitespace
+    character. pest names the rule there: with `WHITESPACE = { " " }`, `u
+    = { SOI ~ "a" ~ ("b" ~ "c")? ~ EOI }` on `a b` gives `--> 1:4` and
+    `expected WHITESPACE` (measured on 2.9.4). §S10 lists it.
+  - **A rule** runs its body in a new frame, which the memo entry stores
+    and which is merged into the caller's frame, on the first evaluation
+    and on every hit alike. So a rule's contribution to an error is the
+    same whoever calls it and whichever caller came first: the memo never
+    changes an error **[D327]**. A `WHITESPACE` reached by the skip and
+    by an explicit `ref` at the same position share one entry, and the
+    `ref` still adds its failures.
+  - **Every failed parse records something.** The start rule fails only
+    when an expression in its own frame fails, outside any `not` and any
+    skip. Followed down, that is a terminal or a class, which adds its
+    form; a `not` whose body matched, which adds `not "…"`; an `and` that
+    failed, which merges its body's frame, the same question one level
+    down; or a rule, whose frame is merged, the same question again. A
+    skip never fails, since it is a `star`. So the position and the set
+    are never empty.
   - **This is not pest's position.** pest reports the start of the
     farthest *rule* attempted outside an atomic body (§"Current
     behaviour"). On `abx` against `kw = { SOI ~ ("a" ~ "b" ~ "c") }`,
@@ -1087,7 +1198,7 @@ enters `UNVARIED` (§S3).
   | `chars` | `one of` and its characters in double quotes, `one of "abc"` |
   | a class | its name; a failed `EOI` is `end of input` |
   | the end of the text | `end of input` |
-  | a `not` whose body matched **[P24]** | `not` and the text it matched, in double quotes, `not "x"` |
+  | a `not` whose body matched **[P24, D327]** | `not` and the text it matched, cut at 32 characters, in double quotes, `not "x"` |
 
   - **Quoting.** Inside the double quotes, each character is written as
     Rust's `char::escape_debug` writes it. Measured on the workspace's
@@ -1115,30 +1226,43 @@ enters `UNVARIED` (§S3).
   state it runs in. A plain rule inherits its caller's atomicity (§S5),
   which decides whether `WHITESPACE` and `COMMENT` are skipped inside it.
   Inside a lookahead no node is recorded (as pest records none,
-  `parser_state.rs:757`), and in a negative one no failure is recorded
-  (above). So the memo key is `(rule, position, atomic, lookahead)`, with
-  the lookahead state one of three: six states for each rule and position.
-  - **A memo hit** appends to the arena a copy of each top-level node the
-    entry's range holds, the rule's own node or, for a silent rule, its
-    children, so that a parent's children stay contiguous. The copies
-    refer to the same descendants, which are not copied. Each copy counts
-    against `nodes` (below). So with `e` `[ "opt" "x" ]`, `[ "rep" [ "ref"
-    "e" ] 0 3 ]` on the empty text makes three `e` nodes, as pest's
-    `e{0,3}` does, measured on 2.9.4.
-  - **Spans, not text.** The engine's nodes live in one arena, a `Vec` of
-    `(rule, start, end, first child, child count)`, and hold no text. A
-    memo entry holds an end position and a range of that arena. Text is
-    made only when the final tree is turned into Bund values, and then
-    only for leaves (D321). So the memo's memory is bounded by its entries
-    and the arena's, never by the text a node spans.
-  - **What `nodes` counts** **[D325]**. Every node the arena receives, a
-    memo hit's copies included, counts against
-    `peg.bound.nodes`, including those of alternatives later abandoned and
-    those kept only in the memo. `peg.match`, which answers no tree, runs
-    the same engine and counts the same nodes. So a parse holds at most
-    `nodes` arena entries and `memo` memo entries, whatever the grammar.
+  `parser_state.rs:757`). Failures are kept per rule evaluation (above),
+  whoever the caller. So the memo key is `(rule, position, atomic,
+  lookahead)`, where `lookahead` says only whether the rule runs inside
+  one: four states for each rule and position.
+  - **Spans, not text.** A node is `(rule, start, end, size)`, and holds no
+    text. Text is made only when the final tree is turned into Bund
+    values, and then only for leaves (D321).
+  - **The working arena** holds nodes in post-order: a node's descendants
+    lie immediately before it, `size` entries in all, the node included.
+    A finished node is appended; its children are then found by stepping
+    back from it by their sizes. An expression's nodes are therefore one
+    contiguous range, from where the arena stood when it started. When an
+    alternative, an `opt` or a repetition's copy fails, the arena is cut
+    back to where it stood before it.
+  - **The memo arena** is separate and only grows. A rule that succeeds
+    copies its result's range into it, once, and its entry holds that
+    range, its end position and its frame (above). A cut of the working
+    arena therefore never reaches an entry's nodes.
+  - **A memo hit** copies the entry's whole range, every descendant
+    included, onto the working arena. So a parent's children stay
+    contiguous, and the finished tree is never larger than what was
+    copied. With `e` `[ "opt" "x" ]`, `[ "rep" [ "ref" "e" ] 0 3 ]` on the
+    empty text makes three `e` nodes, as pest's `e{0,3}` does, measured
+    on 2.9.4.
+  - **What `nodes` counts** **[D325]**. Every node written to either
+    arena counts against `peg.bound.nodes`: those of alternatives later
+    abandoned, the memo's copies, and a hit's copies. `peg.match`, which
+    answers no tree, runs the same engine and counts the same nodes. So a
+    parse holds at most `nodes` nodes in its arenas and `memo` memo
+    entries, and the finished tree, the values it becomes and any walk of
+    it are bounded by `nodes` too, whatever the grammar. A grammar that
+    doubles its tree at each of sixty rules is refused at `nodes`, where
+    sharing descendants would have built a tree of 2⁶⁰ leaves from a few
+    hundred entries.
   - **Time.** Each key is evaluated at most once, so a parse makes at most
-    rules × (length + 1) × 6 rule evaluations. That does not make it
+    rules × (length + 1) × 4 rule evaluations, each besides the copying
+    that `nodes` bounds. That does not make it
     linear. A rule's own expression is not memoised inside it, so a
     repetition in a rule evaluated at every position can scan to the end
     each time:
@@ -1154,14 +1278,13 @@ enters `UNVARIED` (§S3).
     linear parse puts what it repeats in rules of its own, which the memo
     then covers.
   - Each entry is kept for the length of the parse. The memo and the
-    arena are dropped when the word returns. Both are flat `Vec`s whose
-    entries refer to each other by index, so dropping them never recurses,
-    however deep the tree.
+    arenas are dropped when the word returns. All are flat `Vec`s whose
+    entries refer to each other by index or by position, so dropping them
+    never recurses, however deep the tree.
 - **No Rust recursion** **[Q8]**. The engine is a loop over an explicit
   stack on the heap. Its depth is the number of rules and expressions open
-  at once. The tree is built on the same stack, and so is everything else
-  the RFC does over a grammar or a tree: the check (§S5), the cache's hash
-  (below) and the walk (§S7). Dropping and rendering a deep tree are
+  at once. The check (§S5), the cache's hash and equality (below) and the
+  walk (§S7) each run on a heap stack of their own. Dropping and rendering a deep tree are
   already iterative (F115, F119).
 - **Bounds.** Each is refused as `<NAME> returns: the <name> bound of <n>
   was passed`, by the parse, the check or the walk, whichever passed it.
@@ -1170,7 +1293,7 @@ enters `UNVARIED` (§S3).
   | Bound | Default **[P13]** | Counts |
   |---|---|---|
   | `input` | 16 777 216 | characters of `s`, checked before parsing |
-  | `nodes` | 1 048 576 | nodes the engine creates, abandoned and memoised ones included (above), the same default as `pipe.bound`'s (`os.rs`, `DEFAULT_PIPE_BOUND`) |
+  | `nodes` | 1 048 576 | nodes written to the arenas, abandoned ones and every copy included (above), the same default as `pipe.bound`'s (`os.rs`, `DEFAULT_PIPE_BOUND`) |
   | `memo` | 4 194 304 | memo entries |
   | `depth` | 65 536 | the engine's stack, the check's, and the walk's |
 
@@ -1192,6 +1315,14 @@ enters `UNVARIED` (§S3).
   visited in their `BTreeMap` order, so equal grammars hash alike however
   they were built. A hit is confirmed by structural equality with the
   stored grammar, so a collision cannot answer another grammar's check.
+  - **Exact, not coercing.** The hash and the equality cover each value's
+    kind and payload exactly, with no conversion between kinds. So `[ "rep"
+    e 4.0 4 ]`, whose FLOAT minimum the check refuses, never equals a
+    cached `[ "rep" e 4 4 ]`.
+  - **What enters the cache.** A grammar enters it when its check passes,
+    whether `peg.check` or a parse ran the check. A grammar that fails is
+    not cached; each word that receives it checks it again and answers the
+    same problems.
   D30's `Hash` is not used, because it hashes a MAP by identity
   (§"Current behaviour").
   - **A hit answers as the check would.** Each entry keeps, beside the
@@ -1263,13 +1394,29 @@ MAP.
   - **A lambda that dropped the recorded stack** (`drop_stack`) has also
     changed the current stack, since dropping the current stack moves the
     ring (`crates/bund2-interp/src/stacks.rs`, `drop_named`). It is refused
-    as "changed the current stack". No stack is made anew to restore: the
-    stacks are left as the lambda left them.
+    as "changed the current stack", unless it made a stack of that name
+    current again (below). No stack is made anew to restore: the stacks
+    are left as the lambda left them.
 
 `string.regex.replace.with` follows the same contract, and its answer must
-also be a STRING. An answer of another kind, at the right depth, is refused
-as `the action's answer is <kind>, not a STRING`, and that answer is
-removed, so the recorded stack is `d` deep again, as P23 leaves it.
+also be a STRING. It has no rule to name, so its four refusals, after
+`STRING.REGEX.REPLACE.WITH returns: `, are:
+
+- `the lambda changed the current stack`;
+- `the lambda took values it was not given`;
+- `the lambda left <n> values`;
+- `the lambda's answer is <kind>, not a STRING`.
+
+After the last, the answer is removed, so the recorded stack is `d` deep
+again, as P23 leaves it.
+
+**"The same stack" means the same name.** Bund's stacks are addressed by
+name, and the check compares the current stack's name with the recorded
+one. A lambda that drops the recorded stack, makes a new stack of the
+same name, makes it current and leaves `d + 1` values there passes the
+check: `drop_named` gives a fresh name only when the ring empties
+(`crates/bund2-interp/src/stacks.rs`, `drop_named`). What it leaves is
+then the answer, as for any lambda that leaves the right depth.
 
 The walk is a loop over a heap stack, bounded by `peg.bound.depth`. A
 value of `a` that is not a lambda is refused before the walk starts, as
@@ -1436,7 +1583,10 @@ differences, each chosen; criterion 10 allows exactly these.
 | Other problems in a left-recursive grammar | cut where a path revisits a rule, so they depend on the path | the least fixed point (§S5) | a per-rule answer; the grammar is refused either way |
 | A deep text | refused once less than 64 KiB of native stack remains | accepted within `depth`, on the heap (§S6) | the bound is the program's to set |
 | The implicit skip in an error | `expected WHITESPACE`, naming the rule | not shown **[P25]** | an error at a token boundary names the token |
-| A failed negative lookahead in an error | the rules that matched inside it, tracked on success (`pest-2.9.4/src/parser_state.rs:799-806`) and shown as `unexpected …; expected …` (`pest-2.9.4/src/error.rs:584-591`); with nothing tracked, `unknown parsing error` (`:592`) | `not "<text>"` in the expected set **[P24]**, which is never empty (§S6) | it names the text, and keeps `peg.try`'s keys (D323) |
+| A failed negative lookahead in an error | the rules that matched inside it, tracked on success (`pest-2.9.4/src/parser_state.rs:799-806`) and shown as `unexpected …; expected …` (`pest-2.9.4/src/error.rs:584-591`); with nothing tracked, `unknown parsing error` (`:592`) | `not "<text>"` in the expected set, cut at 32 characters **[P24, D327]**, which is never empty (§S6) | it names the text, and keeps `peg.try`'s keys (D323) |
+| A positive lookahead in an error | the rules attempted inside it, whether it succeeds or fails (`:842`, `:949-953`) | only an `and` that fails adds its body's failures **[D327]** | an error never points past the real failure because of a lookahead that succeeded |
+| A `not` inside a `not` | the lookahead flips back to positive (`:1463-1473`), so its body's rules are tracked | its body adds nothing, like any `not`'s **[P26]** | one rule for every `not` |
+| Two equal problems at two places | two errors, one per source span (`pest_meta-2.9.4/src/validator.rs:516-518`) | one string (§S5) | a grammar here has no spans to tell them apart |
 
 ## Preservation analysis
 
@@ -1456,6 +1606,7 @@ differences, each chosen; criterion 10 allows exactly these.
 | `bund2-syntax`'s whitespace | **Changed to the reference's** (F234, FIX). Programs separating terms with U+00A0, U+2003 or another non-grammar space stop parsing, as on the reference. That holds wherever `bund2_syntax::parse` is called: scripts, `bund2 check`, the REPL, and every word that parses a run-time string (F116's path), so code a program builds with such a space, `160 char.from_code` once M1 lands, is refused too. The same reach applies to F232's row. |
 | `bund2-syntax`'s S1 and F63 deviations, F49, F50, F51, F61, `MAX_NESTING` | **Preserved exactly.** §S9's test lists the files they affect. |
 | `os::Context` | **Extended** by four bound fields (§S6). |
+| A parse's memory and the finished tree | **New**, and bounded by `nodes`: every node written to the working or the memo arena counts, a memo hit copies its whole subtree, so the tree, the values it becomes and any walk of it are bounded by `nodes` too (§S6). A parse's time is not bounded: it is polynomial in the text, and a grammar of shared values can make it exponential in the grammar's size (§S5). |
 | Memory a thread holds | **Extended** by two caches, per thread **[P22]**: at most 64 compiled patterns (§S4) and 16 checked grammars (§S6). Each bounds the number of entries, not their size, so a thread keeps up to 16 grammars of any size alive after the program and its VM have dropped them. A VM spawned on its own thread starts with both empty; two VMs an embedder runs on one thread share them. Neither changes an answer or a refusal: a grammar hit is refused at `depth` where its check would be (§S6). |
 | `bund2_api::Vm` | **Unchanged** **[P22]**. The caches are `thread_local!`s in `bund2-stdlib`, so the trait gains no method and `bund2-api` names no `fancy_regex` type. Sharing them is unobservable, unlike `Vm::rng`'s generator, which is why that one is per VM (§S4). P22's alternative, a defaulted `Vm` method, would extend this embedder-facing trait beside `os::Context`. |
 | Unicode versions | **New**: the class words follow the toolchain's `std`, and `LETTER` and `SYMBOL` follow pest 2.9.4's Unicode 18.0.0 (§S3). The two can disagree on a recently assigned character, and the doc comments say so. |
@@ -1613,7 +1764,8 @@ grammars and are checked when M4 ships them. Criterion 13 is M4's.
    - The left-recursion texts are pinned by hand against `pest_meta`'s
      source and tests (`validator.rs:656-657`, `:1794`, `:1810`, `:1817`),
      since `pest_derive` refuses a left-recursive grammar at compile time
-     and no test crate holding one would build.
+     (`pest_generator-2.9.4/src/lib.rs:113`, whose `consume_rules` runs
+     `validate_ast`) and no test crate holding one would build.
    - `peg.parse` refuses each bad grammar with the first problem in
      `peg.check`'s order.
 10. **Parsing.**
@@ -1644,8 +1796,20 @@ grammars and are checked when M4 ships them. Criterion 13 is M4's.
       ] ] }` on `x` is refused as `line 1, column 1: expected not "x"`, and
       `peg.try` answers `position` 0 and `expected` `[ "not \"x\"" ]`. A
       `[ "seq" [ "and" "ab" ] [ "class" "ANY" ] ]` on `ax` fails at column
-      1 with `expected "ab"`. A `not` inside a `not` records as pest's
-      flipped state says.
+      1 with `expected "ab"`.
+    - **Which lookaheads record** **[D327]**. `[ "seq" [ "and" [ "star" [
+      "class" "ANY" ] ] ] "a" "b" ]` on `ax` fails at column 2 with
+      `expected "b"`: the successful `and` adds nothing. `[ "seq" [ "not" [
+      "not" "x" ] ] [ "class" "ANY" ] ]` on `y` fails at column 1 with
+      `expected not ""` **[P26]**. `[ "not" [ "star" [ "class" "ANY" ] ] ]`
+      ahead of a 100-character text shows the first 31 characters and `…`
+      in its quotes.
+    - **The memo cannot change an error.** `{ "WHITESPACE" [ "chars" " " ]
+      "s" [ "seq" "a" [ "ref" "WHITESPACE" ] ] }` on `a`, where the skip
+      reaches `WHITESPACE` at 1 before the `ref` does, fails at column 2
+      with `expected " "`, as it does with the memo disabled in a unit
+      test. For each fixed case of this criterion, that test also asserts
+      the same error with the memo disabled.
     - **The skip** **[P25]**. With `WHITESPACE` `[ "chars" " " ]`, `[ "seq"
       [ "class" "SOI" ] "a" [ "opt" [ "seq" "b" "c" ] ] [ "class" "EOI" ]
       ]` on `a b` fails at column 4 with `expected "c"`, where pest says
@@ -1669,16 +1833,24 @@ grammars and are checked when M4 ships them. Criterion 13 is M4's.
       node, and skipping inside `plus` and `rep` behave as §S5 says, with
       one fixed case each. A grammar with `WHITESPACE` and no `SOI` or
       `EOI` items refuses `"a b "` (§S8's README).
+    - **`rep` and the skip.** With `WHITESPACE` `[ "chars" " " ]`, `[ "rep"
+      [ "opt" "x" ] 0 3 ]` and `[ "rep" [ "opt" "x" ] 2 2 ]` each accept `"
+      x"`, as pest's `"x"{0,3}` and `("x"?){2}` do, and with `e` `[ "opt"
+      "x" ]`, `[ "rep" [ "ref" "e" ] 0 3 ]` on `" x"` makes three `e` nodes
+      at 0..0, 1..2 and 2..2, as pest's `e{0,3}` does (all measured on
+      2.9.4).
     - **`rep`'s fixed point.** `[ "rep" [ "opt" "x" ] 0
       9223372036854775807 ]` passes the check and parses `xx`, with an
       instrumented count of three copies. `[ "rep" [ "opt" "x" ]
       9223372036854775807 9223372036854775807 ]` and `[ "rep" "" 1000000000
-      1000000000 ]` each parse the empty text in one copy. With `k` `"a"`,
+      1000000000 ]` each parse the empty text in one copy, in a grammar with
+      no `WHITESPACE` or `COMMENT`. With `k` `"a"`,
       `[ "rep" [ "opt" [ "seq" [ "ref" "k" ] "z" ] ] 0 9223372036854775807
-      ]` stops after one copy on `a` and fails at once, not at `nodes`.
+      ]` stops after one copy on `a`, in the same kind of grammar, and
+      fails at once, not at `nodes`.
       With `e` `[ "opt" "x" ]`, `[ "rep" [ "ref" "e" ] 0 3 ]` on the empty
       text makes three `e` nodes, two of them memo-hit copies, as pest's
-      `e{0,3}` does (`unroller.rs:42-49`); with `max` 9223372036854775807
+      `e{0,3}` does (`unroller.rs:50-63`); with `max` 9223372036854775807
       the same parse is refused at `nodes`.
     - **Refusal order.** A wrong-kind operand beside a bad grammar is
       refused for the operand; a text past `input` beside a bad grammar
@@ -1700,7 +1872,7 @@ grammars and are checked when M4 ships them. Criterion 13 is M4's.
     things:
     - each `(rule, position, atomic, lookahead)` key is evaluated at most
       once;
-    - the memo never holds more than rules × (length + 1) × 6 entries.
+    - the memo never holds more than rules × (length + 1) × 4 entries.
 
     No wall-clock bound is asserted, and none is claimed (§S6).
     - **Memory is bounded by the bounds.** The engine's arena entry and
@@ -1845,6 +2017,21 @@ the record.
 |---|---|---|---|
 | **P24** | What a failed lookahead shows (the fourth review's D3: `[ "seq" [ "not" "x" ] [ "class" "ANY" ] ]` on `x` records nothing, so the error has no position or form) | **A.** pest's lookahead state (none, positive, negative, with `not` flipping it). Failures inside an `and` are recorded, as pest records rules in a positive lookahead; a `not` whose body matched records `not "<text>"` at its position. Every failed parse then records something, and the memo key's lookahead takes three values (§S6). **B.** Nothing inside any lookahead is recorded; a parse that records nothing fails at position 0 with an empty expected set, `line 1, column 1: no match`, as pest answers `unknown parsing error`. **C.** A, but a failed `not` is shown as pest shows it, `unexpected "<text>"; expected …`, which needs an `unexpected` key in `peg.try`'s MAP and amends D323 | **A** |
 | **P25** | Whether the implicit `WHITESPACE` and `COMMENT` skip's failures are shown (the fourth review's A3) | **A.** Not recorded: an error at a token boundary names the token, and §S10 lists the difference. **B.** Recorded by rule, as pest does, so `expected "c" or WHITESPACE`. **C.** Recorded by terminal, as revision 5 read, so every boundary in `bund_grammar` lists `" "`, `"\t"`, `"\n"` and `"\r"` | **A** |
+
+**The fifth review's D6 and D7, ruled by D327** (2026-12-24), both as
+recommended. Amends D326 P24.
+
+| | Choice | Ruled | Alternatives |
+|---|---|---|---|
+| **D6** | What `not "<text>"` shows | **A.** The text its body matched, cut at 32 characters and marked `…` as `truncate` marks a cut; an empty match shows `not ""` (§S6) | **B.** A, with a `ref` body shown as `not <rule>`. **C.** The body as an expression |
+| **D7** | Which `and`s add their body's failures | **A.** Only one that fails; each memo entry keeps its own frame, so the memo cannot change an error (§S6) | **B.** Every `and`, as P24 was ruled. **C.** None; a failed `and` records one form |
+
+**Author's choice added by revision 7: RESOLVED** by D328, 2026-12-24, as
+recommended. Each passage that depends on it is marked.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **P26** | A `not` inside a `not`. D326's P24 named pest's lookahead state, in which a `not` inside a `not` is positive again (`parser_state.rs:1463-1473`), so its body's failures would be recorded. Under D327's frames that means passing failures out of a frame the outer `not` discards | **A.** One rule for every `not`: its body's frame is discarded wherever it is, and a failed `not` adds only `not "<text>"`. So `[ "not" [ "not" "x" ] ]` on `y` gives `expected not ""` (§S6). **B.** pest's flip: a `not` directly inside a `not` passes its body's frame out as an `and` that failed would, through the outer `not`, so the same case gives `expected "x" or not ""` | **A** |
 
 **Not grounded**: none.
 

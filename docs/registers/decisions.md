@@ -20729,3 +20729,22 @@ can point past the real one (D7).
 |---|---|---|---|
 | **D6** | What `not "<text>"` shows | **A** the text the body matched, cut at 32 characters and marked `…` as `bund2-value`'s `truncate` marks a cut, counted before escaping; an empty match shows `not ""`. **B** A, with a `ref` body shown as `not <rule>`. **C** the body as an expression, not the text it matched | **A** |
 | **D7** | Which `and`s record their body's failures | **A** only an `and` that fails; a successful one adds none. Each memo entry keeps its own farthest failure, position and forms, and a hit passes it on to whatever is collecting, so the memo cannot change an error. **B** every `and`, as P24 was ruled, with the consequence stated. **C** none inside an `and`; a failed `and` records one form at its position | **A** |
+
+## D328 — RFC-0027's author's choice P26: a `not` inside a `not`
+
+**Raised 2026-12-24** by RFC-0027 revision 7's Open questions, in
+answering the fifth review (`docs/rfc/reviews/RFC-0027-review-2026-12-24.md`).
+D326's P24 named pest's lookahead state, in which a `not` inside a `not` is
+positive again, so its body's failures would be recorded; under D327's
+frames that means passing failures out of a frame the outer `not` discards.
+Set out in the RFC's §S6 and §S10.
+
+- Blocks: RFC-0027
+- Depends on: D326 (P24), D327 (D6, D7)
+- Amends: D326 P24
+- Status: **RESOLVED** by the repository owner, 2026-12-24, as
+  recommended: "A". Ruling this does not accept RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **P26** | What a `not` inside a `not` records | **A** one rule for every `not`: its body's frame is discarded wherever it is, and a failed `not` adds only `not "<text>"`, so `[ "not" [ "not" "x" ] ]` on `y` gives `expected not ""`; listed in §S10. **B** pest's flip: a `not` directly inside a `not` passes its body's frame out through the outer one, so the same case gives `expected "x" or not ""` | **A** |
