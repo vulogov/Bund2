@@ -20769,3 +20769,22 @@ a hang `?try` cannot catch, against D39's reasoning (D7).
 |---|---|---|---|
 | **D1** | How a memo entry holds a rule's nodes | **A** subtrees shared: each node is written once and holds its rule, start, end, subtree size and a range of child indices in an append-only list; a memo entry refers to its node, and a hit appends that index to the caller's children and counts the subtree's whole size against `nodes`, as D325 counts every copy; the tree is expanded only when turned into values, within that bound; writing it is linear in the nodes created. **B** keep the copies and raise P13's `nodes` default. **C** a hit re-runs the rule to rebuild its nodes. **D** a hit counts only its top node | **A** |
 | **D7** | Whether a parse's time is bounded | **A** memoise a compiled expression held in two or more places. **B** refuse at check time a grammar whose expanded size passes a bound. **C** a step bound, `peg.bound.steps`: every expression evaluation counts one step, refused with the bounds' text, raisable by the program and catchable by `?try`, deterministic; default 1 073 741 824 (2³⁰). **D** no bound, with the reason stated against D39 | **C** |
+
+## D330 — RFC-0027's author's choices P27, P28 and P29
+
+**Raised 2026-12-24** by RFC-0027 revision 8's Open questions, in answering
+the sixth review (`docs/rfc/reviews/RFC-0027-review-2026-12-24-r2.md`, D3,
+D5 and U2). Each is set out in the RFC, with the sections it governs (§S5,
+§S6, §S10).
+
+- Blocks: RFC-0027
+- Depends on: D36, D327 (D6), D329 (D7)
+- Amends: D329 D7 (the check's work counts against `steps`)
+- Status: **RESOLVED** by the repository owner, 2026-12-24, every choice
+  as recommended: "A". Ruling these does not accept RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **P27** | Which rules a left-recursive grammar names | **A** the search runs over the least fixed point's graph, each rule entered once per search; where that names other rules or chains than pest's per-path answer (`s = { m }`, `m = { p ~ s \| "" }`, `p = { m }` also names `s`), §S10 lists it. **B** pest's per-path answer at each `seq`, exponential in the worst case | **A** |
+| **P28** | Bounding the check | **A** the check counts each expression and rule it visits against `peg.bound.steps`, apart from the parse's count, and a left-recursion chain of more than 32 rules is shown as its first 31, then `… -> <r>`. **B** one string per cyclic component, with the chain cut. **C** every chain whole, the time and answer stated | **A** |
+| **P29** | Bounding every shown name | **A** a rule's name, an operator, a class name, a range bound and a literal, wherever a problem or a refusal shows one, are cut at 32 characters and marked `…`, as D327 cuts a `not`'s text. **B** cut only in refusals, whole in `peg.check`'s LIST and `peg.try`'s `expected`. **C** shown whole, as pest shows them | **A** |
