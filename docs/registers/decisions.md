@@ -20748,3 +20748,24 @@ Set out in the RFC's §S6 and §S10.
 | | Choice | Options | Ruled |
 |---|---|---|---|
 | **P26** | What a `not` inside a `not` records | **A** one rule for every `not`: its body's frame is discarded wherever it is, and a failed `not` adds only `not "<text>"`, so `[ "not" [ "not" "x" ] ]` on `y` gives `expected not ""`; listed in §S10. **B** pest's flip: a `not` directly inside a `not` passes its body's frame out through the outer one, so the same case gives `expected "x" or not ""` | **A** |
+
+## D329 — RFC-0027's sixth-review D1 and D7: memo nodes and a step bound
+
+**Raised 2026-12-24** by the sixth review of RFC-0027
+(`docs/rfc/reviews/RFC-0027-review-2026-12-24-r2.md`, D1 and D7). Revision
+7 has a rule that succeeds copy its whole subtree into the memo arena, so
+every ancestor copies its descendants again and `nodes` grows as the
+square of the tree's depth (D1); and a grammar that passes the check can
+take 2⁶⁴ steps, or polynomial time on the whole `input` bound, to parse,
+a hang `?try` cannot catch, against D39's reasoning (D7).
+
+- Blocks: RFC-0027
+- Depends on: D39, D316 (Q8), D325
+- Amends: D316 Q8 (a fifth bound), P13 (its default)
+- Status: **RESOLVED** by the repository owner, 2026-12-24, both as
+  recommended: "D1: A; D7:C". Ruling these does not accept RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **D1** | How a memo entry holds a rule's nodes | **A** subtrees shared: each node is written once and holds its rule, start, end, subtree size and a range of child indices in an append-only list; a memo entry refers to its node, and a hit appends that index to the caller's children and counts the subtree's whole size against `nodes`, as D325 counts every copy; the tree is expanded only when turned into values, within that bound; writing it is linear in the nodes created. **B** keep the copies and raise P13's `nodes` default. **C** a hit re-runs the rule to rebuild its nodes. **D** a hit counts only its top node | **A** |
+| **D7** | Whether a parse's time is bounded | **A** memoise a compiled expression held in two or more places. **B** refuse at check time a grammar whose expanded size passes a bound. **C** a step bound, `peg.bound.steps`: every expression evaluation counts one step, refused with the bounds' text, raisable by the program and catchable by `?try`, deterministic; default 1 073 741 824 (2³⁰). **D** no bound, with the reason stated against D39 | **C** |
