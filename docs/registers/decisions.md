@@ -20788,3 +20788,28 @@ D5 and U2). Each is set out in the RFC, with the sections it governs (§S5,
 | **P27** | Which rules a left-recursive grammar names | **A** the search runs over the least fixed point's graph, each rule entered once per search; where that names other rules or chains than pest's per-path answer (`s = { m }`, `m = { p ~ s \| "" }`, `p = { m }` also names `s`), §S10 lists it. **B** pest's per-path answer at each `seq`, exponential in the worst case | **A** |
 | **P28** | Bounding the check | **A** the check counts each expression and rule it visits against `peg.bound.steps`, apart from the parse's count, and a left-recursion chain of more than 32 rules is shown as its first 31, then `… -> <r>`. **B** one string per cyclic component, with the chain cut. **C** every chain whole, the time and answer stated | **A** |
 | **P29** | Bounding every shown name | **A** a rule's name, an operator, a class name, a range bound and a literal, wherever a problem or a refusal shows one, are cut at 32 characters and marked `…`, as D327 cuts a `not`'s text. **B** cut only in refusals, whole in `peg.check`'s LIST and `peg.try`'s `expected`. **C** shown whole, as pest shows them | **A** |
+
+## D331 — RFC-0027's seventh-review D1 and D6: the form arena, and capping `expected`
+
+**Raised 2026-12-25** by the seventh review of RFC-0027
+(`docs/rfc/reviews/RFC-0027-review-2026-12-25.md`, D1 and D6). The form
+arena is bounded only at twice `steps`, 2³¹ entries at the default, so a
+parse inside every default bound can abort on allocation (D37); and a
+refusal's `expected` set, and `peg.try`'s `expected` LIST, have no cap on
+the number of forms (D36).
+
+- Blocks: RFC-0027
+- Depends on: D36, D37, D323, D327, D329, D330 (P29)
+- Amends: D329 D7 (frames no longer refer into a form arena bounded by
+  `steps`), D323 (`peg.try`'s `expected` holds at most 16 forms and `"…"`)
+- Status: **RESOLVED** by the repository owner, 2026-12-25, both as
+  recommended. Ruling these does not accept RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **D6** | Capping the expected forms | **A** at most 16 forms are shown, the first 16 in code-point order, followed by `…` when there are more: the refusal ends `, …`, and `peg.try`'s `expected` holds the 16 STRINGs and then `"…"`, which sorts last since every form begins with an ASCII character; `peg.try`'s keys are unchanged. **B** the same cap with a count, `and <n> more`, which needs the whole set. **C** the whole set kept, only the refusal's text cut by length. **D** no cap, as pest shows every form | **A** |
+| **D1** | The form arena's memory | **A** a frame holds its position and at most 16 forms, the 16 first in code-point order, which is exact since the 16 smallest of a union are the 16 smallest of its sides' 16 smallest; the form arena is removed, each memo entry stores its frame once and the engine's stack holds the open ones, so forms' memory is at most (`memo` + `depth`) × 16; a merge compares at most 16 shown forms of at most 32 characters, worked out when the grammar is compiled, and the memo still cannot change an error (D327). Requires D6 A. **B** the arena kept, its entries counted against a sixth bound, `peg.bound.forms`, default 16 777 216. **C** the arena kept, its entries counted against `nodes`. **D** `steps`' default lowered to about 2²⁶ | **A** |
+
+Not a choice: a `chars` operand shown in `expected` is cut at 32
+characters and marked `…`, as P29 already asks of every shown string
+(D330).
