@@ -20813,3 +20813,24 @@ the number of forms (D36).
 Not a choice: a `chars` operand shown in `expected` is cut at 32
 characters and marked `…`, as P29 already asks of every shown string
 (D330).
+
+## D332 — RFC-0027's eighth-review D3 and C1: the error frames' memory, and where a left-recursion chain is cut
+
+**Raised 2026-12-26** by the eighth review of RFC-0027
+(`docs/rfc/reviews/RFC-0027-review-2026-12-26.md`, D3 and C1). Frames of
+16 forms in every memo entry make the worst case about 1–1.6 GiB at the
+default bounds, with nothing to stop the allocation aborting (D37); and
+D330's P28 text, "a chain of more than 32 rules", was read by revision 9 as
+more than 32 names without a ruling.
+
+- Blocks: RFC-0027
+- Depends on: D37, D316 (Q8), D317 (P13), D327, D329, D330 (P28), D331
+- Amends: D331 D1 (a memo entry keeps only the forms it recorded, each
+  counted against `memo`), D330 P28 (the cut is at more than 32 names)
+- Status: **RESOLVED** by the repository owner, 2026-12-27, both as
+  recommended. Ruling these does not accept RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **D3** | Bounding the error frames' memory | **A** a memo entry keeps a range of one shared, growing list of forms, holding only the forms its frame recorded, at most 16; each stored form counts one against `peg.bound.memo`, as an entry does, so the memo and its forms together are bounded by `memo`, about 200 MiB at the default; the open frames on the engine's stack keep 16 slots each, bounded by `depth`; the frames stay exact, the count deterministic, and the memo still cannot change an error (D327); the `memo` bound counts "memo entries and the forms they keep". **B** 16 forms in every entry, the size stated, every allocation reserved with `try_reserve` and refused when it fails, which depends on the machine's memory. **C** 16 in every entry and `memo`'s default lowered to 524 288, amending P13 | **A** |
+| **C1** | Where a long left-recursion chain is cut | **A** D330 as written, more than 32 rules: a 32-rule cycle shown whole with 33 names, a 33-rule cycle cut to 32. **B** more than 32 names: a chain of a cycle of 32 rules or more is shown as its first 31 names, then ` -> … -> <r>`, so no chain shows more than 32 names, e.g. a 40-rule cycle shows `r0 -> r1 -> ` and so on to `r30`, then ` -> … -> r0`. **C** more than 32 rules, keeping the first 32, so up to 33 names | **B** |
