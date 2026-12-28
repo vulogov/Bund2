@@ -20834,3 +20834,26 @@ more than 32 names without a ruling.
 |---|---|---|---|
 | **D3** | Bounding the error frames' memory | **A** a memo entry keeps a range of one shared, growing list of forms, holding only the forms its frame recorded, at most 16; each stored form counts one against `peg.bound.memo`, as an entry does, so the memo and its forms together are bounded by `memo`, about 200 MiB at the default; the open frames on the engine's stack keep 16 slots each, bounded by `depth`; the frames stay exact, the count deterministic, and the memo still cannot change an error (D327); the `memo` bound counts "memo entries and the forms they keep". **B** 16 forms in every entry, the size stated, every allocation reserved with `try_reserve` and refused when it fails, which depends on the machine's memory. **C** 16 in every entry and `memo`'s default lowered to 524 288, amending P13 | **A** |
 | **C1** | Where a long left-recursion chain is cut | **A** D330 as written, more than 32 rules: a 32-rule cycle shown whole with 33 names, a 33-rule cycle cut to 32. **B** more than 32 names: a chain of a cycle of 32 rules or more is shown as its first 31 names, then ` -> … -> <r>`, so no chain shows more than 32 names, e.g. a 40-rule cycle shows `r0 -> r1 -> ` and so on to `r30`, then ` -> … -> r0`. **C** more than 32 rules, keeping the first 32, so up to 33 names | **B** |
+
+## D333 — RFC-0027's tenth-review D1: the memo's real size at the default bounds
+
+**Raised 2026-12-28** by the tenth review of RFC-0027
+(`docs/rfc/reviews/RFC-0027-review-2026-12-28.md`, D1). D332 D3 A was ruled
+on "about 200 MiB at the default". Revision 11 states a memo entry as at
+most 80 bytes, 320 MiB, "and the hash map's own overhead besides". That
+overhead is the larger part. A hashbrown map holding 4 194 304 entries
+keeps 8 388 608 buckets of 81 bytes, about 648 MiB, and about 972 MiB
+while it grows, with the old and new tables both alive. The pending stack,
+the child list, the node arena and the text add about 430 MiB more. So a
+parse at the default bounds can hold more than a gigabyte, the scale D332
+was raised to settle.
+
+- Blocks: RFC-0027
+- Depends on: D37, D317 (P13), D329, D331, D332
+- Amends: D332 D3 (its figure, not its choice)
+- Status: **RESOLVED** by the repository owner, 2026-12-28, as
+  recommended. Ruling this does not accept RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **D1** | The memo's memory at the default bounds | **A** D332 D3 A is confirmed at its true figure: the RFC states the worst case at the default bounds, about 1 GiB with the hash map's load factor and growth and the engine's other buffers, in bytes, with nothing in the engine changed; a program that cannot spend that lowers `memo` and `nodes`. **B** memo entries in chunked storage that never moves, the map holding a key and a 4-byte index, about 0.7 GiB. **C** `memo`'s default lowered to 1 048 576, amending P13, about a quarter of the memory | **A** |
