@@ -1,6 +1,25 @@
 # RFC-0027: Strings, and parsing expression grammars
 
-- Status: **Draft** (2026-12-26), revision 9.
+- Status: **Draft** (2026-12-27), revision 10.
+- Revision 10 answers the eighth review
+  (`docs/rfc/reviews/RFC-0027-review-2026-12-26.md`):
+  - It takes D332: a memo entry stores only the forms its frame recorded,
+    each counted against `memo`, so the memo and its forms are bounded by
+    `memo` (D3); and a left-recursion chain of more than 32 names is shown
+    as its first 31, then ` -> … -> <r>` (C1).
+  - A farther frame replaces the one it is merged into, mark included,
+    and merging into a frame that recorded nothing copies the frame merged
+    (D1).
+  - Splices, and a parse's tree, can nest deeper than `depth`, since a
+    memo hit brings in what another chain of rules built. Expanding them
+    and turning the tree into values are bounded by `nodes` + `memo`
+    instead, and a walk of such a tree can be refused at `depth` (D2).
+  - A frame keeps forms by their shown text (D4), compared on the cut text
+    before escaping (A3) and read from the text held as characters (A2),
+    and a form's size is stated (A1).
+  - It corrects I1 and I2, the header's and §S5's claims of C2–C4, the
+    analyses' count (A4), the doubling grammar's 195 heap values, the
+    skip's criterion, the forms' criterion and two Preservation rows.
 - Revision 9 answers the seventh review
   (`docs/rfc/reviews/RFC-0027-review-2026-12-25.md`):
   - It takes D331: a frame holds its position and at most 16 forms, the
@@ -15,8 +34,9 @@
     holds them, and a shared value's height is kept, so sharing changes
     neither a problem nor a depth refusal (D3).
   - The left-recursion search and the components pass run over the
-    compiled graph, each vertex entered once and each edge counted as a
-    step (D4); the analyses propagate over compiled expressions, so they
+    compiled graph, the components pass entering each vertex once and
+    each search each rule once, every vertex entered and edge examined
+    counted as a step (D4); the analyses propagate over compiled expressions, so they
     are linear in the grammar's distinct values (D5).
   - It states that the skip counts steps (A1) and that an empty frame
     merges nothing (A3), and corrects W1–W4, the criteria, the
@@ -186,6 +206,9 @@
 - **Rulings: D331, D1 and D6**, the seventh review's two choices.
   **RESOLVED** by the repository owner on 2026-12-25, both as recommended.
   It amends D323 and D329. Marked **[D331]**.
+- **Rulings: D332, D3 and C1**, the eighth review's two choices.
+  **RESOLVED** by the repository owner on 2026-12-27, both as recommended.
+  It amends D330 P28 and D331 D1. Marked **[D332]**.
 - Reference SHA: `reference/Bund` 21b40b0213a7,
   `reference/bund_language_parser` 80377728f45b,
   `reference/rust_multistackvm` 4605832678d4, `reference/rust_dynamic`
@@ -1053,7 +1076,10 @@ by a source span.
 **Every shown name is cut** **[P29]**. A rule's name, an operator, a class
 name, a range bound and a `chars` operand, wherever a problem or a refusal
 in §S5, §S6 or §S7 shows one, is cut at 32 characters and marked `…`, as a
-failed `not`'s text is (§S6), counting before quoting. So no problem and no
+failed `not`'s text is (§S6), counting before quoting. Cut at 32
+characters means 32 in all, the mark included: a longer string shows its
+first 31 characters, then `…`, as `bund2-value`'s `truncate` cuts one
+(`crates/bund2-value/src/lib.rs`, `truncate`). So no problem and no
 refusal grows with the grammar's strings, as D36 asks of a diagnostic, and
 an error shows at most 16 forms (§S6) **[D331]**. pest shows them whole
 (`validator.rs:205`, `format!("rule {name} is undefined")`, and `:656-659`,
@@ -1138,11 +1164,14 @@ the span's text and the whole chain); §S10 lists it.
     catch it (D39).
   - **Its answer.** A chain names the rules from `<r>` back to `<r>`, so a
     cycle of `N` rules names `N + 1`. A chain of more than 32 names, from a
-    cycle of 32 rules or more, is shown as its first 31 names, then `… ->
-    <r>`, so each string shows at most 32 names and the answer grows with
-    the rules, not their square **[P28]**. A cycle of `N` rules answers
-    `N` strings, as pest does: its search runs from every rule
-    (`validator.rs:714-720`).
+    cycle of 32 rules or more, is shown as its first 31 names, then ` -> …
+    -> <r>`: a cycle of 40 rules from `r0` shows `r0 -> r1 -> ` and so on
+    to `r30`, then ` -> … -> r0`. So each string shows at most 32 names,
+    and the answer grows with the rules, not their square **[P28,
+    D332]**. A cycle of `N` rules answers `N` strings, as pest does: its
+    search runs from every rule (`validator.rs:714-720`), each giving at
+    most one string (`:717`), and exactly the rules on a cycle report
+    (`:645`, `:666-670`, "Only from rules on a cycle" above).
   - **The stacks' depth.** The components pass and each search are
     depth-first walks whose heap stacks hold the vertices on their path,
     and each counts them against `peg.bound.depth` like the check's other
@@ -1151,11 +1180,13 @@ the span's text and the whole chain); §S10 lists it.
     refused at `depth` however shallow each rule is, whether or not the
     path closes a cycle. A bare `ref` rule puts two vertices on the path,
     the rule and its `ref`.
-- **The analyses are a least fixed point, per rule.** pest's re-walk a
-  rule on every path that reaches it (§"Current behaviour"), which is
-  exponential in a grammar that references a rule twice in each of forty
-  rules. This check keeps one answer per rule for "cannot fail", one for
-  "does not progress", and the rules the search above follows from it.
+- **The analyses are a least fixed point, per compiled expression.**
+  pest's re-walk a rule on every path that reaches it (§"Current
+  behaviour"), which is exponential in a grammar that references a rule
+  twice in each of forty rules. This check keeps, for every rule and every
+  compiled expression, one answer for "cannot fail" and one for "does not
+  progress", and from them the first-position edges the search above
+  follows.
   - **From `false`.** Every rule's two answers start `false`, which is
     what pest's trace cut answers (`validator.rs:373`, `:468`). Both
     analyses are monotone, built from `and`, `or` and constants with no
@@ -1173,7 +1204,10 @@ the span's text and the whole chain); §S10 lists it.
   - **The bound.** Each vertex is evaluated once and each edge carries at
     most one change, so the two analyses take at most 2 × (vertices +
     edges) steps, linear in the grammar's distinct values and their
-    operands. Each step counts against `steps` **[P28]**.
+    operands. A step is a vertex evaluated or a change carried along an
+    edge. An `and`'s count starts at its operand count when the graph is
+    built, so evaluating a vertex reads none of its operands. Each step
+    counts against `steps` **[P28]**.
   - **Equal to pest's** wherever the references the analyses follow form
     no cycle, since an acyclic system has one fixed point. By §"Current
     behaviour"'s argument such a cycle is always left recursion, which
@@ -1215,19 +1249,20 @@ here, since a grammar here has no spans to tell them apart. §S10 lists it.
 **A grammar of shared values.** A LIST is held through `Rc`s
 (`bund2-value`, `BundValue::Heap`), so a program can build a grammar that
 holds one sub-expression in two places, `dup` then a list builder, and
-doubling that sixty-four times gives a value 64 deep whose tree has 2⁶⁴
-expressions. Every pass over a grammar therefore visits each shared value
+doubling that sixty-four times gives a value of 65 levels, the leaf and 64
+doublings, whose tree holds 2⁶⁴ copies of the leaf. Every pass over a grammar therefore visits each shared value
 once:
 
 - **The hash and the equality check** (§S6) remember, by the pointer of a
   value's `Rc<HeapValue>`, the heap values already hashed, and the pairs
   already compared equal. `dup` makes a fresh `HeapValue` that shares the
   payload (`crates/bund2-value/src/lib.rs`, `BundValue::dup`), so the
-  payload's items are the same `Rc`s; doubling by `dup` gives two LIST
-  pointers per level, and 128 for 64 levels. A STRING is a heap value too
-  (`bund2-value`, `Payload::Str`), so each level's `"seq"` is one more
-  unless the program shares it, and the leaf's `"opt"` and `"x"` two
-  more: at most 194 for 64 levels.
+  payload's items are the same `Rc`s. The leaf is one LIST, and each
+  doubling adds two, the new level and the `dup` of the one below, so 129
+  LISTs in all. A STRING is a heap value too (`bund2-value`,
+  `Payload::Str`), so each level's `"seq"` is one more unless the program
+  shares it, and the leaf's `"opt"` and `"x"` two more: 66 STRINGs, and
+  at most 195 heap values, not counting the grammar's MAP.
 - **The shape walk** checks each heap value once, and keeps each problem
   it finds with the value, not the rule. Each problem is then given once
   for every rule whose expression holds that value, as an unshared grammar
@@ -1256,10 +1291,12 @@ once:
 
 So a grammar answers the same problems whether its values are shared or
 not. Within one rule, two places of a shared value give the same text,
-which is one string (above). Every pass but the left-recursion searches
-is linear in the distinct values and their operands, so checking and
-caching a doubling grammar costs no more than its 64 LISTs; the searches
-run only over cyclic components (above).
+which is one string (above). Every pass is linear in the distinct values
+and their operands but two: the shape walk's attribution of a problem to
+the rules that hold its value, at most rules × distinct values steps and
+only for a value with a problem, and the left-recursion searches, which
+run only over cyclic components (above). So checking and caching a
+doubling grammar costs no more than its 129 LISTs.
 
 **The grammar's nesting is refused exactly.** The shape walk keeps, with
 each heap value it has walked, its height: how many levels lie below it.
@@ -1333,28 +1370,45 @@ enters `UNVARIED` (§S3).
     (below), each once, and a mark that says whether the frame saw more.
     A form is a terminal's expression index, `end of input`, or a `not`'s
     expression index with the span its body matched, its text read from
-    `s` when it is compared or shown; it is `Copy` and holds no text. The
-    shown text of every terminal is worked out once, when the grammar is
-    compiled, cut at 32 characters **[P29]**, so comparing two forms
-    reads at most 32 characters of each.
+    `s` when it is compared or shown; it is `Copy`, holds no text, and
+    takes at most 24 bytes. The engine holds `s` as its characters, a
+    `Vec<char>` of at most `input` entries, so a `not`'s text is read from
+    a position in constant time. The shown text of every terminal is
+    worked out once, when the grammar is compiled, cut at 32 characters
+    **[P29]**.
+    - **A form is its shown text.** The frame orders, compares and keeps
+      forms by their cut text, before escaping, which is applied only when
+      a form is shown. So two forms with the same cut text are one form
+      and take one of the 16 places: two long literals alike in their
+      first 31 characters are one. Comparing two forms reads at most 32
+      characters of each.
     - **Adding and merging.** A failure behind the frame's position adds
       nothing. One farther than it replaces the frame's forms and clears
       its mark. One at the same position joins them: the forms are merged
       in order, a form already there is not added twice, and if more than
-      16 remain the rest are dropped and the mark is set. Merging a frame
-      into another does the same with each of its forms, and carries its
-      mark when the positions are equal. A frame that recorded nothing has
-      no position, and merging it changes nothing.
+      16 remain the rest are dropped and the mark is set.
+    - **Merging a frame into another** compares their positions first. A
+      frame that recorded nothing has no position: merging it changes
+      nothing, and merging a frame into it makes it a copy of that frame,
+      mark included. A frame farther than the receiver replaces its
+      position, its forms and its mark. A frame behind it changes nothing.
+      At an equal position the forms are joined as above, and the mark is
+      set when either frame's was or more than 16 forms remain.
     - **Exact.** The 16 first forms of a union are the 16 first of the
       union of each side's 16 first, so a frame shows what an unbounded
       set would show, and the mark is set exactly when the set has more
       than 16 forms: when either side had more, or their union does. The
       memo still cannot change an error (below) **[D327]**.
-    - **Where frames live.** The open frames are held in the engine's
-      stack, one for each rule, `and`, `not` and skip being evaluated. A
-      rule's frame is written once, when the rule finishes, to the memo
-      entry that keeps it. So the forms held are at most (`memo` +
-      `depth`) × 16, bounded by bounds the program already sets, and a
+    - **Where frames live** **[D332]**. The open frames are held in the
+      engine's stack, one for each rule, `and`, `not` and skip being
+      evaluated, each with room for 16 forms. A rule's frame is written
+      once, when the rule finishes, to the memo entry that keeps it: its
+      position and mark in the entry, and its forms appended to one shared,
+      growing list of forms, of which the entry keeps the range. Only the
+      forms the frame recorded are stored, at most 16, and each counts one
+      against `peg.bound.memo`, as the entry does. So the memo's entries and
+      stored forms together never pass `memo`, and the open frames hold at
+      most `depth` × 16 forms more, both bounds the program already sets. A
       merge costs at most 16 comparisons of at most 32 characters.
   - **A terminal that fails** adds its form to the current frame, at the
     position where it started, as "Adding and merging" says. A literal
@@ -1474,12 +1528,24 @@ enters `UNVARIED` (§S3).
   - **The child list** only grows, and holds entries. A node's children
     are one range of it; a splice in that range stands for its own range,
     read in place, so a node's children in order are its range with each
-    splice expanded. Splices nest at most as deep as `silent` rules were
-    open at once, so expanding them runs on a heap stack bounded by
-    `depth`.
-  - **A memo entry** holds its end position, its frame (above), and what
-    the rule left on the pending stack: one node index, one splice, or
-    nothing.
+    splice expanded.
+    - **Splices can nest deeper than `depth`.** A memo hit pushes a
+      splice made earlier, under another chain of open rules, and a
+      `silent` rule that closes over it nests it once more. Four chains of
+      20 000 `silent` bare-`ref` rules, each chain's last rule a hit on the
+      next chain's first at the following position, nest splices 80 000
+      deep while the engine's stack stays near 40 000. A splice holds a
+      range of entries made before it, so the nesting is at most the child
+      list's length. Expanding splices, and turning the tree into values,
+      therefore run on heap stacks bounded by `nodes` + `memo` (below),
+      not by `depth`, and are never refused.
+    - **So can a parse's tree**, by the same construction with plain
+      rules: a hit brings in a subtree built under another chain. The tree
+      has at most `nodes` nodes, which bounds its depth; a walk of it can
+      be refused at `depth` (§S7).
+  - **A memo entry** holds its end position, its frame's position, mark
+    and range of stored forms (above), and what the rule left on the
+    pending stack: one node index, one splice, or nothing.
   - **A memo hit** pushes that entry onto the pending stack and copies no
     node and no entry. So a subtree may be held in several places, and the tree is
     a graph until it is turned into values. With `e` `[ "opt" "x" ]`,
@@ -1535,10 +1601,11 @@ enters `UNVARIED` (§S3).
     counted against `nodes` with a size of at least 1, or the splice of a
     `silent` rule's first evaluation, at most one per memo entry; each is
     moved into the child list at most once. So the pending stack and the
-    child list are bounded by `nodes` + `memo`. The memo is bounded by
-    `memo`, and the forms of the frames by (`memo` + `depth`) × 16
-    **[D331]**. Every node, entry, memo entry and form is `Copy` and holds
-    no text.
+    child list are bounded by `nodes` + `memo`. The memo, its entries and
+    the forms they store together, is bounded by `memo` **[D332]**, and
+    the open frames' forms by `depth` × 16. Every node, entry, memo entry
+    and form is `Copy` and holds no text. The text itself, as characters,
+    takes at most 4 × `input` bytes.
 - **No Rust recursion** **[Q8]**. The engine is a loop over an explicit
   stack on the heap. Its depth is the number of rules and expressions open
   at once. The check (§S5), the cache's hash and equality (below), turning
@@ -1553,7 +1620,7 @@ enters `UNVARIED` (§S3).
   |---|---|---|
   | `input` | 16 777 216 | characters of `s`, checked before parsing |
   | `nodes` | 1 048 576 | nodes written to the node arena, abandoned ones included, and the whole size of what each memo hit pushes (above), the same default as `pipe.bound`'s (`os.rs`, `DEFAULT_PIPE_BOUND`) |
-  | `memo` | 4 194 304 | memo entries |
+  | `memo` | 4 194 304 | memo entries and the forms they store **[D332]** |
   | `depth` | 65 536 | the engine's stack, the check's, and the walk's |
   | `steps` **[D329]** | 1 073 741 824 | expressions a parse evaluates, a memo hit's `ref` included; and, counted apart, the expressions and rules the check visits **[P28]** |
 
@@ -1561,6 +1628,9 @@ enters `UNVARIED` (§S3).
     default `memo` refuses a JSON text of about a megabyte, long before
     `input`'s sixteen million characters; `nodes` binds near the same
     size. A program that parses larger texts raises `memo` and `nodes`.
+    A memo entry's stored forms count against `memo` too **[D332]**, so a
+    grammar whose rules fail with several forms reaches it sooner: at two
+    forms an entry, after about a third as many entries.
     P13's defaults are kept (D325 did not reopen them); `input` is the
     bound on what is read, the other two on the work a grammar makes of
     it. `steps` admits a parse of the whole `input` at up to 64 steps per
@@ -1685,7 +1755,11 @@ check: `drop_named` gives a fresh name only when the ring empties
 (`crates/bund2-interp/src/stacks.rs`, `drop_named`). What it leaves is
 then the answer, as for any lambda that leaves the right depth.
 
-The walk is a loop over a heap stack, bounded by `peg.bound.depth`. Every
+The walk is a loop over a heap stack, bounded by `peg.bound.depth`. A tree
+a parse answered can be deeper than the engine's stack ever was, since a
+memo hit brings in a subtree built under another chain of rules (§S6), so
+its walk can be refused at `depth` where the parse was not; a program that
+walks such a tree raises `depth`. Every
 node it visits counts against `peg.bound.nodes`, so a tree a program built
 whose `children` share a node, 64 levels of them holding 2⁶⁴ nodes, is
 refused at `nodes` and does not abort on allocation (D37). A tree a parse
@@ -1854,9 +1928,10 @@ differences, each chosen; criterion 10 allows exactly these.
 | The other problem texts | located by a source span | prefixed `rule <r>: `, and an undefined rule's text adds `(referred to by <r>)` (§S5) | a grammar here has no source text to point into |
 | Other problems in a left-recursive grammar | cut where a path revisits a rule, so they depend on the path | the least fixed point (§S5) | a per-rule answer; the grammar is refused either way |
 | Which rules a left-recursive grammar names, and the chain shown | a `seq` item passed by an answer computed on each path (`pest_meta-2.9.4/src/validator.rs:679`, `:683`), and a search that blocks only its current path (`:666-670`) | the least fixed point's graph, each rule entered once; `s = { m }`, `m = { p ~ s \| "" }`, `p = { m }` names `s` too (§S5) **[P27]** | each rule entered once per search, where pest's may enter it once per path; the grammar is refused either way |
-| A left-recursion chain of more than 32 rules | named whole | its first 31 rules, then `… -> <r>` **[P28]** | the answer grows with the rules, not their square |
+| A left-recursion chain of more than 32 names | named whole | its first 31 names, then ` -> … -> <r>` **[P28, D332]** | the answer grows with the rules, not their square |
 | A name, a literal or a `chars` operand of more than 32 characters in a problem or an error | shown whole | cut at 32 characters and marked `…` **[P29]** | a diagnostic is bounded (D36) |
 | More than 16 forms in an error | every expected rule, joined whole by `enumerate` (`pest-2.9.4/src/error.rs:596-614`) | the first 16 in code-point order, then `…` **[D331]** | a diagnostic is bounded (D36) |
+| Two literals or `not` texts alike in their first 31 characters, failing at one position | the rules attempted, each named (§"Current behaviour") | one form **[P29, D331]** | a form is its shown text (§S6) |
 | A long parse | runs to its end, unless the process-wide call limit is set, which is off by default (`pest-2.9.4/src/parser_state.rs:91`, `:116-121`, `:163-165`) and counts a repetition's entry, not each iteration (`:93-99`) | refused at `steps`, per VM, every expression evaluation counted **[D329]** | a hang cannot be caught (D39) |
 | A deep text | refused once less than 64 KiB of native stack remains | accepted within `depth`, on the heap (§S6) | the bound is the program's to set |
 | The implicit skip in an error | `expected WHITESPACE`, naming the rule | not shown **[P25]** | an error at a token boundary names the token |
@@ -1883,12 +1958,12 @@ differences, each chosen; criterion 10 allows exactly these.
 | `bund2-syntax`'s whitespace | **Changed to the reference's** (F234, FIX). Programs separating terms with U+00A0, U+2003 or another non-grammar space stop parsing, as on the reference. That holds wherever `bund2_syntax::parse` is called: scripts, `bund2 check`, the REPL, and every word that parses a run-time string (F116's path), so code a program builds with such a space, `160 char.from_code` once M1 lands, is refused too. The same reach applies to F232's row. |
 | `bund2-syntax`'s S1 and F63 deviations, F49, F50, F51, F61, `MAX_NESTING` | **Preserved exactly.** §S9's test lists the files they affect. |
 | `os::Context` | **Extended** by five bound fields (§S6). |
-| A parse's memory, time and the finished tree | **New**, and bounded **[D329, D331]**. Every node written counts against `nodes`, and a memo hit counts its subtree's whole size, so the tree, the values it becomes and its walk are bounded by `nodes` (§S6). A walk of any tree counts its nodes too (§S7). The pending stack and the child list are bounded by `nodes` + `memo`, however deep `silent` rules nest; the memo by `memo`; the frames' forms by (`memo` + `depth`) × 16; and the time by `steps`, the check's too, every vertex, edge and evaluation of its passes counted **[P28]**: a polynomial grammar on a long text, or a grammar of shared values (§S5), is refused at `steps`. |
+| A parse's memory, time and the finished tree | **New**, and bounded **[D329, D331, D332]**. Every node written counts against `nodes`, and a memo hit counts its subtree's whole size, so the tree, the values it becomes and its walk are bounded by `nodes` (§S6). A walk of any tree counts its nodes too (§S7). The pending stack and the child list are bounded by `nodes` + `memo`, however deep `silent` rules nest, and so are the stacks that expand splices and turn the tree into values; the memo, with the forms its entries store, by `memo` **[D332]**; the open frames' forms by `depth` × 16; and the time by `steps`, the check's too, every vertex, edge and evaluation of its passes counted **[P28]**: a polynomial grammar on a long text, or a grammar of shared values (§S5), is refused at `steps`. |
 | Memory a thread holds | **Extended** by two caches, per thread **[P22]**: at most 64 compiled patterns (§S4) and 16 checked grammars (§S6). Each bounds the number of entries, not their size, so a thread keeps up to 16 grammars of any size alive after the program and its VM have dropped them. A VM spawned on its own thread starts with both empty; two VMs an embedder runs on one thread share them. Neither changes an answer or a refusal: a grammar hit is refused at `depth` or `steps`, whichever its check would pass first (§S6). |
 | `bund2_api::Vm` | **Unchanged** **[P22]**. The caches are `thread_local!`s in `bund2-stdlib`, so the trait gains no method and `bund2-api` names no `fancy_regex` type. Sharing them is unobservable, unlike `Vm::rng`'s generator, which is why that one is per VM (§S4). P22's alternative, a defaulted `Vm` method, would extend this embedder-facing trait beside `os::Context`. |
 | Unicode versions | **New**: the class words follow the toolchain's `std`, and `LETTER` and `SYMBOL` follow pest 2.9.4's Unicode 18.0.0 (§S3). The two can disagree on a recently assigned character, and the doc comments say so. |
-| A grammar of shared values | **New**: checked, hashed and compared once per distinct value, and answering the same problems as the same grammar unshared, a misplaced `atomic` or `silent` included, since that problem belongs to the LIST that holds it (§S5). Its nesting is refused at `depth` exactly as the unshared grammar's is. Elsewhere sharing never adds to a bound: the other passes refuse a shared grammar at `depth` or `steps` only where the same grammar unshared would be refused too, and may pass one where that is refused. |
-| A parse error's expected set | **New**, and bounded **[D331]**: at most 16 forms, then `…`, in the refusal and in `peg.try`'s `expected`; a `chars` form is cut at 32 characters (§S6). pest lists every rule attempted (§S10). |
+| A grammar of shared values | **New**: checked, hashed and compared once per distinct value, and answering the same problems as the same grammar unshared, a misplaced `atomic` or `silent` included, since that problem belongs to the LIST that holds it (§S5). A grammar nested deeper than `depth` is refused, shared or not: at `depth`, or at `steps` if a pass passes that bound first. Elsewhere sharing never adds to a bound: the other passes refuse a shared grammar at `depth` or `steps` only where the same grammar unshared would be refused too, and may pass one where that is refused. |
+| A parse error's expected set | **New**, and bounded **[D331]**: at most 16 forms, then `…`, in the refusal and in `peg.try`'s `expected`; a `chars` form is cut at 32 characters, and two forms with the same cut text are one (§S6). pest lists every rule attempted (§S10). |
 | `UNVARIED` | **Extended**, in sorted order, by the nine new fixed-effect words with three or more operands. |
 | `bund2 words` | **Extended** by exactly the forty-two names. |
 | `Cargo.lock` | **Changed**: `pest`, `pest_derive`, `pest_generator` and `pest_meta` move from 2.9.0 to 2.9.4 for the whole workspace, because the dev-dependencies pin `=2.9.4` (`pest` in `bund2-syntax`; `pest` and `pest_derive` in `bund2-cli`, for criterion 10's reference trees) and Cargo keeps one compatible version. `jsonpath-rust` 0.7.5 asks for `pest = "2.0"`, so it accepts 2.9.4. Its tests, and the JSONPath words' tests, must pass unchanged. |
@@ -2063,10 +2138,11 @@ grammars and are checked when M4 ships them. Criterion 13 is M4's.
      left-recursive (s -> m -> s)`. pest's three answers for the same
      grammar, measured on `pest_meta` 2.9.4, are pinned beside them by
      hand.
-   - **The answer's bound** **[P28]**. A cycle of 31 rules answers 31
-     strings, each showing its whole chain of 32 names. A cycle of 32 rules and
-     one of 40 answer 32 and 40 strings, each naming 31 rules, then `… ->
-     <r>`. A cycle of 30 000 bare `ref` rules, 60 000 vertices on a
+   - **The answer's bound** **[P28, D332]**. A cycle of 31 rules answers
+     31 strings, each showing its whole chain of 32 names. A cycle of 32
+     rules and one of 40 answer 32 and 40 strings, each showing its first
+     31 names, then ` -> … -> <r>`, so `rule r0 is left-recursive (r0 ->
+     r1 -> ` and so on to `r30 -> … -> r0)`. A cycle of 30 000 bare `ref` rules, 60 000 vertices on a
      search's path and so within the default `depth`, is refused at
      `steps`, and the process does not abort.
    - **A shared `choice` on the search's path** (§S5). `N` rules `r_i`,
@@ -2082,7 +2158,8 @@ grammars and are checked when M4 ships them. Criterion 13 is M4's.
      does. A rule of 64 doublings of `[ "opt" "x" ]`, each level `[ "seq"
      v v′ ]` with `v′` a `dup` of `v`, passes the check. An instrumented
      test asserts that the shape walk, the hash and the equality each
-     visit at most 194 heap values, 128 LISTs and the STRINGs, and that
+     visit at most 195 heap values, 129 LISTs and 66 STRINGs, not
+     counting the grammar's MAP, and that
      the analyses take at most 2 × (vertices + edges) steps.
    - **A problem of place** (§S5). One `[ "atomic" "x" ]`, taken twice
      from a LIST with `at`, as rule `a`'s whole expression and as the
@@ -2187,6 +2264,14 @@ grammars and are checked when M4 ships them. Criterion 13 is M4's.
       whole, the last after ` or `, with no `…`. A unit test runs each
       fixed case of this criterion against frames that keep every form,
       and asserts the same first 16 forms and the same mark.
+    - **A marked frame moves farther** **[D331]**. `s` `[ "choice" "b" [
+      "seq" "a" [ "ref" "w" ] ] ]`, with `w` a `choice` of the 20 literals
+      above, on `az` is refused at column 2 with the first 16 and `, …`,
+      and `peg.try`'s `expected` ends with `"…"`.
+    - **Equal shown texts take one place.** A `choice` of two 40-character
+      literals alike in their first 31 characters and the 15 literals
+      `"b00"` … `"b14"`, all failing at column 1, is shown whole: 16 forms,
+      the last after ` or `, with no `…`.
     - **`rep`'s fixed point.** `[ "rep" [ "opt" "x" ] 0
       9223372036854775807 ]` passes the check and parses `xx`, with an
       instrumented count of three copies. `[ "rep" [ "opt" "x" ]
@@ -2211,8 +2296,11 @@ grammars and are checked when M4 ships them. Criterion 13 is M4's.
       the bound is raised.
     - **`steps`** **[D329]**. A rule of 64 doublings of `[ "opt" "x" ]` is
       refused at `steps` on the empty text, and `?try` catches the
-      refusal. With `WHITESPACE` `[ "chars" " " ]`, `a` and `b` separated
-      by 1 000 spaces count at least 1 000 steps for the skip. §S6's quadratic grammar on 10 000 letters, with `steps` at
+      refusal. With `WHITESPACE` `[ "chars" " " ]`, `[ "seq" "a" "b" ]`
+      parses `a`, 1 000 spaces and `b`, and an instrumented count of the
+      skip's steps, each repetition of its `star` and each `WHITESPACE` it
+      runs, is at least 2 000; with `steps` lowered to 1 000 the same parse
+      is refused at `steps`. §S6's quadratic grammar on 10 000 letters, with `steps` at
       1 000 000, is refused at `steps`, and passes at the default. A unit
       test asserts the same count of steps for the same parse twice.
     - A grammar that doubles its tree at each of sixty rules is refused at
@@ -2235,10 +2323,17 @@ grammars and are checked when M4 ships them. Criterion 13 is M4's.
     - **Memory is bounded by the bounds.** The engine's node, entry, memo
       entry and form types are `Copy`, which a unit test asserts, so none
       holds text. Instrumented tests assert:
-      - that no frame holds more than 16 forms, and the forms held never
-        pass (memo entries + depth) × 16, on `w` a `choice` of 1 000
-        literals and `"x"`, and `s` a `star` of `[ "ref" "w" ]`, over
-        1 000 `x`s **[D331]**;
+      - that no frame holds more than 16 forms, that a memo entry stores
+        only the forms its frame recorded, and that the memo's entries
+        and stored forms together never pass `memo`, on `w` a `choice` of
+        1 000 literals and `"x"`, and `s` a `star` of `[ "ref" "w" ]`,
+        over 1 000 `x`s **[D331, D332]**; with `memo` set above the
+        entries alone and below the entries and forms, the same parse is
+        refused at `memo`;
+      - that §S6's four chains of 20 000 `silent` rules, whose splices
+        nest 80 000 deep, are turned into values at the default `depth`,
+        with no refusal, and that the expansion's stack never passes the
+        child list's length;
       - that the child list never holds more than the nodes counted plus
         the memo entries, on 100 `silent` rules each holding the next and
         the last a `star` of `[ "ref" "x" ]`, over 10 000 `x`s.
@@ -2418,7 +2513,7 @@ every one as recommended. Each passage that depends on one is marked.
 | | Choice | Options | Ruled |
 |---|---|---|---|
 | **P27** | Which rules a left-recursive grammar names (the sixth review's D3). pest passes a `seq` item by an answer computed on each path (`pest_meta-2.9.4/src/validator.rs:679`, `:683`), so `s = { m }`, `m = { p ~ s \| "" }`, `p = { m }` names `p` and `m`, measured on 2.9.4; the least fixed point also names `s` | **A.** The search runs over the least fixed point's graph, each rule entered once per search, and the difference in names and chains is listed in §S10 (§S5). **B.** The search computes pest's per-path answer at each `seq`, which is exponential in a grammar that references a rule twice in each of forty rules, as pest's analyses are | **A** |
-| **P28** | Bounding the check (the sixth review's D5). A cycle of `N` rules takes about `N²` to search and answers `N` strings of `N + 1` names | **A.** The check counts each expression and rule it visits against `peg.bound.steps`, apart from the parse's count, amending D329, and a chain of more than 32 rules is shown as its first 31, then `… -> <r>` (§S5). **B.** One string per cyclic component, naming its first rule in code-point order, with the chain cut, so a two-rule cycle answers one string where pest answers two. **C.** As revision 7: every chain whole, the time and the answer stated | **A** |
+| **P28** | Bounding the check (the sixth review's D5). A cycle of `N` rules takes about `N²` to search and answers `N` strings of `N + 1` names | **A.** The check counts each expression and rule it visits against `peg.bound.steps`, apart from the parse's count, amending D329, and a chain of more than 32 rules is shown as its first 31, then `… -> <r>` (§S5). **B.** One string per cyclic component, naming its first rule in code-point order, with the chain cut, so a two-rule cycle answers one string where pest answers two. **C.** As revision 7: every chain whole, the time and the answer stated | **A**; the cut amended by D332 to more than 32 names |
 | **P29** | Bounding every shown name (the sixth review's U2) | **A.** A rule's name, an operator, a class name, a range bound and a literal, wherever a problem or a refusal shows one, are cut at 32 characters and marked `…`, as D327 cuts a `not`'s text (§S5, §S6). **B.** Cut only in refusals, and whole in `peg.check`'s LIST and `peg.try`'s `expected`, which are data. **C.** Shown whole, as pest shows them | **A** |
 
 **The seventh review's D1 and D6, ruled by D331** (2026-12-25), both as
@@ -2427,7 +2522,15 @@ recommended. Amends D323 and D329.
 | | Choice | Ruled | Alternatives |
 |---|---|---|---|
 | **D6** | Capping the expected forms | **A.** At most 16 forms, the first 16 in code-point order, then `…`: the refusal ends `, …`, and `peg.try`'s `expected` holds the 16 STRINGs and `"…"`; the keys are unchanged (§S6) | **B.** The same cap with a count, `and <n> more`. **C.** The whole set kept, the refusal's text cut by length. **D.** No cap, as pest |
-| **D1** | The form arena's memory | **A.** A frame holds its position and at most 16 forms, the 16 first in code-point order, exact; the arena removed, so forms cost at most (`memo` + `depth`) × 16 (§S6). Requires D6 A | **B.** The arena kept, counted against a sixth bound, `peg.bound.forms`. **C.** The arena kept, counted against `nodes`. **D.** `steps`' default lowered to about 2²⁶ |
+| **D1** | The form arena's memory | **A.** A frame holds its position and at most 16 forms, the 16 first in code-point order, exact; the arena removed, so forms cost at most (`memo` + `depth`) × 16 (§S6). Requires D6 A; amended by D332 | **B.** The arena kept, counted against a sixth bound, `peg.bound.forms`. **C.** The arena kept, counted against `nodes`. **D.** `steps`' default lowered to about 2²⁶ |
+
+**The eighth review's D3 and C1, ruled by D332** (2026-12-27), both as
+recommended. Amends D330 P28 and D331 D1.
+
+| | Choice | Ruled | Alternatives |
+|---|---|---|---|
+| **D3** | The error frames' memory | **A.** A memo entry keeps a range of one shared list of forms, holding only the forms its frame recorded, at most 16, each counted against `memo`; the open frames keep 16 places each, bounded by `depth` (§S6) | **B.** 16 forms in every entry, refused when an allocation fails. **C.** 16 in every entry, `memo`'s default lowered to 524 288 |
+| **C1** | Where a long left-recursion chain is cut | **B.** At more than 32 names: the first 31, then ` -> … -> <r>`, so no chain shows more than 32 names (§S5) | **A.** At more than 32 rules, as D330's text read. **C.** At more than 32 rules, keeping the first 32 |
 
 **Not grounded**: none.
 
