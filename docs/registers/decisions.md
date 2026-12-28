@@ -20857,3 +20857,25 @@ was raised to settle.
 | | Choice | Options | Ruled |
 |---|---|---|---|
 | **D1** | The memo's memory at the default bounds | **A** D332 D3 A is confirmed at its true figure: the RFC states the worst case at the default bounds, about 1 GiB with the hash map's load factor and growth and the engine's other buffers, in bytes, with nothing in the engine changed; a program that cannot spend that lowers `memo` and `nodes`. **B** memo entries in chunked storage that never moves, the map holding a key and a 4-byte index, about 0.7 GiB. **C** `memo`'s default lowered to 1 048 576, amending P13, about a quarter of the memory | **A** |
+
+## D334 — RFC-0027's eleventh-review D4: a failed allocation aborts the parse
+
+**Raised 2026-12-28** by the eleventh review of RFC-0027
+(`docs/rfc/reviews/RFC-0027-review-2026-12-28-r2.md`, D4). Revision 12
+says "Nothing refuses an allocation the machine cannot make" and leaves the
+consequence unstated. Rust's default `handle_alloc_error` aborts the
+process, and on an overcommitting system the OOM killer does the same, so
+the program's state is lost, the outcome D37 exists to prevent. D332
+rejected `try_reserve` refused as a bound because the refusal would depend
+on the machine, and D333 changed nothing in the engine. The abort was
+therefore implied, but no entry said that a parse within the default bounds
+may abort on a machine with less memory.
+
+- Blocks: RFC-0027
+- Depends on: D37, D317 (P13), D332, D333
+- Status: **RESOLVED** by the repository owner, 2026-12-28, as
+  recommended. Ruling this does not accept RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **D1** | A parse whose tables the machine cannot allocate | **A** the abort is confirmed as D332's and D333's consequence: the RFC states it beside the memory table and in a Preservation row, that a parse whose tables the machine cannot hold aborts as any Rust allocation does, and that a program on a smaller machine lowers the bounds; nothing in the engine changed. **B** the memo, the arenas and the lists reserved with `try_reserve`, a failure refused as `<NAME> returns: memory for the parse could not be allocated`, a refusal that depends on the machine. **C** the defaults lowered to `memo` 1 048 576 and `nodes` 262 144, amending P13 | **A** |
