@@ -20903,3 +20903,28 @@ No ruling named it.
 | | Choice | Options | Ruled |
 |---|---|---|---|
 | **D1** | The memory a parse word holds while it turns the tree into values | **A** D333 and D334 are confirmed to cover the conversion at its stated figure: the values are the word's answer, bounded by `nodes` (D329), and the abort applies to them as to the tables; the RFC states the word's peak beside the parse's, with nothing in the engine changed. **B** `nodes`' default lowered to 262 144, amending P13. **C** each rule's name STRING built once and shared, its identity then observable, and the rest as A | **A** |
+
+## D336 — RFC-0027's thirteenth-review D1: bounds past a 32-bit target's tables
+
+**Raised 2026-12-29** by the thirteenth review of RFC-0027
+(`docs/rfc/reviews/RFC-0027-review-2026-12-29.md`, D1). Every size in
+§S6 assumes a 64-bit target, unstated, while RFC-0007 treats 32-bit
+targets as real and `--emit=bundle` is aimed at them (D10). Every bound is
+any positive INTEGER, so on a 32-bit target a raised `memo` (past
+14 680 064 entries) or `nodes` (past about 44 million) asks for a table
+larger than `isize::MAX`. hashbrown's infallible path then panics, "Hash
+table capacity overflow" (`hashbrown-0.16.1/src/raw/mod.rs:37`), and
+`RawVec` panics with "capacity overflow": a panic against D37, and not the
+abort D334 ruled. On a 64-bit target the allocation fails first and the
+process aborts.
+
+- Blocks: RFC-0027
+- Depends on: D10, D37, D317 (P13), D332, D334
+- Amends: D334 (a table past `isize::MAX` is refused when its bound is
+  set, never reached as a panic)
+- Status: **RESOLVED** by the repository owner, 2026-12-29 ("D1: A"), as
+  recommended. Ruling this does not accept RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **D1** | A bound whose tables would pass `isize::MAX` on the running target | **A** The RFC states its 64-bit sizes; setting a bound refuses, with a report, a value whose table formula passes `isize::MAX` on the running target, so the refusal depends on the pointer width and not on the machine's memory, deterministic per target and consistent with D332; on 64-bit it never fires below about 2⁵⁶. **B** The engine supports 64-bit targets only, and a 32-bit bundle may panic on a raised bound. **C** The panic is confirmed as D334's abort on 32-bit, contradicting D37 | **A** |
