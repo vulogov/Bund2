@@ -20879,3 +20879,27 @@ may abort on a machine with less memory.
 | | Choice | Options | Ruled |
 |---|---|---|---|
 | **D1** | A parse whose tables the machine cannot allocate | **A** the abort is confirmed as D332's and D333's consequence: the RFC states it beside the memory table and in a Preservation row, that a parse whose tables the machine cannot hold aborts as any Rust allocation does, and that a program on a smaller machine lowers the bounds; nothing in the engine changed. **B** the memo, the arenas and the lists reserved with `try_reserve`, a failure refused as `<NAME> returns: memory for the parse could not be allocated`, a refusal that depends on the machine. **C** the defaults lowered to `memo` 1 048 576 and `nodes` 262 144, amending P13 | **A** |
+
+## D335 — RFC-0027's twelfth-review D4: the word's peak, turning the tree into values
+
+**Raised 2026-12-28** by the twelfth review of RFC-0027
+(`docs/rfc/reviews/RFC-0027-review-2026-12-28-r3.md`, D4). D333 confirmed
+D332 D3 A at "about 1 GiB with … the engine's other buffers", and D334 was
+ruled on "a parse whose tables the machine cannot allocate". Revision 13
+drops the memo, its forms and the pending stack before the finished tree
+is turned into values, and measures the values at about 1.1 KiB an inner
+node and 1.3 KiB a leaf. The conversion is then the word's maximum: about
+2.0 GiB as written, about 2.2 GiB with the review's D1 and D2, and more by
+the length of the rule names (D3), about twice the figure D333 confirmed.
+No ruling named it.
+
+- Blocks: RFC-0027
+- Depends on: D37, D317 (P13), D329, D332, D333, D334
+- Amends: D333 (extends its figure to the conversion), D334 (extends its
+  scope to the conversion)
+- Status: **RESOLVED** by the repository owner, 2026-12-28 ("D4: A"), as
+  recommended. Ruling this does not accept RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **D1** | The memory a parse word holds while it turns the tree into values | **A** D333 and D334 are confirmed to cover the conversion at its stated figure: the values are the word's answer, bounded by `nodes` (D329), and the abort applies to them as to the tables; the RFC states the word's peak beside the parse's, with nothing in the engine changed. **B** `nodes`' default lowered to 262 144, amending P13. **C** each rule's name STRING built once and shared, its identity then observable, and the rest as A | **A** |
