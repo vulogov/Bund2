@@ -490,3 +490,21 @@ Format: `<document> §<section> -> superseded by <RFC> §<section> (<reason>)`
   2026-12-22, `1<U+00A0>2 + println` prints 3 on Bund2, and the oracle
   refuses it at parse time. Recorded as F234 (FIX); RFC-0027 §S9 fixes
   it.
+
+- `10-strings-and-peg.md` §4.3 item 13 (line 188) -> corrected by
+  RFC-0027 revision 15, recorded here on 2026-12-30: the item says a PEG
+  with memoisation "parses in linear time and space". RFC-0027's engine
+  memoises each rule at each position, not each expression inside a rule,
+  so a repetition in a rule evaluated at every position can scan to the
+  end each time: a parse takes time polynomial in the text's length, with
+  a degree up to the grammar's nesting, and `peg.bound.steps` bounds it
+  (RFC-0027 §S6, "Time", D329).
+
+- `10-strings-and-peg.md` §4.4 item 16 (line 205) -> corrected by
+  RFC-0027 revision 15, recorded here on 2026-12-30: the item asks that
+  each bound "fails with a report rather than exhausting memory". Under
+  D332, D334 and D335 the bounds limit what a parse holds, and an
+  allocation the machine cannot make within them aborts the process, as
+  any Rust allocation does; no bound sets the rule names' length. Only a
+  bound whose tables would pass `isize::MAX` on the running target is
+  refused with a report, when it is set (D336). RFC-0027 §S6, "Memory".
