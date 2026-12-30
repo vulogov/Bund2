@@ -1,6 +1,30 @@
 # RFC-0027: Strings, and parsing expression grammars
 
-- Status: **Draft** (2026-12-30), revision 15.
+- Status: **Draft** (2026-12-30), revision 16.
+- Revision 16 answers the fourteenth review
+  (`docs/rfc/reviews/RFC-0027-review-2026-12-30.md`):
+  - It takes D337: every parse, `peg.match`, check and walk re-checks
+    D336's formulas against the bounds it reads, on entry, so a value an
+    embedder wrote into `os::Context` is refused as `peg.bound.*` refuses
+    it (D1).
+  - The memo key's `atomic` flag is the caller's atomicity on entry, and
+    any non-`silent` rule entered inside an `atomic` body leaves nothing
+    (G1); the order at a parse's end is stated: the top entry, the
+    end-of-text check, then a `silent` start rule's root, which
+    `peg.match` neither makes nor counts (G2); every stack bounded by
+    `depth`, and the conversion's, is checked before each push, and the
+    buffers the grammar sizes are stated (G3); the formulas use the
+    stated sizes as constants (G4); the expansion stack holds at most the
+    child list's length and the root (G5); the bounds' coupling, `steps`'
+    type and the leaves' text are stated (L1–L3).
+  - The memo formula's 16 is the widest group (W1); the toolchain's lock,
+    the least capacity, both capacity-overflow paths, P12's guard, the
+    `chars`, `rep` and `atomic` cells and small tables' buckets are cited
+    in full (I1–I6).
+  - The criteria pin D336's thresholds, the coupling, a lowered bound and
+    D337; name the `depth` 4 grammar; bound the allocator window; give a
+    case per form row; and cover G1, G2 and G3 (C1–C5). The Preservation
+    rows, K1 and K2 are answered.
 - Revision 15 answers the thirteenth review
   (`docs/rfc/reviews/RFC-0027-review-2026-12-29.md`):
   - It takes D336: the sizes are stated for a 64-bit target, and setting
@@ -326,7 +350,13 @@
 - **Rulings: D336, D1**, the thirteenth review's one choice. **RESOLVED**
   by the repository owner on 2026-12-29 ("D1: A"), as recommended. It
   amends D334: a table past `isize::MAX` is refused when its bound is set,
-  never reached as a panic. Marked **[D336]**.
+  never reached as a panic. Marked **[D336]**. Its register text gives
+  the 64-bit threshold as "about 2⁵⁶", which is `memo`'s; `depth`'s, past
+  2⁵³, is the least (§S6).
+- **Rulings: D337, D1**, the fourteenth review's one choice. **RESOLVED**
+  by the repository owner on 2026-12-30 ("D1: A"), as recommended. It
+  amends D336: the refusal also runs when a bound is used. Marked
+  **[D337]**.
 - Reference SHA: `reference/Bund` 21b40b0213a7,
   `reference/bund_language_parser` 80377728f45b,
   `reference/rust_multistackvm` 4605832678d4, `reference/rust_dynamic`
@@ -1148,7 +1178,11 @@ difference is recorded in §S10.
   as it translates, so pest text keeps pest's meaning.
 - **`atomic`** records the rule's node and nothing inside it, and suspends
   skipping in everything it calls. A plain rule inherits its caller's
-  state.
+  state. Inside an `atomic` body no rule records a node, an `atomic` one
+  included, as pest's `rule` records a token only when its caller is not
+  atomic (`pest-2.9.4/src/parser_state.rs:757`), and an atomic rule is
+  `state.rule(…, state.atomic(Atomic, …))`
+  (`pest_generator-2.9.4/src/generator.rs:348-357`).
 - **`silent`** records no node. Its children become its parent's.
 - **The start rule always makes the root node**, silent or not, so a parse
   answers one tree **[P11]**. pest makes no node for a silent start rule,
@@ -1161,9 +1195,16 @@ difference is recorded in §S10.
   (`generator.rs:278-288`, `EOI`'s at `:290-293`). A start rule such as
   `json = _{ SOI ~ value ~ EOI }` therefore answers its children with no
   root; the difference is listed in §S10. A `silent` start rule's root is
-  a node written like any other: it is counted against `nodes` when it is
-  made, after the start rule's evaluation returns, so a parse that matched
-  is refused at `nodes` when that one node would pass the bound.
+  a node written like any other, spanning the match, with the splice's
+  entries as its children, or none when the rule left nothing. At a
+  parse's end the order is: the start rule's memo entry, counted against
+  `memo` as the top call returns; then, in `peg.parse` and `peg.try`, the
+  end-of-text check **[P12]**, so a prefix fails with `end of input` and
+  makes no root; then the root, counted against `nodes`. So a matched
+  parse is refused at `nodes` when that one node would pass the bound,
+  and a `silent` start rule whose finish would pass both bounds is
+  refused at `memo`. `peg.match` answers no tree and makes no root, so it
+  does not count one.
 - **`WHITESPACE` and `COMMENT` are atomic** themselves, as pest makes them
   (`generator.rs:316-323`). The skip runs them as rules (pest's skip
   calls `super::visible::WHITESPACE(state)` and `COMMENT`,
@@ -1239,16 +1280,18 @@ the span's text and the whole chain); §S10 lists it.
   | `choice` | some alternative does not (`:379-381`) | some alternative cannot (`:477-478`) |
   | `star`, `opt` | yes (`:389`) | yes (`:471-472`) |
   | `plus` | its body's answer (`:410`) | its body's answer (`:500`) |
-  | `rep` | `min` 0, or its body's answer (`:402-405`) | `min` 0, or its body's answer (`:491-494`) |
+  | `rep` | `min` 0, or its body's answer (`:402-405`; with `min` 0 and a `max`, pest's `RepMax`, `:389`) | `min` 0, or its body's answer (`:491-494`; `RepMax` at `:473`) |
   | `and` | yes (`:388`) | its body's answer (`:501-502`) |
   | `not` | yes (`:388`) | no (`:499`) |
   | `ref` | the rule's answer (`:346-352`) | the rule's answer (`:438-444`) |
-  | `range`, `chars` | no (`:392`) | no (`:482`) |
+  | `range` | no (`:392`) | no (`:482`) |
+  | `chars` | no: a choice of non-empty literals (`:340`, `:379-381`) | no (`:436`, `:477-479`) |
   | `class` `SOI`, `EOI` | yes (`:342-344`) | no (`:456-460`) |
   | any other `class` | no (`:364`, `:373`) | no (`:456-460`) |
-  | `atomic`, `silent` | its body's answer | its body's answer |
+  | `atomic`, `silent` | its body's answer, as pest's `Ident` reaches a modified rule's body whatever its type (`:346-352`) | its body's answer (`:438-444`) |
 
-  A `chars` is a choice of one-character literals, none empty. So `[
+  A `chars` is a choice of one-character literals, none empty, since an
+  empty `chars` is a shape problem. So `[
   "star" [ "class" "EOI" ] ]` is refused as non-progressing, as pest
   refuses `EOI*`.
 - **Shape first.** The rows above the repetition row are shape problems,
@@ -1390,9 +1433,15 @@ the span's text and the whole chain); §S10 lists it.
     first-position graph (above), which these answers decide.
 - **No Rust recursion.** Every pass of the check, the shape walk, the
   compilation, the analyses, the components pass and the searches, runs
-  on an explicit heap stack, each bounded by `peg.bound.depth` (§S6). A
-  grammar nested deeper than that is refused by the check, before any
-  parse.
+  on an explicit heap stack. The stacks that hold a path, of the shape
+  walk, the compilation, the analyses and the searches, are bounded by
+  `peg.bound.depth`, each entry checked before it is pushed (§S6); the
+  components pass's stack and the analyses' work list hold at most the
+  compiled grammar's vertices. A grammar nested deeper than `depth` is
+  refused by the check, before any parse. The buffers the grammar sizes,
+  the compiled form, those two and the cache's hash and equality stacks,
+  are bounded by no bound: each is at most a small multiple of the
+  grammar's own expressions, which the program already holds.
 - **The compiled form.** A grammar whose shape passes is compiled, before
   the analyses, which run over the compiled form, into flat `Vec`s:
   one of expressions, each referring to its operands and to rules by
@@ -1684,10 +1733,12 @@ enters `UNVARIED` (§S3).
   forms, as STRINGs, in the same order: at most 16, then the STRING `"…"`
   when the mark is set **[D331]**. The keys are D323's.
 - **Memoisation.** A rule's result depends on its position and on the
-  state it runs in. A plain rule inherits its caller's atomicity (§S5),
-  which decides whether `WHITESPACE` and `COMMENT` are skipped inside it.
-  Inside a lookahead no node is recorded (as pest records none,
-  `parser_state.rs:757`). Failures are kept per rule evaluation (above),
+  state it is entered in. The caller's atomicity decides whether a plain
+  rule skips `WHITESPACE` and `COMMENT` inside it, and whether any rule,
+  an `atomic` one included, records its node (§S5). Inside a lookahead no
+  node is recorded (as pest records none, `parser_state.rs:757`). The
+  key's `atomic` flag is therefore the caller's atomicity on entry, not
+  the rule's own. Failures are kept per rule evaluation (above),
   whoever the caller. So the memo key is `(rule, position, atomic,
   lookahead)`, where `lookahead` says only whether the rule runs inside
   one: four states for each rule and position. The start rule's
@@ -1701,7 +1752,7 @@ enters `UNVARIED` (§S3).
   check refuses (§S5); were one to pass the check, it would be refused at
   `depth`. The root's entry is read off the pending stack before that
   stack is dropped (§"Memory"): the start rule's node, or, for a `silent`
-  start rule, the root made over its splice.
+  start rule, the root made over its splice, or over nothing (§S5).
   - **Spans, not text.** A node is `(rule, start, end, size, children)`,
     and holds no text. `size` is the number of nodes in its subtree, the
     node included, counting each shared subtree once for every place that
@@ -1767,8 +1818,8 @@ enters `UNVARIED` (§S3).
     position, mark and range of stored forms (above), and the rule's
     outcome, one of four kinds: a success that left one node index, one
     that left one splice, one that left nothing (a `silent` rule with no
-    entries, a success inside a lookahead, or a plain rule that succeeded
-    inside an `atomic` body), or a failure, whose end is
+    entries, a success inside a lookahead, or any non-`silent` rule that
+    succeeded inside an `atomic` body), or a failure, whose end is
     unused. With its key it takes 80 bytes. Every bound is any positive INTEGER
     (above), so positions, sizes and indices are 8-byte words:
     - the key is the rule's index and the position, with the two flags,
@@ -1788,8 +1839,10 @@ enters `UNVARIED` (§S3).
     is counted against `nodes`, and refused if it would pass the bound,
     before it is pushed to the arena; a memo entry and its forms are
     counted against `memo` before the entry is inserted and the forms
-    appended; a hit before its entry is pushed (below); and an engine
-    stack entry against `depth` before it is pushed. So no buffer grows
+    appended; a hit before its entry is pushed (below); an entry of the
+    engine's stack, the check's path stacks or the walk's stack against
+    `depth` before it is pushed; and the conversion's two stacks against
+    their bounds below. So no buffer grows
     past the power of two its bound reaches, which the figures below
     assume: `nodes` and `depth` default to exact powers of two, and one
     push past either would double its buffer. When a rule succeeds, its
@@ -1871,7 +1924,8 @@ enters `UNVARIED` (§S3).
     target **[D336]**, as bytes requested of the allocator, whose own
     footprint is a few percent more. A `Vec` grows to `max(2 × capacity,
     length + added)`, with a least capacity of 4 for entries this size
-    (rustc 1.95.0's `library/alloc/src/raw_vec/mod.rs:517-522`), so one
+    (rustc 1.95.0's `library/alloc/src/raw_vec/mod.rs:517-522`, the 4
+    at `:158-166`), so one
     pushed an entry at a time stays at a power of two, but one extended by ranges
     does not: a first range of 655 359 entries would leave the child list
     at 10 485 744 places, 320 MiB, past the length 5 242 873 (measured on
@@ -1880,11 +1934,14 @@ enters `UNVARIED` (§S3).
     next power of two of the length it needs. Every `Vec` is then counted
     at the power of two its length reaches, and while it grows the old
     buffer is alive beside the new. std's `HashMap` is hashbrown 0.16.1 on
-    rustc 1.95.0 (its `library/Cargo.lock:126-127`), the toolchain
+    rustc 1.95.0 (its `library/Cargo.lock:127-128`,
+    `library/std/Cargo.toml:23`), the toolchain
     `rust-toolchain.toml:2` pins: it keeps at
     most 7/8 of its buckets full (`hashbrown-0.16.1/src/raw/mod.rs:184-191`),
     in a power of two of them (`:158-163`), with one control byte a bucket
-    and a group's width more (`:2691-2692`), and grows to the next table
+    and a group's width more (`:2691-2692`), at most 16 bytes: 16 with
+    SSE2, 8 with NEON (`hashbrown-0.16.1/src/control/group/mod.rs:17-26`,
+    `neon.rs:17`, `:22`); and grows to the next table
     past that (`:2799`, `:2826`), so 3 670 017 entries already take
     8 388 608 buckets. The memo never deletes, so the map never rehashes
     in place (`:2799`).
@@ -1908,8 +1965,11 @@ enters `UNVARIED` (§S3).
 
     At other bounds each row is a formula of them. With `p(x)` the least
     power of two at or above `x` (0 for 0), and `b(e)` the buckets
-    hashbrown holds for `e` entries, the least power of two of at least 8
-    whose 7/8 is `e` or more:
+    hashbrown holds for `e` entries: 4 for fewer than 4, 8 for fewer than
+    8, 16 for fewer than 15 (`raw/mod.rs:110`, `:143-149`), and otherwise
+    the power of two at or above 8`e`/7 (`:158-163`). The sizes are the
+    64-bit ones above, used as constants: they bound every target's from
+    above, whatever a `u64`'s alignment or the group's width there **[D336]**:
 
     | Row | Once allocated, in bytes |
     |---|---|
@@ -1932,8 +1992,10 @@ enters `UNVARIED` (§S3).
     forms, the pending stack and the engine's stack are dropped. It holds
     the node arena, the child list and the text, at most 368 MiB, and two
     heap stacks of its own: one 32-byte entry for each node or splice
-    open in the expansion, bounded by the child list's length and pushed
-    one entry at a time, so at a power of two, at most 256 MiB, and
+    open in the expansion, at most the child list's length and the root,
+    and so at most `nodes` + `memo`, since the root's own count never
+    enters the child list; pushed one entry at a time, each checked
+    against that bound before it is pushed, so at a power of two, at most 256 MiB, and
     384 MiB while it grows; and one 16-byte value for each
     node built and not yet placed in its parent, at most `nodes`, 16 MiB.
     The values it builds are the word's answer and outlive it. Each
@@ -1965,20 +2027,32 @@ enters `UNVARIED` (§S3).
     the compiled grammar, each terminal's stored shown text and the
     cache's 16 grammars (below), is outside the table.
 
-    **A bound past the target's tables is refused when it is set**
-    **[D336]**. A table larger than `isize::MAX` is not an allocation that
-    fails: hashbrown's growth panics, "Hash table capacity overflow"
-    (`hashbrown-0.16.1/src/raw/mod.rs:37`), and so does `RawVec`'s,
-    "capacity overflow" (rustc 1.95.0's
-    `library/alloc/src/raw_vec/mod.rs:27-28`). So `peg.bound.input`,
+    **A bound past the target's tables is refused when it is set, and
+    when it is used** **[D336, D337]**. A table larger than `isize::MAX` is
+    not an allocation that fails: hashbrown refuses a layout past
+    `isize::MAX` − 15 (`hashbrown-0.16.1/src/raw/mod.rs:225-231`) and its
+    growth then panics, "Hash table capacity overflow" (`:37`); `RawVec`
+    turns a layout past `isize::MAX` into `CapacityOverflow` (rustc
+    1.95.0's `library/alloc/src/raw_vec/mod.rs:894-904`), which
+    `handle_error` (`:885-890`) turns into the panic "capacity overflow"
+    (`:27-28`). So `peg.bound.input`,
     `nodes`, `memo` and `depth` refuse a value at which a row above, at the
     other bounds' current values, or one of the conversion's stacks, would
-    take more than `isize::MAX` bytes in any one of its allocations on
-    the running target, computed
+    take more than `isize::MAX` − 15 bytes in any one of its allocations
+    on the running target, computed
     with checked arithmetic, as `PEG.BOUND.<NAME> returns: the bound is
-    too large for this target`. The check's and the walk's stack entries
-    are no larger than the engine's 512 bytes, so the engine's stack's row
-    covers them. The refusal depends on the pointer width and not on the
+    too large for this target`. Every parse, `peg.match`, `peg.check` and
+    `peg.walk` checks the same formulas against the bounds it reads, on
+    entry, and refuses with the same report **[D337]**, so a value an
+    embedder wrote into `os::Context`'s fields, which are public, is
+    refused as `peg.bound.*` refuses it. The check's and the walk's stack
+    entries are no larger than the engine's 512 bytes, so the engine's
+    stack's row covers them. The bounds are coupled through the child
+    list, `p(nodes + memo)`: with `nodes` high, raising `memo` can be
+    refused. Every formula grows with each bound, so lowering a bound is
+    never refused. `steps` sizes no table and is outside the refusal; its
+    field is a `u64` on every target. Each leaf's text STRING is reserved
+    exactly, at its span's length. The refusal depends on the pointer width and not on the
     machine's memory, so it is the same on every machine of a target
     (D332). On a 32-bit target, `isize::MAX` being 2³¹ − 1, the values
     accepted, with the other bounds at their defaults, are:
@@ -1990,8 +2064,8 @@ enters `UNVARIED` (§S3).
     | `memo` | 14 680 064 | the memo's table, at most 2²⁴ buckets |
     | `depth` | 2 097 152 | the engine's stack, 512 × 2²¹ |
 
-    On a 64-bit target the least such value is `depth`'s, past 2⁵³, and
-    `memo`'s is past about 2⁵⁶; a machine's memory runs out long before,
+    On a 64-bit target, with the other bounds at their defaults, the least
+    such value is `depth`'s, past 2⁵³, and `memo`'s is past 7 × 2⁵³; a machine's memory runs out long before,
     so the refusal is reached only by a bound no parse could fill.
 - **No Rust recursion** **[Q8]**. The engine is a loop over an explicit
   stack on the heap. Its depth is the number of rules and expressions open
@@ -2346,9 +2420,9 @@ differences, each chosen; criterion 10 allows exactly these.
 | `bund2-syntax`'s `LETTER` and `SYMBOL` | **Changed to the reference's** (F232, FIX). Programs holding `ͅ`, `Ⅷ` or `‐` in a name stop parsing, as on the reference. |
 | `bund2-syntax`'s whitespace | **Changed to the reference's** (F234, FIX). Programs separating terms with U+00A0, U+2003 or another non-grammar space stop parsing, as on the reference. That holds wherever `bund2_syntax::parse` is called: scripts, `bund2 check`, the REPL, and every word that parses a run-time string (F116's path), so code a program builds with such a space, `160 char.from_code` once M1 lands, is refused too. The same reach applies to F232's row. |
 | `bund2-syntax`'s S1 and F63 deviations, F49, F50, F51, F61, `MAX_NESTING` | **Preserved exactly.** §S9's test lists the files they affect. |
-| `os::Context` | **Extended** by five bound fields (§S6). |
+| `os::Context` | **Extended** by five bound fields (§S6). A value an embedder writes into them directly, past what D336 accepts on the target, is refused when a parse, `peg.match`, check or walk reads it **[D337]**. |
 | A parse's memory, time and the finished tree | **New**, and bounded **[D329, D331, D332]**. Every node written counts against `nodes`, and a memo hit counts its subtree's whole size, so the tree, the values it becomes and its walk are bounded by `nodes` (§S6). A walk of any tree counts its nodes too (§S7). The pending stack is bounded by `nodes`, and the child list by `nodes` + `memo`, however deep `silent` rules nest, and so are the stacks that expand splices and turn the tree into values; the memo, with the forms its entries store, by `memo` **[D332]**; the open frames' forms by `depth` × 16; in bytes, about 1.1 GiB at the default bounds once allocated, and about 1.4 GiB at the parse's peak; the memo, its forms, the pending stack and the engine's stack are dropped before the tree becomes values, which take `nodes` × (about 1.3 KiB and the longest rule name), measured, about 1.3 GiB at the default `nodes` with short names, so the word peaks at about 2.1 GiB while it turns the tree into values (§S6) **[D333, D335]**; and the time by `steps`, the check's too, every vertex, edge and evaluation of its passes counted **[P28]**: a polynomial grammar on a long text, or a grammar of shared values (§S5), is refused at `steps`. |
-| A parse whose tables the machine cannot hold | **New** **[D334, D335, D336]**. A parse word within the default bounds needs up to about 1.4 GiB while it parses, and up to about 2.1 GiB, more by the rule names, while it turns the tree into values, the parse's tables but the node arena, the child list and the text dropped by then (§S6). A machine that cannot allocate that aborts the process, as any Rust allocation does, and the program's state is lost; no word refuses it. A program on a smaller machine lowers the bounds: `memo` and `nodes` bound every row but the text and the stack, which `input` and `depth` bound, and no bound sets the rule names. A bound whose tables would pass `isize::MAX` on the running target is refused when it is set **[D336]**, so neither hashbrown's nor `RawVec`'s capacity-overflow panic is reached; on a 32-bit target that refuses values a 64-bit one accepts. Elsewhere this RFC keeps D37: `string.pad` reserves with `try_reserve_exact`, and a walk is refused at `nodes` rather than abort. |
+| A parse whose tables the machine cannot hold | **New** **[D334, D335, D336, D337]**. A parse word within the default bounds needs up to about 1.4 GiB while it parses, and up to about 2.1 GiB, more by the rule names, while it turns the tree into values, the parse's tables but the node arena, the child list and the text dropped by then (§S6). A machine that cannot allocate that aborts the process, as any Rust allocation does, and the program's state is lost; no word refuses it. A program on a smaller machine lowers the bounds: `memo` and `nodes` bound every row but the text and the stack, which `input` and `depth` bound, and no bound sets the rule names. A bound whose tables would pass `isize::MAX` on the running target is refused when it is set **[D336]** and when a word uses it **[D337]**, so neither hashbrown's nor `RawVec`'s capacity-overflow panic is reached; on a 32-bit target that refuses values a 64-bit one accepts. Elsewhere this RFC keeps D37: `string.pad` reserves with `try_reserve_exact`, and a walk is refused at `nodes` rather than abort. |
 | Memory a thread holds | **Extended** by two caches, per thread **[P22]**: at most 64 compiled patterns (§S4) and 16 checked grammars (§S6). Each bounds the number of entries, not their size, so a thread keeps up to 16 grammars of any size alive after the program and its VM have dropped them. A VM spawned on its own thread starts with both empty; two VMs an embedder runs on one thread share them. Neither changes an answer or a refusal: a grammar hit is refused at `depth` or `steps`, whichever its check would pass first (§S6). |
 | `bund2_api::Vm` | **Unchanged** **[P22]**. The caches are `thread_local!`s in `bund2-stdlib`, so the trait gains no method and `bund2-api` names no `fancy_regex` type. Sharing them is unobservable, unlike `Vm::rng`'s generator, which is why that one is per VM (§S4). P22's alternative, a defaulted `Vm` method, would extend this embedder-facing trait beside `os::Context`. |
 | Unicode versions | **New**: the class words follow the toolchain's `std`, and `LETTER` and `SYMBOL` follow pest 2.9.4's Unicode 18.0.0 (§S3). The two can disagree on a recently assigned character, and the doc comments say so. A form's shown text follows the toolchain's `char::escape_debug`, and a frame keeps forms by that text, so a toolchain that escaped other characters could change which 16 forms an error shows and whether it ends `…`, not only how they look (§S6). |
@@ -2507,9 +2581,14 @@ grammars and are checked when M4 ships them. Criterion 13 is M4's.
    - `[ "rep" [ "opt" "x" ] 4 4 ]` passes, as pest passes `("x"?){4}`.
    - `{ "s" [ "star" [ "class" "EOI" ] ] }` answers `[ "rule s: expression
      inside repetition is non-progressing and will repeat infinitely" ]`,
-     as pest refuses `s = { EOI* }`; `[ "star" [ "not" "x" ] ]` the same;
-     `[ "star" [ "and" [ "opt" "x" ] ] ]` the "cannot fail" one, by §S5's
-     table.
+     as pest refuses `s = { EOI* }`; `[ "star" [ "not" "x" ] ]` and `[
+     "star" [ "class" "SOI" ] ]` the same; `[ "star" [ "and" [ "opt" "x" ]
+     ] ]`, `[ "star" [ "rep" "x" 0 3 ] ]`, `[ "star" [ "plus" [ "opt" "x"
+     ] ] ]` and `[ "star" [ "ref" "a" ] ]` with `a` a `ref` to `b` and `b`
+     `[ "star" "x" ]` the "cannot fail" one; `[ "star" [ "plus" [ "and"
+     "x" ] ] ]` the non-progressing one; and `[ "star" [ "chars" "ab" ] ]`
+     and `[ "star" [ "class" "NEWLINE" ] ]` pass: one case per row of
+     §S5's table.
    - **Once per rule.** The forty-one-rule grammar `r0` … `r40`, with
      `r_i` a `seq` of two `ref`s to `r_i+1`, `r40` `[ "opt" "x" ]`, and a
      rule `s`, a `star` over `[ "ref" "r0" ]`, answers its one problem,
@@ -2729,8 +2808,14 @@ grammars and are checked when M4 ships them. Criterion 13 is M4's.
       accepted and the next refused. On the CI's 64-bit build,
       `peg.bound.depth` at 2⁵³ is accepted and at 2⁵³ + 1 refused with
       `PEG.BOUND.DEPTH returns: the bound is too large for this target`,
-      and the bound keeps its value; `peg.bound.memo` at 2⁶² is refused
-      likewise.
+      and the bound keeps its value; `peg.bound.memo` at 7 × 2⁵³ is
+      accepted and at 7 × 2⁵³ + 1 refused likewise; with `nodes` at
+      2⁵⁷ − 4 194 304, `memo` raised by one is refused; and every bound
+      lowered to 1 from any accepted value is accepted.
+    - **[D337]** A `Context` whose `depth` field is written directly to
+      2⁵³ + 1, on the 64-bit build, makes `peg.parse`, `peg.match`,
+      `peg.check` and `peg.walk` each refuse with the same report,
+      before any table is allocated.
     - A grammar nesting 1 000 000 `seq`s deep, built at run time, is
       refused by `peg.check` at `depth`.
     - A text of 1 000 000 `(` against a recursive rule is refused by the
@@ -2758,7 +2843,8 @@ grammars and are checked when M4 ships them. Criterion 13 is M4's.
       - that §S6's construction on `aaaa`, whose splices nest 80 000
         deep while the engine's stack stays below 41 000, parses and is
         turned into values at the default bounds, with no refusal, and
-        that the expansion's stack never passes the child list's length;
+        that the expansion's stack never passes the child list's length
+        and one;
       - that the same construction with every `silent` removed answers a
         tree 80 002 nodes deep at the default bounds, which `peg.walk`
         refuses at the default `depth` and walks with `depth` at 100 000;
@@ -2775,9 +2861,10 @@ grammars and are checked when M4 ships them. Criterion 13 is M4's.
       - with a counting allocator, in a test binary of its own run on one
         thread, that the parse of the 100 `silent` rules case below, with
         `input`, `nodes`, `memo` and `depth` each set just above what it
-        needs, holds at its peak, counting live bytes from the parse's
-        start to the drop of its tables and nothing else, no more than
-        §S6's formulas give at those bounds with each row's growth; and,
+        needs, holds at its peak, counting live bytes from the engine's
+        start, after the check, the compilation and the cache's insert,
+        to the drop of its tables, no more than §S6's formulas give at
+        those bounds with the largest one row's growth; and,
         instrumented, that the memo, its forms, the pending stack and the
         engine's stack are freed before the first value is built;
       - with the same allocator, in bytes requested, that the values of a
@@ -2789,9 +2876,23 @@ grammars and are checked when M4 ships them. Criterion 13 is M4's.
       - that the child list, extended first by a range of 655 359
         entries, and the stored forms' list, appended 16 forms at a time,
         each have a power-of-two capacity, by `Vec::capacity`;
-      - that a parse refused at `nodes` set to 4, and one refused at
-        `depth` set to 4, leave the node arena's and the engine's stack's
-        `Vec::capacity` at 4: each count was checked before its push;
+      - each `Vec` starting empty, that `s` `[ "plus" [ "ref" "a" ] ]`
+        and `a` `"a"`, on `aaaaa`, refused at `nodes` set to 4, leaves the
+        node arena's `Vec::capacity` at 4; that `p` `[ "seq" "(" [ "ref"
+        "p" ] ]`, which passes the check at `depth` 4, on ten `(`, refused
+        by the parse at `depth` 4, leaves the engine's stack's at 4; and
+        that a walk at `depth` 4 of a tree ten nodes deep, parsed at the
+        default bounds, leaves its stack's at 4: each count was checked
+        before its push;
+      - that `w` `[ "atomic" "a" ]`, `t` `[ "atomic" [ "ref" "w" ] ]` and
+        `s` `[ "choice" [ "seq" [ "ref" "t" ] "!" ] [ "ref" "w" ] ]`, the
+        start rule, on `a`, answers `s` with one child `w`, as pest does:
+        `w`'s entry from inside `t` is not a hit for `s`;
+      - that the silent root case below, on `aab` with `nodes` at 2,
+        fails in `peg.try` with `end of input` at column 3, not at
+        `nodes`; that `peg.match` on `aa` with `nodes` at 2 answers 2 and
+        `true`, making no root; and that `s` `[ "silent" [ "opt" "x" ] ]`
+        on the empty text answers a root `s` with no children;
       - that `s` `[ "silent" [ "rep" [ "ref" "x" ] 2 2 ] ]`, the start
         rule, and `x` `"a"`, on `aa`, parses with `nodes` at 3, the two
         `x` nodes and the root, and is refused at `nodes` at 2;
@@ -2898,7 +2999,7 @@ alternatives for the record.
 | **P9** | The class names | pest's (`ASCII_DIGIT`, `LETTER`, …), so `bund.pest` translates name for name | Bund-style names (`digit`, `letter`) |
 | **P10** | Where `LETTER` and `SYMBOL` come from | A table generated from `pest` 2.9.4 and committed, tested against it | `pest::unicode` at run time; another crate |
 | **P11** | A silent start rule | Still makes the root node | Refused as a start rule; or a LIST of roots |
-| **P12** | `peg.parse` and the end of the text | Must match all of it | As pest, a prefix is a success unless the grammar asks for `EOI`: pest's `state` answers `Ok` wherever the rule stopped, when neither its call limit nor its stack limit was reached (`pest-2.9.4/src/parser_state.rs:591-594`, the guard `limit_reached` at `:172-174`, set for `LimitKind::Call` or `LimitKind::Stack`, `:140-143`: Call by `enter` at `:187-194` and by `enter_with_stack` at `:203-208`, Stack at `:209-215`) |
+| **P12** | `peg.parse` and the end of the text | Must match all of it | As pest, a prefix is a success unless the grammar asks for `EOI`: pest's `state` answers `Ok` wherever the rule stopped, when neither its call limit nor its stack limit was reached (`pest-2.9.4/src/parser_state.rs:591-594`, the guard `limit_reached` at `:172-174`, set for `LimitKind::Call` or `LimitKind::Stack`, `:140-143`: Call by `enter` at `:187-194`, and by `enter_with_stack` at `:203-216`, which also sets Stack) |
 | **P13** | The bounds' defaults | input 16 777 216, nodes 1 048 576, memo 4 194 304, depth 65 536 | Others |
 | **P14** | Module name for M1 and M2 | `text` | Extend `library_string` |
 
@@ -3030,6 +3131,13 @@ recommended. Amends D334.
 | | Choice | Ruled | Alternatives |
 |---|---|---|---|
 | **D1** | A bound whose tables would pass `isize::MAX` on the running target | **A.** The sizes are stated for a 64-bit target; setting a bound refuses, with a report, a value whose table formula passes `isize::MAX` on the running target, deterministic per target (§S6) | **B.** 64-bit targets only; a 32-bit bundle may panic on a raised bound. **C.** The panic confirmed as D334's abort on 32-bit, against D37 |
+
+**The fourteenth review's D1, ruled by D337 D1** (2026-12-30, "D1: A"), as
+recommended. Amends D336.
+
+| | Choice | Ruled | Alternatives |
+|---|---|---|---|
+| **D1** | A bound past the target's tables that reaches the engine without `peg.bound.*` | **A.** Every parse, `peg.match`, check and walk re-checks D336's formulas against the bounds it reads, on entry, and refuses with the same report; no API change (§S6) | **B.** The five fields private behind a validating setter. **C.** Embedders responsible; a 32-bit embedder can panic, against D37 |
 
 **Not grounded**: none.
 

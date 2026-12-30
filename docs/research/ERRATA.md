@@ -508,3 +508,13 @@ Format: `<document> §<section> -> superseded by <RFC> §<section> (<reason>)`
   any Rust allocation does; no bound sets the rule names' length. Only a
   bound whose tables would pass `isize::MAX` on the running target is
   refused with a report, when it is set (D336). RFC-0027 §S6, "Memory".
+
+- `10-strings-and-peg.md` §4.4 item 16 (line 205) -> the entry above,
+  recorded on 2026-12-30, is itself corrected by RFC-0027 revision 16,
+  recorded here on 2026-12-30: its "Only a bound whose tables would pass
+  `isize::MAX` on the running target is refused with a report" misleads.
+  Every bound a parse passes is refused with a report, as the item asks
+  (RFC-0027 §S6, D329). What is not reported is an allocation the
+  machine cannot make within the bounds, which aborts the process (D334,
+  D335); and a bound whose tables would pass `isize::MAX` is refused with
+  a report both when it is set (D336) and when a word uses it (D337).
