@@ -20928,3 +20928,26 @@ process aborts.
 | | Choice | Options | Ruled |
 |---|---|---|---|
 | **D1** | A bound whose tables would pass `isize::MAX` on the running target | **A** The RFC states its 64-bit sizes; setting a bound refuses, with a report, a value whose table formula passes `isize::MAX` on the running target, so the refusal depends on the pointer width and not on the machine's memory, deterministic per target and consistent with D332; on 64-bit it never fires below about 2⁵⁶. **B** The engine supports 64-bit targets only, and a 32-bit bundle may panic on a raised bound. **C** The panic is confirmed as D334's abort on 32-bit, contradicting D37 | **A** |
+
+## D337 — RFC-0027's fourteenth-review D1: bounds an embedder writes into `Context`
+
+**Raised 2026-12-30** by the fourteenth review of RFC-0027
+(`docs/rfc/reviews/RFC-0027-review-2026-12-30.md`, D1). D336's refusal
+runs only in `peg.bound.*`, but `os::Context`'s fields are `pub`
+(`crates/bund2-api/src/os.rs`, `Context`) and RFC-0027 §S6 lets an
+embedder's struct literal set the five bound fields to any value. A
+32-bit embedder whose `Context` holds a `memo` past 14 680 064 or a
+`nodes` past 29 360 128 then reaches hashbrown's or `RawVec`'s
+capacity-overflow panic, against D37, though the RFC's Preservation row
+says neither is reached.
+
+- Blocks: RFC-0027
+- Depends on: D37, D332, D334, D336
+- Amends: D336 (the refusal also runs when a bound is used, not only
+  when it is set)
+- Status: **RESOLVED** by the repository owner, 2026-12-30 ("D1: A"), as
+  recommended. Ruling this does not accept RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **D1** | A bound past the target's tables that reaches the engine without `peg.bound.*` | **A** Every parse, `peg.match`, check and walk re-checks D336's formulas against the bounds it reads, on entry, and refuses with the same report, so every way into `Context` is covered, at a few multiplications a word, with no API change. **B** The five fields private behind a validating setter, changing `bund2-api`'s embedder surface. **C** Embedders responsible, as stated; a 32-bit embedder can panic, against D37 | **A** |
