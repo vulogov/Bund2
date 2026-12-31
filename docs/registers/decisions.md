@@ -20951,3 +20951,27 @@ says neither is reached.
 | | Choice | Options | Ruled |
 |---|---|---|---|
 | **D1** | A bound past the target's tables that reaches the engine without `peg.bound.*` | **A** Every parse, `peg.match`, check and walk re-checks D336's formulas against the bounds it reads, on entry, and refuses with the same report, so every way into `Context` is covered, at a few multiplications a word, with no API change. **B** The five fields private behind a validating setter, changing `bund2-api`'s embedder surface. **C** Embedders responsible, as stated; a 32-bit embedder can panic, against D37 | **A** |
+
+## D338 — RFC-0027's fifteenth-review D1: buffers the grammar sizes on a 32-bit target
+
+**Raised 2026-12-30** by the fifteenth review of RFC-0027
+(`docs/rfc/reviews/RFC-0027-review-2026-12-30-r2.md`, D1). RFC-0027 §S5
+says the compiled form, the components pass's stack, the analyses' work
+list and the cache's hash and equality stacks are bounded by no bound,
+each at most a small multiple of the grammar's own expressions. But the
+program's grammar is many small allocations and a compiled `Vec` is one,
+grown by doubling, so on a 32-bit target a grammar that fits in the
+address space can grow such a `Vec` past `isize::MAX` and reach
+`RawVec`'s capacity-overflow panic, against D37, though the RFC's
+Preservation row says neither capacity-overflow panic is reached.
+
+- Blocks: RFC-0027
+- Depends on: D37, D332, D334, D336
+- Amends: D336 (a grammar too large for the target is refused, as a bound
+  too large for it is)
+- Status: **RESOLVED** by the repository owner, 2026-12-31 ("D1: A"), as
+  recommended. Ruling this does not accept RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **D1** | A buffer the grammar sizes that would pass `isize::MAX` on the running target | **A** The grammar-sized buffers grow with `try_reserve`, and `CapacityOverflow` is refused by the check with a report, the grammar too large for this target, under the word that checks; deterministic per target, as D332 and D336 ask; an allocation the machine cannot make still aborts, per D334; no new bound. **B** A new bound, or `steps`, caps the compiled size, a sixth bound or `steps` given a second meaning. **C** The panic accepted on 32-bit, against D37, the Preservation row narrowed | **A** |
