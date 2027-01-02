@@ -1,6 +1,27 @@
 # RFC-0027: Strings, and parsing expression grammars
 
-- Status: **Draft** (2027-01-02), revision 18.
+- Status: **Draft** (2027-01-02), revision 19.
+- Revision 19 answers the seventeenth review
+  (`docs/rfc/reviews/RFC-0027-review-2027-01-02.md`), which needed no
+  ruling:
+  - `string.regex.replace` takes `try_replacen`'s two paths, `find_iter`
+    when `r` holds no `$` and `captures_iter` when it does, since the two
+    differ after an empty match; `string.regex.find_all` walks
+    `find_iter` (G1).
+  - The string words compare each size with a limit before they reserve,
+    the test's seam, and their refusal of a failed reservation, which
+    depends on the machine, is stated beside the engine's, which does not
+    (G2); D338's check grows each buffer itself, to a capacity it
+    computes, with `reserve_exact` or a hash table's `reserve` (G3).
+  - Two bare citations are given their paths, hashbrown's chain and
+    `write_expansion`'s feature are cited in full (W1, W2, I1–I3); the
+    pads keep their report, "every" is narrowed, the equality's budget is
+    the sum of two stored counts, the writer's error and the UTF-8 arm
+    are stated, D337's rulings line records its superset (L1–L5).
+  - The criteria reach the equality's budget with a control, fix the
+    R × V case's size and steps, and count 18 problem STRINGs alive
+    (C1–C4); the Preservation rows add the string words' refusal and a
+    lookup past the budget (L6).
 - Revision 18 answers the sixteenth review
   (`docs/rfc/reviews/RFC-0027-review-2027-01-01.md`):
   - It takes D339: `peg.check` answers at most its first 16 problems in
@@ -398,7 +419,10 @@
 - **Rulings: D337, D1**, the fourteenth review's one choice. **RESOLVED**
   by the repository owner on 2026-12-30 ("D1: A"), as recommended. It
   amends D336: the refusal also runs when a bound is used. Marked
-  **[D337]**.
+  **[D337]**. Its register text says a word checks the bounds it reads;
+  every word checks all four, a superset, so a word is refused for a
+  bound it does not read exactly as the setter would have refused that
+  bound (§S6).
 - **Rulings: D338, D1**, the fifteenth review's one choice. **RESOLVED**
   by the repository owner on 2026-12-31 ("D1: A"), as recommended. It
   amends D336: a grammar too large for the target is refused, as a bound
@@ -880,28 +904,66 @@ Each new word follows RFC-0025 §S1 and RFC-0026 §S1:
 - **A refusal after the depth check has spent the operands**, as the
   reference's words do and as `pattern_match`'s comment records **[P15]**.
   That includes a bound refusal (§S6).
-- **It never panics** (D37). Every new word that builds a STRING or a
-  LIST, `string.replace`, `string.replace.n`, `string.join`,
-  `string.split`, `string.chars`, the pads, `string.regex.find_all`,
+- **It never panics** (D37). Every new word whose answer can take more
+  memory than its operands, `string.replace`, `string.replace.n`,
+  `string.join`, `string.split`, `string.chars`, `string.regex.find_all`,
   `string.regex.replace` and `string.regex.replace.with`, reserves its
   answer before it writes to it, as `*` does
-  (`crates/bund2-stdlib/src/math.rs`, `repeat`): a size known in advance,
+  (`crates/bund2-stdlib/src/math.rs`, `repeat`). A size known in advance,
   in bytes for a STRING and in values for a LIST, is computed with checked
-  arithmetic and reserved with `try_reserve_exact`; an answer that grows
-  match by match reserves each piece with `try_reserve` before it is
-  appended. A size that overflows, or a reservation that fails, is
-  refused as `the result cannot be held` (§S3), as the pads refuse a
-  width and `*` a repetition. `string.regex.replace` therefore does not
-  go through `try_replacen` (`fancy-regex-0.14.0/src/lib.rs:1062-1084`),
-  which grows its answer with bare `push_str` (`:1104-1116`,
-  `:1126-1140`) and so panics or aborts past the limit. It walks
-  `captures_iter`, as `string.regex.replace.with` does, and expands `r`
-  with `Expander::write_expansion`
-  (`fancy-regex-0.14.0/src/expand.rs:158-184`), the expansion
-  `Captures::expand` runs (`lib.rs:1314-1316`), into a writer that
-  reserves each piece and answers an error when it cannot, which
-  `write_expansion` returns; so its answer is the same as
-  `try_replacen`'s. `string.regex.replace.with` does not use
+  arithmetic; an answer that grows match by match keeps a running total
+  of the same kind, piece by piece. Each size is compared with a limit,
+  `isize::MAX` in shipped code and a smaller value a unit test sets, which
+  is criterion 11's seam, and only then reserved, with
+  `try_reserve_exact`, or `try_reserve` for a piece. A size that overflows
+  or passes the limit, or a reservation that fails, is refused as `the
+  result cannot be held` (§S3). The pads reserve alike and keep their
+  own report, `the width <w> cannot be held` (§S3), as `*` keeps its.
+  The other new words answer no more than their operands hold,
+  `string.regex.captures`, `string.slice`, `string.reverse` and the trims
+  among them, and reserve nothing apart.
+- **A string word's refusal depends on the machine.** A reservation fails
+  when its size passes the target's limit, which is the same on every
+  machine of the target, or when the allocator cannot give it, which is
+  not. The string words refuse both, as `*` and the pads already do,
+  since a string word has no bound a program could lower instead. The
+  engine's tables have five, so the engine refuses only what D336 and
+  D338 compute from the pointer width, and an allocation it cannot make
+  aborts (D332, D334, §S6). On a system that overcommits memory a
+  reservation can succeed and the process end later, when the memory is
+  touched; no word can refuse that.
+- **`string.regex.replace` does not go through `try_replacen`**
+  (`fancy-regex-0.14.0/src/lib.rs:1084-1142`), which grows its answer
+  with bare `push_str` (`fancy-regex-0.14.0/src/lib.rs:1104-1116`,
+  `lib.rs:1126-1140`) and so panics or aborts past the limit. It takes
+  `try_replacen`'s two paths itself, since they differ after an empty
+  match:
+  - When `r` holds no `$`, `try_replacen` walks `find_iter` and pushes
+    `r` as it is (`lib.rs:1099-1117`; `no_expansion`,
+    `fancy-regex-0.14.0/src/replacer.rs:124-131`), and so does the word.
+  - Otherwise `try_replacen` walks `captures_iter` (`lib.rs:1122-1141`),
+    and so does the word, expanding `r` with `Expander::write_expansion`
+    (`fancy-regex-0.14.0/src/expand.rs:158-184`). `Captures::expand`
+    (`lib.rs:1314-1316`) reaches it through `append_expansion`
+    (`expand.rs:144-152`). It exists under fancy-regex's `std` feature
+    (`expand.rs:157`), a default feature, which Bund2's
+    `fancy-regex = "0.14"` keeps (`crates/bund2-stdlib/Cargo.toml`, its
+    `fancy-regex` line).
+  - The word's writer reserves each piece and, when it cannot, answers an
+    `io::Error` of kind `Other`, never `Interrupted`, which `write_all`
+    retries (rustc 1.95.0's `library/std/src/io/mod.rs:1875-1887`);
+    `write_expansion` returns that error. The bytes become the answer
+    through `String::from_utf8`, whose error, impossible since every
+    piece is a `&str`, is an `Error::internal` (D37).
+
+  So its answer is `try_replacen`'s on both paths. The paths differ:
+  `find_iter` passes `OPTION_SKIPPED_EMPTY_MATCH` once past an empty
+  match (`lib.rs:289-297`), and `CaptureMatches` runs with no flags
+  (`lib.rs:360`, `lib.rs:912`), a flag `\G` tests
+  (`fancy-regex-0.14.0/src/vm.rs:697-699`). So `\G` against `b` answers
+  `Xb` with `r` `X`, and `XbX` with `r` `${0}X`, as `try_replacen` does.
+  `string.regex.find_all` walks `find_iter`, as the first path does.
+  `string.regex.replace.with` does not use
   `try_replacen` either: a `fancy_regex` `Replacer` cannot
   return an error, since the trait's `replace_append` returns `()`
   (`fancy-regex-0.14.0/src/replacer.rs:20`, in the trait at `:12`), so it could not carry a lambda's refusal or P16's and
@@ -1076,8 +1138,8 @@ replacement STRING and `l` a lambda.
 |---|---|---|
 | `string.regex.captures` | `s p` → 1 | The first match's captures MAP, or an **empty MAP** when nothing matches, as `string.grok` answers no match: its MAP is made empty (`grok.rs:43`), no match leaves it so (`:55-57`), and it is pushed (`:64`). |
 | `string.regex.find` | `s p` → 1 | The first match's span MAP, or an empty MAP. |
-| `string.regex.find_all` | `s p` → 1 | A LIST of every match's span MAP. |
-| `string.regex.replace` | `s p r` → 1 | Every match replaced by `r`, expanded as `Captures::expand` reads it, since a `&str` replacer calls `expand` (`fancy-regex-0.14.0/src/replacer.rs:74-76`): `$1`, `$name`, `${1}`, `$$` (`fancy-regex-0.14.0/src/lib.rs:1294-1314`). |
+| `string.regex.find_all` | `s p` → 1 | A LIST of every match's span MAP, the matches `find_iter` finds (§S1). |
+| `string.regex.replace` | `s p r` → 1 | Every match replaced by `r`, expanded as `Captures::expand` reads it, since a `&str` replacer calls `expand` (`fancy-regex-0.14.0/src/replacer.rs:74-76`): `$1`, `$name`, `${1}`, `$$` (`fancy-regex-0.14.0/src/lib.rs:1294-1314`). The matches are those `try_replacen` finds, `find_iter`'s when `r` holds no `$` and `captures_iter`'s when it does (§S1). |
 | `string.regex.replace.with` | `s p l` → opaque(3) | Every match replaced by what lambda `l` answers. It runs with the match's captures MAP pushed, and its answer must be one STRING **[P6, P16]**. |
 
 `string.regex.replace` enters `UNVARIED` (§S3).
@@ -1545,19 +1607,31 @@ the span's text and the whole chain); §S10 lists it.
   the shape walk's map of the values walked; the hash's set of values
   hashed and the equality's set of pairs compared; the per-vertex
   answers, counts, reverse edges, indices and marks of the analyses, the
-  components pass and the searches; and the problems kept, at most 17
-  **[D339]**. Each is checked before it grows: its next capacity, the
-  buffer's own doubling, or for a hash table the buckets `b(e)` its next
-  entry needs (§S6), is turned into bytes with checked arithmetic and
+  components pass and the searches; and the problems kept, at most 17,
+and the one being compared,
+  **[D339]**. Each is grown by the check itself, not by std's amortised
+  rule, which is private to it (rustc 1.95.0's
+  `library/alloc/src/raw_vec/mod.rs:517-522`): a `Vec` that is full is
+  given a capacity the check computes, twice its length and at least 4,
+  with `reserve_exact`, which requests exactly the length plus the amount
+  added (`library/alloc/src/vec/mod.rs:1475-1476`,
+  `library/alloc/src/raw_vec/mod.rs:783-798`); a hash table that is full
+  is given `reserve` of its capacity, at least 1, which hashbrown resizes
+  to the buckets of `usize::max(new_items, full_capacity + 1)`, twice its
+  entries, since the check's tables never delete
+  (`hashbrown-0.16.1/src/raw/mod.rs:2794-2826`), that is `b(2e)` (§S6).
+  That capacity, before the growth, is turned into bytes with checked arithmetic and
   compared with `isize::MAX` − 15, as D336's formulas are. A size past it
   is refused by the check, as `<NAME> returns: the grammar is too large
   for this target` under the word that checks, `peg.check`, or the parse
   word whose grammar it is, in the grammar's place in the order of
   refusals (§S1), the operands spent. Only then does the buffer grow,
-  with `reserve`, so an allocation the machine cannot make aborts, as
+  with `reserve_exact` or the table's `reserve`, so an allocation the machine cannot make aborts, as
   D334 says (§S6). D338's register text says `try_reserve`
   (rustc 1.95.0's `library/alloc/src/vec/mod.rs:1512`); on stable Rust
-  its error cannot be told apart, since `TryReserveError`'s `kind` is
+  its error cannot be told apart but by its message text
+  (`library/alloc/src/collections/mod.rs:172-187`), which is no interface,
+  since `TryReserveError`'s `kind` is
   unstable (`library/alloc/src/collections/mod.rs:82-88`), and refusing
   either error would refuse a failed allocation by the machine, against
   D332. The check before growth depends on the pointer width alone, so
@@ -1575,8 +1649,10 @@ the span's text and the whole chain); §S10 lists it.
 The problems are listed in code-point order (§S6's `peg.check`), each
 once, and at most 16 of them, then the STRING `"…"` when there are more
 **[D339]**, as D331 caps a parse error's forms. The check keeps the 17
-least problems found so far, a bounded selection, so its memory does not
-grow with the problems; the parse words keep only the least, which is
+least problems found so far, a bounded selection: each problem found is
+formatted, compared with the greatest kept, and dropped or put in its
+place, so at most 18 problem STRINGs are alive at once and its memory does
+not grow with the problems; the parse words keep only the least, which is
 their refusal. Two problems with the same text are one string: `[ "star" [ "star" [
 "opt" "x" ] ] ]` is two errors in pest, one per repetition, at two source
 spans (`filter_map_top_down`, `validator.rs:516-518`, which records a
@@ -1595,7 +1671,9 @@ once:
   value's `Rc<HeapValue>`, the heap values already hashed, and the pairs
   already compared equal. The equality takes two equal pointers as equal
   without descending, and compares at most as many pairs as the two
-  values hold distinct heap values, which their hashes counted. Two
+  values hold distinct heap values together, the sum of the counts their
+  hashes made; each cache entry keeps its grammar's count beside its
+  hash, so the stored side's is not walked again. Two
   grammars of one tree shared differently can pair each value of one
   with many of the other, so past that budget the lookup is a miss and
   the grammar is checked anew, which `steps` and D338 bound; a miss
@@ -2181,22 +2259,28 @@ enters `UNVARIED` (§S3).
     larger of the pair's alignment and the group's width (`:205-215`), so
     at most 15 below; `new_uninitialized` turns that into a capacity
     overflow (`:1608-1610`); std's `HashMap` insert reserves one slot
-    (`hashbrown-0.16.1/src/map.rs:1841-1843`, `raw/mod.rs:1161-1167`)
+    (`hashbrown-0.16.1/src/map.rs:1841-1843`, through the map's
+    `find_or_find_insert_index`, `:1855-1867`, to `raw/mod.rs:1161-1167`)
     through `reserve`, which is `Fallibility::Infallible` (`:955-962`) and
-    passes that on through `reserve_rehash` (`:999`), `resize_inner`
-    (`:2923`), `prepare_resize` (`:2724-2755`) and `fallible_with_capacity`
-    (`:1653-1672`); std's `HashMap` is hashbrown's, its `insert` calling
+    passes that on through `reserve_rehash` (`:999`),
+    `reserve_rehash_inner` (`:1013`, `:2781`), whose overflowing count is
+    a capacity overflow (`:2794-2797`), `resize_inner` (`:2824`, `:2923`),
+    `prepare_resize` (`:2724-2755`) and `fallible_with_capacity`
+    (`:1653-1672`), which overflows in `capacity_to_buckets`
+    (`:1668-1669`) or in `new_uninitialized` (`:1672`); std's `HashMap` is hashbrown's, its `insert` calling
     `self.base.insert` (rustc 1.95.0's
     `library/std/src/collections/hash/map.rs:1295-1296`),
-    so its growth panics, "Hash table capacity overflow" (`:37`). `RawVec`
+    so its growth panics, "Hash table capacity overflow"
+    (`hashbrown-0.16.1/src/raw/mod.rs:37`). `RawVec`
     grows through `finish_grow` (rustc 1.95.0's
     `library/alloc/src/raw_vec/mod.rs:542-547`), whose `layout_array`
     (`:894-904`), through `repeat_packed` (`library/core/src/alloc/layout.rs:526-533`),
     `from_size_alignment` (`:109-119`) and `is_size_alignment_valid`
     (`:74-76`), turns a layout past core's `max_size_for_alignment`,
     `isize::MAX` − (align − 1) (`library/core/src/alloc/layout.rs:79-97`),
-    into `CapacityOverflow`, which `handle_error` (`:885-890`) turns into
-    the panic "capacity overflow" (`:27-28`). Each limit is at least
+    into `CapacityOverflow`, which `handle_error`
+    (`library/alloc/src/raw_vec/mod.rs:885-890`) turns into the panic
+    "capacity overflow" (`:27-28`). Each limit is at least
     `isize::MAX` − 15 on every target, the least being the 16-byte
     group's. So `peg.bound.input`,
     `nodes`, `memo` and `depth` refuse a value at which a row above, at the
@@ -2623,8 +2707,10 @@ differences, each chosen; criterion 10 allows exactly these.
 | `bund2_api::Vm` | **Unchanged** **[P22]**. The caches are `thread_local!`s in `bund2-stdlib`, so the trait gains no method and `bund2-api` names no `fancy_regex` type. Sharing them is unobservable, unlike `Vm::rng`'s generator, which is why that one is per VM (§S4). P22's alternative, a defaulted `Vm` method, would extend this embedder-facing trait beside `os::Context`. |
 | Unicode versions | **New**: the class words follow the toolchain's `std`, and `LETTER` and `SYMBOL` follow pest 2.9.4's Unicode 18.0.0 (§S3). The two can disagree on a recently assigned character, and the doc comments say so. A form's shown text follows the toolchain's `char::escape_debug`, and a frame keeps forms by that text, so a toolchain that escaped other characters could change which 16 forms an error shows and whether it ends `…`, not only how they look (§S6). |
 | A grammar of shared values | **New**: checked, hashed and compared once per distinct value, and answering the same problems as the same grammar unshared, a misplaced `atomic` or `silent` included, since that problem belongs to the LIST that holds it (§S5). A grammar nested deeper than `depth` is refused, shared or not: at `depth`, or at `steps` if a pass passes that bound first. Elsewhere sharing never adds to a bound: the other passes refuse a shared grammar at `depth` or `steps` only where the same grammar unshared would be refused too, and may pass one where that is refused. |
-| `peg.check`'s answer | **New**, and bounded **[D339]**: at most 16 problems in code-point order, then `"…"`, whatever the grammar; the check's memory for them is 17 STRINGs (§S5). pest reports every error (§S10). |
-| `string.regex.replace`'s answer | **Unchanged** in value: `r` is expanded by the same `Expander` as `try_replacen`'s `&str` replacer, but into a reserving writer, so an answer too large to hold is refused, not a panic (§S1). |
+| `peg.check`'s answer | **New**, and bounded **[D339]**: at most 16 problems in code-point order, then `"…"`, whatever the grammar; the check's memory for them is at most 18 STRINGs, the 17 kept and one being compared (§S5). pest reports every error (§S10). |
+| `string.regex.replace`'s answer | **New**, and `try_replacen`'s: when `r` holds no `$` the word walks `find_iter` and pushes `r`, as `try_replacen`'s fast path does; otherwise it walks `captures_iter` and expands `r` with the same `Expander`, into a reserving writer. The two paths differ after an empty match, `\G` the case, as they do in `fancy_regex`; an answer too large to hold is refused, not a panic (§S1). |
+| A string word's answer too large to hold | **New**: refused as `the result cannot be held`, whether its size passes the target's limit or the allocator fails, so one program can be refused on one machine and answered on another, as `*` and the pads already are (§S1). The engine refuses only by the pointer width (§S6). |
+| A cache lookup past the equality's budget | **New**: a miss, so the grammar is checked and compiled anew and stored beside the equal entry, the least recently used of the 16 evicted; each later lookup of it misses alike. Time and the cache's contents change, never an answer or a refusal (§S5, §S6). |
 | A parse error's expected set | **New**, and bounded **[D331]**: at most 16 forms, then `…`, in the refusal and in `peg.try`'s `expected`; a `chars` form is cut at 32 characters, and two forms with the same shown text are one, for example two literals longer than 32 characters and alike in their first 31 (§S6). pest lists every rule attempted (§S10). |
 | `UNVARIED` | **Extended**, in sorted order, by the nine new fixed-effect words with three or more operands. |
 | `bund2 words` | **Extended** by exactly the forty-two names. |
@@ -3035,17 +3121,20 @@ grammars and are checked when M4 ships them. Criterion 13 is M4's.
       would.
     - **[D339]** `peg.check` of a grammar with 17 problems answers the
       first 16 and `"…"`, and with 16 answers them without `"…"`. The
-      R × V grammar, one shared `seq` of 30 000 unknown operators made
-      the expression of 30 000 rules with `dup`, answers 16 STRINGs and
-      `"…"` with `steps` at 2³⁰, and, with a counting allocator, holds no
-      more than 17 problem STRINGs at once; `peg.parse` refuses it with
+      R × V grammar, one shared `seq` of 20 000 LISTs, each an operator
+      of its own unknown name, made the expression of 20 000 rules with
+      `dup`, `steps` set to 2³⁰, answers 16 STRINGs and `"…"`: its
+      4 × 10⁸ problem strings are distinct, and its steps, even counting
+      each of its about 40 000 distinct values once for every rule, are
+      about 8 × 10⁸, under 2³⁰. An instrumented count of the problem
+      STRINGs alive never passes 18, the 17 kept and the one compared; `peg.parse` refuses it with
       the least.
     - **[D337]** In D336's unit test at 2³¹ − 1, a `Context` whose `memo`
       is 2²⁵, `nodes` at its default, is refused naming
       `PEG.BOUND.MEMO`; one whose `nodes` and `memo` are each within their
       own rows and whose sum passes the child list's names the larger.
-    - **Answers that cannot be held** (§S1). With an injected limit in
-      place of `isize::MAX`, each of `string.replace`,
+    - **Answers that cannot be held** (§S1). With §S1's limit set by the
+      test in place of `isize::MAX`, each of `string.replace`,
       `string.replace.n`, `string.join`, `string.split`, `string.chars`,
       `string.regex.find_all`, `string.regex.replace` and
       `string.regex.replace.with` refuses an answer past it with `the
@@ -3053,12 +3142,18 @@ grammars and are checked when M4 ships them. Criterion 13 is M4's.
       survives; among them `"a"` 2²⁰ times, each replaced by a 4 KiB
       `r`, and `r` `"$0$0"`. `string.regex.replace` answers the same as
       `try_replacen` on §S4's cases and on `$1`, `${name}`, `$$` and an
-      undefined group.
+      undefined group, and on `\G` against `b`: `Xb` with `r` `X`, `XbX`
+      with `r` `${0}X`.
     - **The cache's equality is bounded** (§S5). Two equal grammars, one
       tree of forty levels of 64 distinct LISTs each, shared differently,
-      are looked up one after the other: an instrumented count shows the
-      pairs compared within the two values' distinct heap values, and the
-      second's answers equal an uncached check's.
+      are looked up one after the other: each level's 64 LISTs
+      alike in content and each holding the 64 of the level below, in an
+      order that differs between the two so that every pair of a level
+      is compared. An instrumented count shows the pairs compared reach
+      the budget, the sum of the two values' distinct heap values, and
+      stop there; the lookup misses, and the second's answers equal an
+      uncached check's. As a control, the first grammar looked up again,
+      and an equal one shared alike, are hits within the budget.
     - A grammar nesting 1 000 000 `seq`s deep, built at run time, is
       refused by `peg.check` at `depth`.
     - A text of 1 000 000 `(` against a recursive rule is refused by the
