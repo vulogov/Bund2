@@ -20975,3 +20975,27 @@ Preservation row says neither capacity-overflow panic is reached.
 | | Choice | Options | Ruled |
 |---|---|---|---|
 | **D1** | A buffer the grammar sizes that would pass `isize::MAX` on the running target | **A** The grammar-sized buffers grow with `try_reserve`, and `CapacityOverflow` is refused by the check with a report, the grammar too large for this target, under the word that checks; deterministic per target, as D332 and D336 ask; an allocation the machine cannot make still aborts, per D334; no new bound. **B** A new bound, or `steps`, caps the compiled size, a sixth bound or `steps` given a second meaning. **C** The panic accepted on 32-bit, against D37, the Preservation row narrowed | **A** |
+
+## D339 — RFC-0027's sixteenth-review D1: the size of `peg.check`'s answer
+
+**Raised 2027-01-01** by the sixteenth review of RFC-0027
+(`docs/rfc/reviews/RFC-0027-review-2027-01-01.md`, D1). RFC-0027 §S5
+keeps each shape problem with its value and gives it once for every rule
+whose expression holds that value, at most rules × distinct values steps
+**[P28]**, each a distinct string. One shared LIST of V unknown
+operators made the whole expression of R rules with `dup`, a grammar of
+a few MB at R = V = 30 000, then answers 9 × 10⁸ strings, about 90 GB,
+which `steps` at its default admits, so the process aborts and the
+program's state is lost. D332 bounded the left-recursion answer by the
+rules and D334 rules an abort only for a parse's tables within the
+bounds; nothing bounded this answer.
+
+- Blocks: RFC-0027
+- Depends on: D37, D331, D332, D334, P28
+- Amends: nothing
+- Status: **RESOLVED** by the repository owner, 2027-01-01 ("D1: A"), as
+  recommended. Ruling this does not accept RFC-0027.
+
+| | Choice | Options | Ruled |
+|---|---|---|---|
+| **D1** | The size of `peg.check`'s answer | **A** Capped as D331 caps `expected`: the first 16 problems in code-point order, found by a bounded selection, then the STRING `"…"`; the parse words compute only the least; memory bounded and deterministic, and the answer the same shared or unshared up to the cap. **B** Each problem string counted against `nodes`, refused past it. **C** A shared value's problem given once, under the first rule that holds it, reversing §S5's "the same problems whether shared or not". **D** The abort accepted and stated, extending D334 to `peg.check` | **A** |
